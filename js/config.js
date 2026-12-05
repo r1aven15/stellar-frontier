@@ -21,8 +21,8 @@
     CAM_PITCH_MIN: 26 * Math.PI / 180,
     CAM_PITCH_MAX: 72 * Math.PI / 180,
     CAM_PITCH_START: 52 * Math.PI / 180,
-    CAM_LERP: 0.16,
-    PAN_SPEED: 1.0,
+    CAM_LERP: 0.3,
+    PAN_SPEED: 2.6,
 
     /* корабль */
     SHIP_ENERGY_MAX: 100,
@@ -46,8 +46,18 @@
 
     /* ИИ */
     AI_COUNT: 2,
-    AI_ACTION_DELAY: 420,
-    AI_POP_PER_TURN: 0.18,
+    AI_ACTION_DELAY: 820,
+    AI_FOCUS_DELAY: 460,
+    AI_POP_PER_TURN: 0.15,
+    AI_OUTPOST_POP: 5,
+    AI_OUTPOST_EVERY: 7,
+
+    /* юниты */
+    UNIT_MOVE_TWEEN: 0.42,
+    SETTLEMENT_MIN_DIST: 2,
+    SETTLEMENT_START_POP: 1,
+    SETTLEMENT_BASE_FOOD: 2,
+    SETTLEMENT_POP_FOOD_COST: 5,
     AI_START_TURN: 3,
     AI_READY_DELAY: 2,
 
@@ -78,6 +88,25 @@
     green:   { name: 'Озеленить', icon: '🌱', from: ['desert', 'toxic'], to: 'biome', cost: { energy: 16, bio: 4 }, turns: 2, atmo: 0.4, hint: 'Пустыня → биом. Главный шаг к пригодной атмосфере.' },
     heat:    { name: 'Нагреть',   icon: '🔥', from: '*', to: null, cost: { energy: 11 }, turns: 1, temp: 9, hint: 'Температура планеты +9K.' },
     cool:    { name: 'Охладить',  icon: '❄️', from: '*', to: null, cost: { energy: 11 }, turns: 1, temp: -9, hint: 'Температура планеты −9K.' }
+  };
+
+  /** Юниты, которых нанимает колония. */
+  const UNITS = {
+    worker: {
+      name: 'Рабочий', icon: '🔧', cost: { metal: 18, bio: 4 }, moves: 2,
+      desc: 'Строит фермы, шахты и генераторы на гексах'
+    },
+    settler: {
+      name: 'Колонист', icon: '🏕️', cost: { metal: 28, bio: 12 }, moves: 2,
+      desc: 'Основывает новое поселение на выбранном гексе'
+    }
+  };
+
+  /** Улучшения гексов (строятся рабочими). */
+  const IMPROVEMENTS = {
+    farm:  { name: 'Ферма',    icon: '🌾', cost: { metal: 6 },  turns: 2, on: ['desert', 'biome', 'toxic'], yield: { food: 3 }, desc: '+3 еды каждый ход' },
+    mine:  { name: 'Шахта',    icon: '⛏️', cost: { metal: 8 },  turns: 2, on: ['rock', 'vein', 'crater'],  yield: { metal: 3 }, desc: '+3 металла каждый ход' },
+    solar: { name: 'Генератор', icon: '🔆', cost: { metal: 10 }, turns: 3, on: '*',                           yield: { sci: 1, energy: 2 }, desc: '+1 наука, +2 энергии' }
   };
 
   const BUILDINGS = {
@@ -161,6 +190,8 @@
   SF.TILES = TILES;
   SF.ACTIONS = ACTIONS;
   SF.BUILDINGS = BUILDINGS;
+  SF.UNITS = UNITS;
+  SF.IMPROVEMENTS = IMPROVEMENTS;
   SF.TECHS = TECHS;
   SF.PLANETS = PLANETS;
   SF.FACTIONS = FACTIONS;

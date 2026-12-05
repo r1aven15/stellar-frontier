@@ -116,16 +116,39 @@
     if (!st || st.screen !== 'mission' || st.aiBusy) return;
     if (!tile) return;
 
-    // Перелёт: выбран корабль, а кликнули по соседнему гексу.
-    const isShipTile = tile.col === st.ship.col && tile.row === st.ship.row;
-    if (!isShipTile && game.selected && H.distance(st.ship, tile) === 1 &&
-        game.selected.col === st.ship.col && game.selected.row === st.ship.row) {
+    const shipTile = tile.col === st.ship.col && tile.row === st.ship.row;
+    const myUnits = SF.state.unitsAt(st, tile.col, tile.row, 'player');
+    const idx = SF.state.idx(tile.col, tile.row);
+
+    // 1. Движение выбранного юнита по подсвеченному гексу.
+    if (game.unit) {
+      const reach = SF.state.reachableTiles(st, game.unit);
+      if (reach.has(idx)) {
+        const res = SF.state.moveUnit(st, game.unit, tile);
+        if (res.ok) {
+          audio.move();
+          SF.render3d.syncUnits(st);
+          SF.fog.update(st);
+          SF.ui.syncMission(st);
+          selectUnit(game.unit);
+          SF.state.save(st);
+          return;
+        }
+        SF.ui.toast(res.message, 'warn');
+        audio.error();
+      }
+    }
+
+    // 2. Перелёт корабля: выбран корабль, клик по соседнему гексу.
+    if (!shipTile && game.selected && H.distance(st.ship, tile) === 1 &&
+        game.selected.col === st.ship.col && game.selected.row === st.ship.row && !myUnits.length) {
       const res = SF.state.moveShip(st, tile);
       if (res.ok) {
         audio.move();
         SF.render3d.syncUnits(st);
         SF.fog.update(st);
         SF.ui.syncMission(st);
+        game.unit = null;
         game.selected = tile;
         SF.render3d.setSelection(st, tile);
         SF.ui.showTilePanel(st, tile);
@@ -136,14 +159,26 @@
       audio.error();
     }
 
+    // 3. Свой юнит на гексе — выбираем его.
+    if (myUnits.length) { selectUnit(myUnits[0]); audio.click(); return; }
+
+    // 4. Обычный гекс.
+    game.unit = null;
     game.selected = tile;
     SF.render3d.setSelection(st, tile);
-    if (isShipTile) {
-      SF.ui.showShipPanel(st);
-    } else {
-      SF.ui.showTilePanel(st, tile);
-    }
+    if (shipTile) SF.ui.showShipPanel(st);
+    else SF.ui.showTilePanel(st, tile);
     audio.click();
+  }
+
+  /** Выбрать юнита и показать его панель + зону движения. */
+  function selectUnit(unit) {
+    const st = game.state;
+    game.unit = unit;
+    game.selected = SF.state.tileAt(st, unit.col, unit.row);
+    SF.render3d.setSelection(st, game.selected);
+    SF.render3d.setMoveRange(st, unit);
+    SF.ui.showUnitPanel(st, unit);
   }
 
   /* ================= действия ================= */
@@ -188,6 +223,50 @@
     SF.state.save(st);
   }
 
+  /** Нанять рабочего или колониста в колонии. */
+  function hireUnit(type) {
+    const st = game.state;
+    const res = SF.state.spawnUnit(st, type);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.render3d.syncUnits(st);
+    SF.render3d.burstAt(res.unit.col, res.unit.row, 0x9ff0ff, 16);
+    if (game.selected) SF.ui.showTilePanel(st, game.selected);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Рабочий строит улучшение на своём гексе. */
+  function buildImprove(key) {
+    const st = game.state;
+    if (!game.unit) return;
+    const res = SF.state.buildImprovement(st, game.unit, key);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.render3d.syncImprovements(st);
+    SF.render3d.burstAt(game.unit.col, game.unit.row, 0xffc35a, 18);
+    selectUnit(game.unit);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Колонист основывает новое поселение. */
+  function foundOutpost() {
+    const st = game.state;
+    if (!game.unit) return;
+    const u = game.unit;
+    const res = SF.state.foundOutpost(st, u);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.win();
+    SF.render3d.burstAt(u.col, u.row, 0x2fd0a0, 30);
+    game.unit = null;
+    SF.render3d.syncUnits(st);
+    SF.render3d.setSelection(st, null);
+    SF.ui.hidePanels();
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
   function researchTech(id) {
     const st = game.state;
     const res = SF.state.researchTech(st, id);
@@ -201,6 +280,33 @@
   /* ================= ход ================= */
 
   function delay(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+  let followAI = true;
+
+  /** Временно показать окрестности действия ИИ. */
+  function peekAround(st, col, row, radius) {
+    const list = [];
+    for (let r = -radius; r <= radius; r++) {
+      for (let c = -radius; c <= radius; c++) {
+        const p = { col: col + c, row: row + r };
+        if (H.distance(p, { col, row }) > radius) continue;
+        const t = SF.state.tileAt(st, p.col, p.row);
+        if (!t) continue;
+        list.push(SF.state.idx(p.col, p.row));
+      }
+    }
+    st.peek = list;
+    SF.render3d.setFogTargets(st);
+    SF.render3d.syncUnits(st);
+  }
+
+  function clearPeek(st) {
+    st.peek = [];
+    SF.render3d.setFogTargets(st);
+    SF.render3d.syncUnits(st);
+  }
+
+  function setFollowAI(v) { followAI = !!v; }
 
   async function endTurn() {
     const st = game.state;
@@ -227,22 +333,44 @@
     for (let i = 0; i < st.factions.length; i++) {
       const f = st.factions[i];
       const act = SF.ai.planTurn(st, f);
+
+      // Куда смотреть: место действия (или корабль/колония фракции).
+      const focusTile = act && act.to ? act.to
+        : (act && act.col !== undefined ? { col: act.col, row: act.row } : (f.colony || f.ship));
+
+      if (followAI && focusTile) {
+        const w = H.worldPos(focusTile.col, focusTile.row);
+        SF.camera.focusOn(w.x, w.z);
+        peekAround(st, focusTile.col, focusTile.row, 3);
+        SF.ui.setAIBanner(true, f.name);
+        await delay(CONFIG.AI_FOCUS_DELAY);   // даём камере долететь
+      }
+
       const r = SF.ai.apply(st, f, act);
       if (r.ok && r.text) {
         SF.state.log(st, r.text);
         SF.ui.syncMission(st);
+        if (followAI) SF.ui.setAIBanner(true, f.name + ' · ' + r.text.replace(f.short + ': ', ''));
       }
-      if (r.tile) SF.render3d.burstAt(r.tile.col, r.tile.row, f.color, 18);
+      if (r.tile) SF.render3d.burstAt(r.tile.col, r.tile.row, f.color, 20);
       if (r.colony) {
         SF.render3d.burstAt(r.colony.col, r.colony.row, f.color, 34);
         SF.render3d.syncUnits(st);
       }
-      if (act && act.type === 'move') SF.render3d.syncUnits(st);
+      if (act && (act.type === 'move' || act.type === 'outpost')) SF.render3d.syncUnits(st);
+
       await delay(CONFIG.AI_ACTION_DELAY);
+      clearPeek(st);
+      await delay(120);
     }
 
     // 3. Экономика ИИ.
     st.factions.forEach((f) => SF.ai.economyTick(st, f));
+    clearPeek(st);
+    if (followAI) {
+      const w = H.worldPos(st.ship.col, st.ship.row);
+      SF.camera.focusOn(w.x, w.z);
+    }
     st.aiBusy = false;
     SF.ui.setAIBanner(false);
     SF.ui.setTurnBusy(false);
@@ -295,6 +423,8 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
+    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI,
+    get followAI() { return followAI; },
     audio,
     get state() { return game.state; },
     get selected() { return game.selected; }

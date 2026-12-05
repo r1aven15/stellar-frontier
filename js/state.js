@@ -106,6 +106,9 @@
       tiles,
       ship: { col: cc, row: cr, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
+      outposts: [],
+      units: [],
+      nextUnitId: 1,
       res: {
         metal: 70 + (reserve ? reserve.metal || 0 : 0),
         bio: 30 + (reserve ? reserve.bio || 0 : 0),
@@ -145,6 +148,164 @@
     log(state, `${def.icon} Высадка на ${def.name}. Начните терраформирование.`);
     updateFog(state);
     return state;
+  }
+
+  /* ================= юниты и поселения ================= */
+
+  /** Все поселения игрока: столица + аванпосты. */
+  function settlements(state) {
+    const list = [];
+    if (state.colony) list.push({ col: state.colony.col, row: state.colony.row, pop: state.colony.pop, kind: 'capital' });
+    (state.outposts || []).forEach((o) => list.push({ col: o.col, row: o.row, pop: o.pop, kind: 'outpost' }));
+    return list;
+  }
+
+  /** Суммарное население ИИ-фракции (столица + аванпосты). */
+  function factionPop(f) {
+    let n = f.pop || 0;
+    (f.outposts || []).forEach((o) => { n += o.pop; });
+    return n;
+  }
+
+  /** Суммарное население игрока. */
+  function totalPop(state) {
+    let n = state.colony ? state.colony.pop : 0;
+    (state.outposts || []).forEach((o) => { n += o.pop; });
+    return Math.floor(n);
+  }
+
+  function unitsAt(state, col, row, owner) {
+    return state.units.filter((u) => u.alive !== false && u.col === col && u.row === row && (!owner || u.owner === owner));
+  }
+
+  function unitById(state, id) {
+    return state.units.find((u) => u.id === id);
+  }
+
+  /** Найти свободный соседний гекс для появления юнита. */
+  function freeSpawnTile(state, col, row) {
+    // Только соседние гексы: на гексе колонии юнита не видно под куполом.
+    const busy = (t) => unitsAt(state, t.col, t.row, 'player').length ||
+      (state.colony && state.colony.col === t.col && state.colony.row === t.row) ||
+      (state.outposts || []).some((o) => o.col === t.col && o.row === t.row) ||
+      (state.ship.col === t.col && state.ship.row === t.row);
+    const nb = H.neighbors(col, row)
+      .map((p) => tileAt(state, p.col, p.row))
+      .filter((t) => t && TILES[t.type].walk && !busy(t));
+    return nb[0] || null;
+  }
+
+  /** Гекс занят поселением? */
+  function isSettlementTile(state, t) {
+    if (!t) return false;
+    if (state.colony && state.colony.col === t.col && state.colony.row === t.row) return true;
+    return (state.outposts || []).some((o) => o.col === t.col && o.row === t.row);
+  }
+
+  /**
+   * Нанять юнита в колонии.
+   * @param {'worker'|'settler'} type
+   */
+  function spawnUnit(state, type) {
+    const U = SF.UNITS[type];
+    if (!U) return { ok: false, message: 'Неизвестный юнит' };
+    if (!state.colony) return { ok: false, message: 'Нужна колония' };
+    for (const k in U.cost) {
+      if ((state.res[k] || 0) < U.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+    }
+    const spot = freeSpawnTile(state, state.colony.col, state.colony.row);
+    if (!spot) return { ok: false, message: 'Нет свободного гекса рядом' };
+    for (const k in U.cost) state.res[k] -= U.cost[k];
+    state.units.push({
+      id: state.nextUnitId++, type, owner: 'player',
+      col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true
+    });
+    log(state, `${U.icon} ${U.name} готов к работе`);
+    return { ok: true, unit: state.units[state.units.length - 1] };
+  }
+
+  /** Волна доступных гексов для юнита (BFS по проходимым). */
+  function reachableTiles(state, unit) {
+    const out = new Map();
+    const start = SF.state.idx(unit.col, unit.row);
+    out.set(start, 0);
+    let frontier = [{ col: unit.col, row: unit.row }];
+    for (let step = 1; step <= unit.moves; step++) {
+      const next = [];
+      frontier.forEach((cur) => {
+        H.neighbors(cur.col, cur.row).forEach((p) => {
+          const k = SF.state.idx(p.col, p.row);
+          if (out.has(k)) return;
+          const t = tileAt(state, p.col, p.row);
+          if (!t || !TILES[t.type].walk) return;
+          if (unitsAt(state, p.col, p.row, 'player').length) return;
+          out.set(k, step);
+          next.push(p);
+        });
+      });
+      frontier = next;
+      if (!frontier.length) break;
+    }
+    out.delete(start);
+    return out;
+  }
+
+  /** Движение юнита (только в пределах оставшихся очков). */
+  function moveUnit(state, unit, target) {
+    if (!unit || !target) return { ok: false, message: 'Нет цели' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал в этом ходу' };
+    const reach = reachableTiles(state, unit);
+    const k = SF.state.idx(target.col, target.row);
+    if (!reach.has(k)) return { ok: false, message: 'Слишком далеко' };
+    unit.moves -= reach.get(k);
+    unit.col = target.col;
+    unit.row = target.row;
+    return { ok: true };
+  }
+
+  /** Строительство улучшения рабочим на его гексе. */
+  function buildImprovement(state, unit, key) {
+    const I = SF.IMPROVEMENTS[key];
+    if (!I) return { ok: false, message: 'Неизвестное улучшение' };
+    if (!unit || unit.type !== 'worker') return { ok: false, message: 'Нужен рабочий' };
+    if (unit.moves <= 0) return { ok: false, message: 'Рабочий уже действовал' };
+    const t = tileAt(state, unit.col, unit.row);
+    if (!t) return { ok: false, message: 'Нет гекса' };
+    if (t.improve) return { ok: false, message: 'Здесь уже есть постройка' };
+    if (isSettlementTile(state, t)) return { ok: false, message: 'На гексе поселения строить нельзя' };
+    if (I.on !== '*' && I.on.indexOf(t.type) < 0) return { ok: false, message: 'Нельзя строить здесь' };
+    for (const k in I.cost) {
+      if ((state.res[k] || 0) < I.cost[k]) return { ok: false, message: 'Нужно ' + I.cost[k] + ' ⛓' };
+    }
+    for (const k in I.cost) state.res[k] -= I.cost[k];
+    t.improve = { key, left: I.turns, total: I.turns };
+    unit.moves = 0;
+    log(state, `${I.icon} ${I.name}: строительство (${I.turns} х.)`);
+    return { ok: true };
+  }
+
+  /** Основать новое поселение колонистом. */
+  function foundOutpost(state, unit) {
+    if (!unit || unit.type !== 'settler') return { ok: false, message: 'Нужен колонист' };
+    const t = tileAt(state, unit.col, unit.row);
+    if (!t) return { ok: false, message: 'Нет гекса' };
+    if (!TILES[t.type].walk) return { ok: false, message: 'Здесь не построить' };
+    if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
+    const near = settlements(state).some((s) => H.distance(s, t) < CONFIG.SETTLEMENT_MIN_DIST);
+    if (near) return { ok: false, message: 'Слишком близко к другому поселению' };
+    state.outposts.push({
+      col: t.col, row: t.row, pop: CONFIG.SETTLEMENT_START_POP, food: 0
+    });
+    unit.alive = false;
+    log(state, '🏘 Основано новое поселение!');
+    updateFog(state);
+    return { ok: true };
+  }
+
+  /** Убрать юнита из списка. */
+  function killUnit(state, unit) {
+    if (unit) unit.alive = false;
+    state.units = state.units.filter((u) => u.alive !== false);
   }
 
   /* ================= журнал ================= */
@@ -322,6 +483,42 @@
       }
     });
 
+    // 1b. Рабочие: улучшения гексов.
+    state.tiles.forEach((t) => {
+      if (!t.improve || t.improve.done) return;
+      t.improve.left--;
+      if (t.improve.left <= 0) {
+        t.improve.done = true;
+        log(state, `${SF.IMPROVEMENTS[t.improve.key].icon} ${SF.IMPROVEMENTS[t.improve.key].name} построена`);
+      }
+    });
+
+    // 1c. Доход с улучшений.
+    state.tiles.forEach((t) => {
+      if (!t.improve || !t.improve.done) return;
+      if (t.improve.owner && t.improve.owner !== 'player') return;
+      const y = SF.IMPROVEMENTS[t.improve.key].yield || {};
+      if (y.food) state.res.bio += Math.round(y.food * 0.5);
+      if (y.metal) state.res.metal += y.metal;
+      if (y.sci) state.res.sci += y.sci;
+      if (y.energy) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + y.energy);
+    });
+
+    // 1d. Аванпосты растут.
+    (state.outposts || []).forEach((o) => {
+      const food = CONFIG.SETTLEMENT_BASE_FOOD - o.pop;
+      o.food += food;
+      if (o.food >= CONFIG.SETTLEMENT_POP_FOOD_COST) {
+        o.food -= CONFIG.SETTLEMENT_POP_FOOD_COST;
+        o.pop++;
+        log(state, `🏘 Поселение выросло: ${o.pop}`);
+      }
+      state.res.metal += 1;
+    });
+
+    // 1e. Юниты восстанавливают очки движения.
+    (state.units || []).forEach((u) => { u.moves = u.maxMoves; });
+
     // 2. Пассивные эффекты технологий.
     if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
     if (hasTech(state, 'shield')) state.planet.rad = Math.max(0, state.planet.rad - 3);
@@ -365,8 +562,9 @@
   }
 
   function checkEnd(state) {
-    if (state.colony && state.colony.pop >= CONFIG.COLONY_POP_GOAL) {
-      state.result = { win: true, reason: `Население ${state.colony.pop} — планета колонизирована!` };
+    const pop = totalPop(state);
+    if (state.colony && pop >= CONFIG.COLONY_POP_GOAL) {
+      state.result = { win: true, reason: `Население ${pop} — планета колонизирована!` };
       state.screen = 'result';
       return state.result;
     }
@@ -380,7 +578,7 @@
       state.screen = 'result';
       return state.result;
     }
-    const rival = state.factions.find((f) => f.pop >= CONFIG.COLONY_POP_GOAL);
+    const rival = state.factions.find((f) => factionPop(f) >= CONFIG.COLONY_POP_GOAL);
     if (rival) {
       state.result = { win: false, reason: `${rival.name} колонизировала планету первой` };
       state.screen = 'result';
@@ -418,6 +616,8 @@
     computeVisible, updateFog, isVisible,
     moveShip, startAction, actionRange, buildColony, buildBuilding,
     canColonize, researchTech, hasTech, endTurn, checkEnd, log,
+    settlements, totalPop, factionPop, unitsAt, unitById, spawnUnit, reachableTiles, moveUnit, isSettlementTile,
+    buildImprovement, foundOutpost, killUnit,
     save, load
   };
 })(window);

@@ -145,9 +145,10 @@
 
     const rivals = state.factions.map((f) => {
       const alive = f.pop > 0;
+      const fp = SF.state.factionPop(f);
       return `<div class="obj-row rival">
         <span><i class="fdot" style="background:${f.css || '#fff'}"></i>${f.short}</span>
-        <b>${f.colony ? f.pop.toFixed(1) + ' / ' + CONFIG.COLONY_POP_GOAL : (alive ? 'корабль' : '—')}</b></div>`;
+        <b>${f.colony ? fp.toFixed(1) + ' / ' + CONFIG.COLONY_POP_GOAL : (alive ? 'корабль' : '—')}</b></div>`;
     }).join('');
 
     const body = `
@@ -164,7 +165,9 @@
       </div>
       <div class="pp-obj">
         <div class="obj-row"><span>Ваша цель</span><b>население ≥ ${CONFIG.COLONY_POP_GOAL}</b></div>
-        ${state.colony ? `<div class="obj-row"><span>Колония</span><b class="ok">${state.colony.pop} чел.</b></div>` : ''}
+        ${state.colony ? `<div class="obj-row"><span>Всего людей</span><b class="ok">${SF.state.totalPop(state)} чел.</b></div>` : ''}
+        ${(state.outposts || []).length ? `<div class="obj-row"><span>Поселений</span><b>${1 + state.outposts.length}</b></div>` : ''}
+        ${(state.units || []).length ? `<div class="obj-row"><span>Юнитов</span><b>${state.units.length}</b></div>` : ''}
         <div class="obj-sep">СОПЕРНИКИ</div>
         ${rivals}
         <div class="obj-row"><span>Технологии</span><b>${techs}/${(SF.TECHS || []).length}</b></div>
@@ -287,7 +290,15 @@
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
-      ${isColonyTile ? `<div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} чел.</div>
+      ${isColonyTile ? `<div class="tp-sec">НАЙМ ЮНИТОВ</div>
+        <div class="acts">${Object.keys(SF.UNITS).map((k) => {
+          const U = SF.UNITS[k];
+          const can = Object.keys(U.cost).every((r) => (state.res[r] || 0) >= U.cost[r]);
+          return `<button class="act ${can ? '' : 'off'}" data-hire="${k}" title="${U.desc}">
+            <span class="act-i">${U.icon}</span><span class="act-n">${U.name}</span>
+            <span class="act-c">${costText(U.cost)}</span></button>`;
+        }).join('')}</div>
+        <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} чел.</div>
         <div class="builds">${Object.keys(BUILDINGS).map((k) => {
           const B = BUILDINGS[k];
           return `<button class="act" data-build="${k}" title="${B.desc}"><span class="act-i">${B.icon}</span>
@@ -304,7 +315,67 @@
     rp.querySelectorAll('[data-build]').forEach((el) => {
       el.onclick = () => SF.game.buildBuilding(el.getAttribute('data-build'));
     });
+    rp.querySelectorAll('[data-hire]').forEach((el) => {
+      el.onclick = () => { if (!el.classList.contains('off')) SF.game.hireUnit(el.getAttribute('data-hire')); };
+    });
     if ($('btnColony')) $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
+  }
+
+  /** Панель выбранного юнита: движение, постройки, основание поселения. */
+  function showUnitPanel(state, unit) {
+    const U = SF.UNITS[unit.type];
+    const tile = SF.state.tileAt(state, unit.col, unit.row);
+    const rp = $('tilePanel');
+    if (!rp || !tile) return;
+
+    let body = '';
+    if (unit.type === 'worker') {
+      const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
+        const I = SF.IMPROVEMENTS[k];
+        return I.on === '*' || I.on.indexOf(tile.type) >= 0;
+      });
+      body = `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+        <div class="acts">${options.map((k) => {
+          const I = SF.IMPROVEMENTS[k];
+          const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
+          const busy = !!tile.improve;
+          const off = busy || unit.moves <= 0 || !afford;
+          return `<button class="act ${off ? 'off' : ''}" data-improve="${k}" title="${I.desc}">
+            <span class="act-i">${I.icon}</span><span class="act-n">${I.name}</span>
+            <span class="act-c">${costText(I.cost)} · ${I.turns}х</span></button>`;
+        }).join('')}</div>`;
+      if (tile.improve) {
+        const I = SF.IMPROVEMENTS[tile.improve.key];
+        body += `<div class="tp-work">${I.icon} ${I.name}: ${tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.'}</div>`;
+      } else {
+        body += `<div class="tp-hint">Рабочий строит только на своём гексе. Двигайте его по подсвеченным клеткам.</div>`;
+      }
+    } else {
+      const near = SF.state.settlements(state).some((s) => SF.hex.distance(s, tile) < CONFIG.SETTLEMENT_MIN_DIST);
+      const ok = SF.TILES[tile.type].walk && !near && state.colony;
+      body = `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
+        <button class="btn-colony ${ok ? '' : 'off'}" id="btnFound">
+          🏘 Основать здесь <small>${ok ? 'новое поселение' : (near ? 'слишком близко' : 'нужен проходимый гекс')}</small>
+        </button>
+        <div class="tp-hint">Новое поселение даёт +1 к общему населению сразу и растёт само.</div>`;
+    }
+
+    rp.innerHTML = `
+      <div class="tp-head"><span>${U.icon}</span>
+        <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
+        <button class="tp-x" id="tpClose">✕</button></div>
+      ${body}`;
+    rp.classList.add('on');
+
+    $('tpClose').onclick = () => {
+      hidePanels();
+      SF.render3d.setSelection(state, null);
+      SF.render3d.clearRange();
+    };
+    rp.querySelectorAll('[data-improve]').forEach((el) => {
+      el.onclick = () => { if (!el.classList.contains('off')) SF.game.buildImprove(el.getAttribute('data-improve')); };
+    });
+    if ($('btnFound')) $('btnFound').onclick = () => { if (ok) SF.game.foundOutpost(); };
   }
 
   /** расстояние до корабля (короткая обёртка) */
@@ -389,6 +460,16 @@
     $('btnTech').onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
     $('btnBack').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
 
+    const follow = $('btnFollow');
+    if (follow) {
+      const paint = () => {
+        follow.classList.toggle('on', SF.game.followAI);
+        follow.title = SF.game.followAI ? 'Камера следит за соперниками (вкл)' : 'Камера следит за соперниками (выкл)';
+      };
+      paint();
+      follow.onclick = () => { SF.game.setFollowAI(!SF.game.followAI); paint(); SF.game.audio.click(); };
+    }
+
     if (root.innerWidth < 760) panelMini = true;
 
     root.addEventListener('resize', () => {
@@ -410,7 +491,7 @@
 
   SF.ui = {
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, hidePanels,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
     get currentScreen() { return currentScreen; }

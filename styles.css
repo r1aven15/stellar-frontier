@@ -466,3 +466,24 @@ html, body {
   background: rgba(3, 6, 12, .96); color: #ff9a9a; font-size: 15px; text-align: center;
   z-index: 100; padding: 30px; line-height: 1.6;
 }
+
+.btn-ghost.on {
+  border-color: rgba(125, 255, 154, .6);
+  color: #b9ffcb;
+  box-shadow: 0 0 14px rgba(125, 255, 154, .25);
+}
+
+/* Мобильная раскладка панелей: правая панель уходит вниз, не перекрывая планету */
+@media (max-width: 760px) {
+  .panel-left {
+    top: 62px; left: 8px; right: 8px; width: auto; max-height: 42vh; overflow-y: auto;
+  }
+  .panel-right {
+    top: auto; bottom: 76px; left: 8px; right: 8px; width: auto; max-height: 46vh;
+    overflow-y: auto; transform: translateY(120%);
+  }
+  .panel-right.on { transform: none; }
+  .log { display: none; }
+  .panel-left { right: 58px; }
+  .cam-btns { top: 62px; bottom: auto; right: 8px; flex-direction: column; }
+}

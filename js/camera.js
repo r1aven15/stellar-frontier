@@ -140,7 +140,7 @@
 
     canvasEl.addEventListener('wheel', (e) => {
       e.preventDefault();
-      zoomBy(e.deltaY > 0 ? 1.1 : 0.9);
+      zoomBy(e.deltaY > 0 ? 1.14 : 0.88);
     }, { passive: false });
 
     root.addEventListener('keydown', (e) => {
@@ -151,8 +151,8 @@
       if (k === 's' || k === 'arrowdown') panPixels(0, 60);
       if (k === 'a' || k === 'arrowleft') panPixels(-60, 0);
       if (k === 'd' || k === 'arrowright') panPixels(60, 0);
-      if (k === 'z') zoomBy(0.9);
-      if (k === 'x') zoomBy(1.1);
+      if (k === 'z' || k === '-' || k === '_') zoomBy(0.88);
+      if (k === 'x' || k === '+' || k === '=') zoomBy(1.14);
     });
   }
 

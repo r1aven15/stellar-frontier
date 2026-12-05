@@ -50,6 +50,9 @@
   let aiShips = {};
   let playerColony = null;
   let aiColonies = {};
+  const unitMeshes = {};
+  let improveGroup = null;
+  let outpostGroup = null;
 
   let mode = 'galaxy';
   let lastFogHash = '';
@@ -181,12 +184,16 @@
     propGroup = new THREE.Group();
     unitGroup = new THREE.Group();
     colonyGroup = new THREE.Group();
+    improveGroup = new THREE.Group();
+    outpostGroup = new THREE.Group();
+    scene.add(improveGroup, outpostGroup);
     fxGroup = new THREE.Group();
     galaxyGroup = new THREE.Group();
     scene.add(propGroup, unitGroup, colonyGroup, fxGroup, galaxyGroup);
 
     buildStars();
     buildGalaxy();
+    buildSkybox();
     buildDust();
 
     highlight = makeHexRing(1.06, 1.24, 0x59e0ff);
@@ -299,6 +306,35 @@
       m.userData.spin = 0.05 + Math.random() * 0.1;
       galaxyGroup.add(m);
     }
+  }
+
+  /** Планета-гигант на горизонте — атмосфера «дорогой» картинки. */
+  function buildSkybox() {
+    const planet = new THREE.Mesh(
+      new THREE.SphereGeometry(22, 40, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0x2f4f8f, roughness: 0.95, metalness: 0.0,
+        emissive: new THREE.Color(0x0d1d3d), emissiveIntensity: 0.9
+      })
+    );
+    planet.position.set(-62, 34, -105);
+    scene.add(planet);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(29, 40, 72),
+      new THREE.MeshBasicMaterial({ color: 0x9cc4ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.position.copy(planet.position);
+    ring.rotation.x = Math.PI / 2.6;
+    ring.rotation.z = 0.4;
+    scene.add(ring);
+
+    const moon = new THREE.Mesh(
+      new THREE.SphereGeometry(5, 20, 14),
+      new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 1, emissive: new THREE.Color(0x1a1712), emissiveIntensity: 0.6 })
+    );
+    moon.position.set(46, 30, -95);
+    scene.add(moon);
   }
 
   function buildDust() {
@@ -664,8 +700,16 @@
 
   /* ================= туман ================= */
 
+  /** Виден ли гекс: разведан + видим или попал в «подсветку» хода ИИ. */
+  function visibleAt(state, i) {
+    if (state.fog[i] === 2) return true;
+    return !!(state.peek && state.peek.length && state.peek.indexOf(i) >= 0);
+  }
+
   function setFogTargets(state) {
+    const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
+      if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
       fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.55 : 0.96);
     }
     const hash = state.fog.join('');
@@ -726,6 +770,24 @@
 
   function clearRange() { rangePool.forEach((q) => { q.visible = false; }); }
 
+  /** Подсветить гексы, куда может дойти юнит. */
+  function setMoveRange(state, unit) {
+    clearRange();
+    if (!unit) return;
+    const reach = SF.state.reachableTiles(state, unit);
+    let i = 0;
+    reach.forEach((steps, idx) => {
+      const q = rangePool[i++];
+      if (!q) return;
+      const t = state.tiles[idx];
+      if (!t) return;
+      const w = H.worldPos(t.col, t.row);
+      q.position.set(w.x, tileTopY(t) + 0.04, w.z);
+      q.visible = true;
+      q.material.color.set(steps === 1 ? 0x7dff9a : 0x59e0ff);
+    });
+  }
+
   /* ================= юниты ================= */
 
   function makeShip(color, accent) {
@@ -766,33 +828,72 @@
 
   function makeColony(color, glowColor) {
     const g = new THREE.Group();
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.58, 0.62, 0.1, 6),
+      new THREE.MeshStandardMaterial({ color: 0x5d6b7a, roughness: 0.9, metalness: 0.35 })
+    );
+    base.position.y = 0.05;
+    base.receiveShadow = true;
+    g.add(base);
+
+    // Купол: непрозрачное стекло с каркасом, не «мыльный пузырь».
     const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.52, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.SphereGeometry(0.46, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshStandardMaterial({
-        color, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.94,
-        emissive: new THREE.Color(glowColor), emissiveIntensity: 0.55
+        color, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.62,
+        emissive: new THREE.Color(glowColor), emissiveIntensity: 0.22
       })
     );
+    dome.position.y = 0.1;
     dome.castShadow = true;
     g.add(dome);
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.56, 0.56, 0.1, 6),
-      new THREE.MeshStandardMaterial({ color: 0x7a8a9c, roughness: 0.85, metalness: 0.25 })
+
+    // Каркасные рёбра купола.
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rib = new THREE.Mesh(
+        new THREE.TorusGeometry(0.46, 0.012, 4, 14, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x9aa8b6, roughness: 0.4, metalness: 0.8 })
+      );
+      rib.position.y = 0.1;
+      rib.rotation.y = a;
+      g.add(rib);
+    }
+
+    // Внутренние модули.
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      const mod = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0xb9c6d2, roughness: 0.6, metalness: 0.4 })
+      );
+      mod.position.set(Math.cos(a) * 0.2, 0.16, Math.sin(a) * 0.2);
+      g.add(mod);
+    }
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.06, 0.26, 6),
+      new THREE.MeshStandardMaterial({ color: 0xcfd8e2, roughness: 0.5, metalness: 0.6 })
     );
-    base.position.y = 0.04;
-    g.add(base);
+    tower.position.y = 0.3;
+    tower.castShadow = true;
+    g.add(tower);
+
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: glowColor }));
+    beacon.position.y = 0.45;
+    g.add(beacon);
+
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.6, 0.03, 6, 24),
-      new THREE.MeshBasicMaterial({ color: glowColor })
+      new THREE.TorusGeometry(0.62, 0.022, 6, 26),
+      new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.75 })
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.09;
+    ring.position.y = 0.1;
     g.add(ring);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: glowColor }));
-    beacon.position.y = 0.5;
-    g.add(beacon);
-    const light = new THREE.PointLight(glowColor, 1.1, 3.6);
-    light.position.y = 0.6;
+
+    const light = new THREE.PointLight(glowColor, 0.9, 3.2);
+    light.position.y = 0.5;
     g.add(light);
     return g;
   }
@@ -829,6 +930,55 @@
     }
   }
 
+  /** Мех-рабочий. */
+  function makeWorkerMesh(color) {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.7, flatShading: true });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x9ff0ff });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.3), bodyMat);
+    body.position.y = 0.2; body.castShadow = true; g.add(body);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), bodyMat);
+    head.position.y = 0.36; g.add(head);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.03), glowMat);
+    eye.position.set(0, 0.37, 0.09); g.add(eye);
+    for (let i = 0; i < 2; i++) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), bodyMat);
+      arm.position.set(i ? 0.17 : -0.17, 0.22, 0.06);
+      g.add(arm);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.07), bodyMat);
+      leg.position.set(i ? 0.08 : -0.08, 0.09, 0);
+      g.add(leg);
+    }
+    return g;
+  }
+
+  /** Колонист-ровер с флагом. */
+  function makeSettlerMesh(color) {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.4, flatShading: true });
+    const accent = new THREE.MeshStandardMaterial({ color: 0x2fd0a0, roughness: 0.3, metalness: 0.6, flatShading: true });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.42), bodyMat);
+    body.position.y = 0.16; body.castShadow = true; g.add(body);
+    const cabin = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), accent);
+    cabin.position.y = 0.26; g.add(cabin);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 8), bodyMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(Math.cos(a) * 0.17, 0.07, Math.sin(a) * 0.21);
+      g.add(wheel);
+    }
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 4), accent);
+    pole.position.set(0.13, 0.34, -0.12); g.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.09), new THREE.MeshBasicMaterial({ color: 0x2fd0a0, side: THREE.DoubleSide }));
+    flag.position.set(0.2, 0.46, -0.12); g.add(flag);
+    return g;
+  }
+
+  function makeUnitMesh(type, color) {
+    return type === 'worker' ? makeWorkerMesh(color) : makeSettlerMesh(color);
+  }
+
   function ensureAIColony(faction) {
     if (aiColonies[faction.id]) return aiColonies[faction.id];
     const g = makeColony(0xffe0c0, faction.color);
@@ -850,14 +1000,14 @@
         const w = H.worldPos(f.ship.col, f.ship.row);
         const t = SF.state.tileAt(state, f.ship.col, f.ship.row);
         tweenTo(ship, w.x, tileTopY(t), w.z, 0.45);
-        ship.visible = state.fog[SF.state.idx(f.ship.col, f.ship.row)] === 2;
+        ship.visible = visibleAt(state, SF.state.idx(f.ship.col, f.ship.row));
       }
       if (f.colony) {
         const g = ensureAIColony(f);
         const w = H.worldPos(f.colony.col, f.colony.row);
         const t = SF.state.tileAt(state, f.colony.col, f.colony.row);
         g.position.set(w.x, tileTopY(t), w.z);
-        g.visible = state.fog[SF.state.idx(f.colony.col, f.colony.row)] >= 1;
+        g.visible = state.fog[SF.state.idx(f.colony.col, f.colony.row)] >= 1 || visibleAt(state, SF.state.idx(f.colony.col, f.colony.row));
       }
     });
     if (state.colony && !playerColony) {
@@ -869,6 +1019,165 @@
       const t = SF.state.tileAt(state, state.colony.col, state.colony.row);
       playerColony.position.set(w.x, tileTopY(t), w.z);
     }
+
+    syncPlayerUnits(state);
+    syncImprovements(state);
+    syncOutposts(state);
+  }
+
+  /** Юниты игрока: рабочие и колонисты. */
+  function syncPlayerUnits(state) {
+    const alive = new Set();
+    (state.units || []).forEach((u) => {
+      if (u.alive === false) return;
+      alive.add(String(u.id));
+      let mesh = unitMeshes[u.id];
+      if (!mesh) {
+        mesh = makeUnitMesh(u.type, 0xd8ecf8);
+        unitGroup.add(mesh);
+        unitMeshes[u.id] = mesh;
+        const w0 = H.worldPos(u.col, u.row);
+        const t0 = SF.state.tileAt(state, u.col, u.row);
+        mesh.position.set(w0.x, tileTopY(t0), w0.z);
+      }
+      const w = H.worldPos(u.col, u.row);
+      const t = SF.state.tileAt(state, u.col, u.row);
+      tweenTo(mesh, w.x, tileTopY(t), w.z, 0.4);
+      mesh.visible = visibleAt(state, SF.state.idx(u.col, u.row));
+      mesh.userData.idle = Math.random() * 6;
+    });
+    Object.keys(unitMeshes).forEach((id) => {
+      if (!alive.has(id)) {
+        const m = unitMeshes[id];
+        unitGroup.remove(m);
+        m.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) o.material.dispose();
+        });
+        delete unitMeshes[id];
+      }
+    });
+  }
+
+  /** Постройки на гексах (фермы, шахты, генераторы). */
+  let improveHash = '';
+
+  function syncImprovements(state) {
+    const list = state.tiles.filter((t) => t.improve);
+    const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':' + (t.improve.done ? 1 : 0)).join('|');
+    if (hash === improveHash) return;
+    improveHash = hash;
+
+    while (improveGroup.children.length) {
+      const c = improveGroup.children.pop();
+      c.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material && !Array.isArray(o.material)) o.material.dispose();
+      });
+    }
+
+    list.forEach((t) => {
+      const w = H.worldPos(t.col, t.row);
+      const y = tileTopY(t);
+      const g = new THREE.Group();
+      const key = t.improve.key;
+
+      if (key === 'farm') {
+        const pad = new THREE.Mesh(
+          new THREE.CircleGeometry(0.62, 6),
+          new THREE.MeshStandardMaterial({ color: 0x4f9a34, roughness: 0.9, metalness: 0.05 })
+        );
+        pad.rotation.x = -Math.PI / 2;
+        pad.rotation.z = Math.PI / 6;
+        pad.position.y = 0.02;
+        pad.receiveShadow = true;
+        g.add(pad);
+        for (let i = -1; i <= 1; i++) {
+          const row = new THREE.Mesh(
+            new THREE.BoxGeometry(0.62, 0.05, 0.1),
+            new THREE.MeshStandardMaterial({ color: 0x9fd84a, roughness: 0.8, emissive: 0x1a3a08, emissiveIntensity: 0.3 })
+          );
+          row.position.set(0, 0.05, i * 0.18);
+          row.castShadow = true;
+          g.add(row);
+        }
+      } else if (key === 'mine') {
+        const pad = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.42, 0.46, 0.08, 6),
+          new THREE.MeshStandardMaterial({ color: 0x4a4640, roughness: 1 })
+        );
+        pad.position.y = 0.04;
+        g.add(pad);
+        const derrick = new THREE.Mesh(
+          new THREE.ConeGeometry(0.26, 0.52, 4, 1, true),
+          new THREE.MeshStandardMaterial({ color: 0xb08a4a, roughness: 0.6, metalness: 0.5, flatShading: true, side: THREE.DoubleSide })
+        );
+        derrick.position.y = 0.3;
+        derrick.castShadow = true;
+        g.add(derrick);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffc35a }));
+        lamp.position.y = 0.58;
+        g.add(lamp);
+      } else {
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.03, 0.04, 0.4, 5),
+          new THREE.MeshStandardMaterial({ color: 0x8a97a8, roughness: 0.5, metalness: 0.7 })
+        );
+        pole.position.y = 0.2;
+        pole.castShadow = true;
+        g.add(pole);
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(0.5, 0.02, 0.34),
+          new THREE.MeshStandardMaterial({ color: 0x2f5a9a, roughness: 0.25, metalness: 0.6, emissive: 0x1a3a6a, emissiveIntensity: 0.7 })
+        );
+        panel.position.y = 0.42;
+        panel.rotation.x = -0.5;
+        g.add(panel);
+      }
+
+      if (!t.improve.done) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.5, 0.6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffc35a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.rotation.z = Math.PI / 6;
+        ring.position.y = 0.06;
+        ring.userData.working = true;
+        g.add(ring);
+      }
+
+      g.position.set(w.x, y, w.z);
+      g.visible = state.fog[SF.state.idx(t.col, t.row)] >= 1 || visibleAt(state, SF.state.idx(t.col, t.row));
+      improveGroup.add(g);
+    });
+  }
+
+  /** Аванпосты игрока. */
+  let outpostHash = '';
+
+  function syncOutposts(state) {
+    const list = state.outposts || [];
+    const hash = list.map((o) => o.col + ':' + o.row + ':' + o.pop).join('|');
+    if (hash === outpostHash) return;
+    outpostHash = hash;
+
+    while (outpostGroup.children.length) {
+      const c = outpostGroup.children.pop();
+      c.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material && !Array.isArray(o.material)) o.material.dispose();
+      });
+    }
+    list.forEach((o) => {
+      const g = makeColony(0xd8f0ff, 0x2fd0a0);
+      g.scale.setScalar(0.72);
+      const w = H.worldPos(o.col, o.row);
+      const t = SF.state.tileAt(state, o.col, o.row);
+      g.position.set(w.x, tileTopY(t), w.z);
+      g.visible = state.fog[SF.state.idx(o.col, o.row)] >= 1 || visibleAt(state, SF.state.idx(o.col, o.row));
+      outpostGroup.add(g);
+    });
   }
 
   function tweenTo(obj, x, y, z, dur) {
@@ -1015,6 +1324,23 @@
       if (halo) halo.material.opacity = 0.2 + Math.sin(time * 2 + i) * 0.1;
     });
 
+    // Кольца строящихся объектов
+    improveGroup.children.forEach((g, i) => {
+      g.children.forEach((c) => {
+        if (c.userData && c.userData.working) {
+          c.material.opacity = 0.35 + Math.sin(time * 4 + i) * 0.3;
+        }
+      });
+    });
+
+    // Лёгкое покачивание юнитов
+    Object.keys(unitMeshes).forEach((id, i) => {
+      const m = unitMeshes[id];
+      if (!m.visible) return;
+      m.position.y += Math.sin(time * 2.2 + i) * 0.0006;
+      m.rotation.y = Math.sin(time * 0.8 + i) * 0.25;
+    });
+
     // Частицы
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -1074,9 +1400,9 @@
 
   SF.render3d = {
     init, resize, tick,
-    buildScene, buildProps, buildUnits, syncUnits,
+    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
-    setSelection, clearRange, burstAt, pickTile,
+    setSelection, clearRange, setMoveRange, burstAt, pickTile,
     showGalaxy, showMission,
     get scene() { return scene; },
     get renderer() { return renderer; }
