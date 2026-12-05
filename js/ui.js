@@ -237,19 +237,43 @@
     if (rp) { rp.classList.remove('on'); rp.innerHTML = ''; }
   }
 
+  /** Панель гекса/юнита: свёрнута или нет (запоминается между выборами). */
+  let tileMini = root.innerWidth < 760;
+
+  /** Кнопка «свернуть/развернуть» в шапке панели. */
+  function panelToggleHtml() {
+    return `<button class="tp-min" id="tpMin" title="Свернуть/развернуть">${tileMini ? '▸' : '▾'}</button>`;
+  }
+
+  function bindPanelToggle(rp) {
+    rp.classList.toggle('mini', tileMini);
+    const btn = $('tpMin');
+    if (btn) {
+      btn.onclick = () => {
+        tileMini = !tileMini;
+        rp.classList.toggle('mini', tileMini);
+        btn.textContent = tileMini ? '▸' : '▾';
+        SF.game.audio.click();
+      };
+    }
+  }
+
   function showShipPanel(state) {
     const rp = $('tilePanel');
     const e = Math.round(state.ship.energy);
     const aiCol = state.factions.find((f) => f.colony && f.colony.col === state.ship.col && f.colony.row === state.ship.row);
     rp.innerHTML = `
       <div class="tp-head"><span>🚀</span><div><b>Корабль «Ковчег»</b><small>мобильная база</small></div>
-        <button class="tp-x" id="tpClose">✕</button></div>
-      <div class="tp-row"><span>Энергия</span><b>${e} / ${state.ship.maxEnergy}</b></div>
-      ${bar(state.ship.energy, state.ship.maxEnergy, 'energy')}
-      <div class="tp-hint">Клик по соседнему гексу — перелёт (${CONFIG.SHIP_MOVE_COST} ⚡).<br>
-      Клик по гексу в радиусе 2 — терраформирование.<br>
-      Обзор: ${CONFIG.SHIP_VISION} гекса.</div>`;
+        ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
+      <div class="tp-body">
+        <div class="tp-row"><span>Энергия</span><b>${e} / ${state.ship.maxEnergy}</b></div>
+        ${bar(state.ship.energy, state.ship.maxEnergy, 'energy')}
+        <div class="tp-hint">Клик по соседнему гексу — перелёт (${CONFIG.SHIP_MOVE_COST} ⚡).<br>
+        Клик по гексу в радиусе 2 — терраформирование.<br>
+        Обзор: ${CONFIG.SHIP_VISION} гекса.</div>
+      </div>`;
     rp.classList.add('on');
+    bindPanelToggle(rp);
     $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
   }
 
@@ -302,7 +326,8 @@
 
     rp.innerHTML = `
       <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
-        <button class="tp-x" id="tpClose">✕</button></div>
+        ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
+      <div class="tp-body">
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
@@ -324,8 +349,10 @@
             <span class="act-n">${B.name} ×${state.colony.buildings[k] || 0}</span>
             <span class="act-c">${costText(SF.state.buildingCost(state, k))}</span></button>`;
         }).join('')}</div>` : ''}
+      </div>
     `;
     rp.classList.add('on');
+    bindPanelToggle(rp);
 
     if ($('btnLaunch')) $('btnLaunch').onclick = () => { SF.game.audio.click(); showFlight(state); };
     $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
@@ -462,9 +489,10 @@
     rp.innerHTML = `
       <div class="tp-head"><span>${U.icon}</span>
         <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
-        <button class="tp-x" id="tpClose">✕</button></div>
-      ${body}`;
+        ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
+      <div class="tp-body">${body}</div>`;
     rp.classList.add('on');
+    bindPanelToggle(rp);
 
     $('tpClose').onclick = () => {
       hidePanels();

@@ -17,7 +17,8 @@
   const target = new THREE.Vector3(0, 0, 0);
   const targetDst = new THREE.Vector3(0, 0, 0);
 
-  let bounds = 12;
+  // Половина размеров карты в мировых единицах — панорама не уходит в пустоту.
+  let mapHalfX = 11.7, mapHalfZ = 8.3;
   let onTap = null;
 
   function init(canvas) {
@@ -35,10 +36,16 @@
     camera.updateProjectionMatrix();
   }
 
-  function setBounds(v) { bounds = v; }
+  /** Границы панорамы: число (квадрат) или {x, z} — половина размера карты. */
+  function setBounds(v) {
+    if (typeof v === 'number') { mapHalfX = mapHalfZ = v; return; }
+    mapHalfX = v.x; mapHalfZ = v.z;
+  }
 
   function focusOn(x, z, instant) {
+    stopInertia();
     targetDst.set(x, 0, z);
+    if (camera) clampTarget();
     if (instant) target.copy(targetDst);
   }
 
@@ -61,9 +68,19 @@
 
   function update(dt) {
     const k = 1 - Math.pow(1 - CONFIG.CAM_LERP, dt * 60);
+    if (camera) clampTarget();
     cur.yaw += (dst.yaw - cur.yaw) * k;
     cur.pitch += (dst.pitch - cur.pitch) * k;
     cur.dist += (dst.dist - cur.dist) * k;
+    if (panVel.x || panVel.z) {
+      targetDst.x += panVel.x * dt;
+      targetDst.z += panVel.z * dt;
+      clampTarget();
+      const decay = Math.pow(0.004, dt);
+      panVel.x *= decay;
+      panVel.z *= decay;
+      if (Math.abs(panVel.x) < 0.15 && Math.abs(panVel.z) < 0.15) stopInertia();
+    }
     target.lerp(targetDst, k);
     apply();
     if (shakeAmt > 0.001) {
@@ -86,16 +103,51 @@
     dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dst.dist * factor));
   }
 
-  function panPixels(dx, dy) {
-    // скорость панорамы зависит от зума
-    const scale = dst.dist / CONFIG.CAM_DIST * CONFIG.PAN_SPEED * 0.028;
-    const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
-    // экранные dx/dy → мировые
-    const wx = dx * cosY + dy * sinY;
-    const wz = -dx * sinY + dy * cosY;
-    targetDst.x = Math.max(-bounds, Math.min(bounds, targetDst.x - wx * scale));
-    targetDst.z = Math.max(-bounds, Math.min(bounds, targetDst.z - wz * scale));
+  /** Сколько мировых единиц приходится на один пиксель экрана. */
+  function worldPerPixel() {
+    const d = dst.dist * aspectFactor();
+    const h = root.innerHeight || 800;
+    return (2 * d * Math.tan((camera.fov * Math.PI / 180) / 2)) / h;
   }
+
+  /** Насколько можно уехать, чтобы карта всё ещё заполняла экран. */
+  function limits() {
+    const d = dst.dist * aspectFactor();
+    const halfH = d * Math.tan((camera.fov * Math.PI) / 360);
+    const halfW = halfH * camera.aspect;
+    const zScale = 1 / Math.max(0.5, Math.sin(Math.max(0.3, cur.pitch)));
+    return {
+      x: Math.max(0, mapHalfX - halfW * 0.92),
+      z: Math.max(0, mapHalfZ - halfH * zScale * 0.92)
+    };
+  }
+
+  function clampTarget() {
+    const l = limits();
+    targetDst.x = Math.max(-l.x, Math.min(l.x, targetDst.x));
+    targetDst.z = Math.max(-l.z, Math.min(l.z, targetDst.z));
+  }
+
+  /** Инерция после свайпа: мир продолжает ехать и плавно останавливается. */
+  const panVel = { x: 0, z: 0 };
+  let panAt = 0;
+
+  function panPixels(dx, dy) {
+    const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
+    const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
+    // По вертикали плоскость наклонена — чтобы палец «держал» гекс, делим на sin наклона.
+    const kY = 1 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
+    const wx = (dx * cosY + dy * sinY * kY) * wpp;
+    const wz = (-dx * sinY + dy * cosY * kY) * wpp;
+    targetDst.x -= wx;
+    targetDst.z -= wz;
+    clampTarget();
+    panVel.x = -wx * 60;
+    panVel.z = -wz * 60;
+    panAt = performance.now();
+  }
+
+  function stopInertia() { panVel.x = 0; panVel.z = 0; }
 
   function bindInput() {
     const pointers = new Map();
@@ -110,6 +162,7 @@
       if (pointers.size === 1) {
         mode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
         drag = { x: e.clientX, y: e.clientY, moved: 0, button: e.button };
+        stopInertia();
       }
       try { canvasEl.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     });
@@ -134,11 +187,16 @@
         dst.yaw += dx * 0.006;
       } else {
         panPixels(dx, dy);
+        // панорама идёт за пальцем без задержки
+        target.copy(targetDst);
       }
     });
 
     function up(e) {
       pointers.delete(e.pointerId);
+      // Палец/мышь остановились перед отпусканием — инерции не нужно.
+      if (e.type === 'pointercancel' || performance.now() - panAt > 110) stopInertia();
+      else { panVel.x *= 0.5; panVel.z *= 0.5; }
       if (pointers.size < 2) pinch = 0;
       if (drag && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
         if (onTap) onTap(e.clientX, e.clientY);
