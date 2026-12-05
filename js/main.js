@@ -1,44 +1,63 @@
 /* ============================================================
    Stellar Frontier: Exodus — точка входа
+   Загрузка, игровой цикл, обработка фатальных ошибок.
    ============================================================ */
 (function (root) {
   'use strict';
 
   const SF = root.SF;
-
   let last = 0;
+  let running = false;
+
+  function fatal(message) {
+    const el = document.getElementById('fatal');
+    if (!el) return;
+    el.style.display = 'flex';
+    el.innerHTML = '<div><b>Не удалось запустить игру</b><br><span>' + message + '</span></div>';
+  }
 
   function loop(now) {
-    root.requestAnimationFrame(loop);
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
-    if (SF.render && SF.game.state) SF.render.tick(dt, SF.game.state);
+    try {
+      SF.render3d.tick(dt);
+    } catch (e) {
+      running = false;
+      fatal(String(e && e.message ? e.message : e));
+      throw e;
+    }
+    if (running) root.requestAnimationFrame(loop);
   }
 
   function boot() {
     if (!root.THREE) {
-      const el = document.getElementById('fatal');
-      if (el) { el.style.display = 'flex'; el.textContent = 'Не удалось загрузить Three.js — проверьте подключение к интернету.'; }
+      fatal('Three.js не загрузился. Проверьте интернет — библиотека грузится с CDN.');
       return;
     }
+    const canvas = document.getElementById('scene');
+    try {
+      SF.render3d.init(canvas);
+      SF.camera.setBounds(SF.CONFIG.COLS * 0.9);
 
-    SF.render.init(document.getElementById('scene'));
-    SF.ui.init();
-    SF.render.bindInput((pos) => SF.game.clickTile(pos));
-    SF.game.startGalaxy();
+      SF.camera.onTapTile((x, y) => {
+        const st = SF.game.state;
+        if (!st || st.screen !== 'mission') return;
+        const tile = SF.render3d.pickTile(x, y, st);
+        if (tile) SF.game.clickTile(tile);
+      });
 
-    // Кнопка «Продолжить», если есть сохранённая миссия.
-    const saved = SF.state.load();
-    const btn = document.getElementById('btnContinue');
-    if (saved && saved.mission && saved.mission.screen === 'mission' && btn) {
-      btn.style.display = 'inline-flex';
-      btn.onclick = () => {
-        SF.game.audio.click();
-        SF.game.continueMission(saved.mission);
-      };
+      const saved = SF.state.load();
+      SF.game.init(saved);
+
+      const f = document.getElementById('fatal');
+      if (f) f.style.display = 'none';
+
+      running = true;
+      root.requestAnimationFrame((t) => { last = t; loop(t); });
+    } catch (e) {
+      fatal(String(e && e.message ? e.message : e));
+      throw e;
     }
-
-    root.requestAnimationFrame(loop);
   }
 
   if (document.readyState === 'loading') {

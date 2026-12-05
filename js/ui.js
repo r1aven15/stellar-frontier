@@ -1,15 +1,15 @@
 /* ============================================================
    Stellar Frontier: Exodus — интерфейс (DOM)
-   Экраны, панели, тултипы, тосты. Никакой игровой логики.
+   Экраны, панели, тултипы, тосты. Без игровой логики.
    ============================================================ */
 (function (root) {
   'use strict';
 
   const SF = root.SF;
-  const { CONFIG, TILES, ACTIONS, BUILDINGS, ATMOSPHERES } = SF;
+  const { CONFIG, TILES, ACTIONS, BUILDINGS, ATMOSPHERES, FACTIONS } = SF;
 
   const $ = (id) => document.getElementById(id);
-  const RES_ICON = { energy: '⚡', metal: '⛓', bio: '🌿', sci: '🔬', rare: '💎' };
+  const RES_ICON = { energy: '⚡', metal: '⛓', bio: '🌿', sci: '🔬' };
 
   let currentScreen = 'galaxy';
   let panelMini = false;
@@ -41,11 +41,26 @@
     el.className = 'toast ' + (kind || '');
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => { el.classList.add('out'); }, 2100);
-    setTimeout(() => { el.remove(); }, 2600);
+    setTimeout(() => el.classList.add('out'), 2200);
+    setTimeout(() => el.remove(), 2700);
   }
 
-  /* ---------- экран галактики ---------- */
+  function setTurnBusy(busy) {
+    const b = $('btnTurn');
+    if (!b) return;
+    b.disabled = !!busy;
+    b.classList.toggle('busy', !!busy);
+    b.innerHTML = busy ? 'Ход соперников…' : 'Следующий ход <kbd>␣</kbd>';
+  }
+
+  function setAIBanner(on, text) {
+    const el = $('aiBanner');
+    if (!el) return;
+    el.style.display = on ? 'flex' : 'none';
+    if (text) $('aiBannerText').textContent = text;
+  }
+
+  /* ---------- галактика ---------- */
 
   function renderGalaxy(state) {
     const g = state.galaxy;
@@ -54,7 +69,7 @@
     const done = Object.keys(g.planets).filter((k) => g.planets[k].colonized).length;
 
     list.innerHTML = SF.PLANETS.map((p, i) => {
-      const st = g.planets[p.id] || { colonized: false };
+      const st = g.planets[p.id] || {};
       const atmoCls = p.atmo >= 3 ? 'ok' : p.atmo >= 2 ? 'mid' : 'bad';
       return `
         <button class="planet-card ${st.colonized ? 'done' : ''}" data-planet="${p.id}" style="--i:${i}">
@@ -62,6 +77,7 @@
             <span class="pc-icon">${p.icon}</span>
             <span class="pc-name">${p.name}</span>
             ${st.colonized ? '<span class="pc-badge">✔ колония</span>' : ''}
+            ${st.rival && !st.colonized ? '<span class="pc-badge rival">⚑ ' + st.rival + '</span>' : ''}
           </div>
           <div class="pc-tag">${p.tag}</div>
           <div class="pc-stats">
@@ -93,38 +109,49 @@
       const r = g.reserve || { metal: 0, bio: 0, sci: 0, techs: [] };
       const has = r.metal || r.bio || r.sci || (r.techs && r.techs.length);
       res.style.display = has ? 'inline-flex' : 'none';
-      if (has) res.innerHTML = '🧳 Резерв флота: ⛓' + r.metal + ' 🌿' + r.bio + ' 🔬' + r.sci +
-        (r.techs && r.techs.length ? ' · 🧠 ' + r.techs.length + ' тех.' : '');
+      if (has) {
+        res.innerHTML = '🧳 Резерв флота: ⛓' + r.metal + ' 🌿' + r.bio + ' 🔬' + r.sci +
+          (r.techs && r.techs.length ? ' · 🧠 ' + r.techs.length + ' тех.' : '');
+      }
+    }
+
+    const cont = $('btnContinue');
+    if (cont) {
+      const has = !!(state.pendingMission);
+      cont.style.display = has ? 'inline-flex' : 'none';
+      cont.onclick = () => { SF.game.audio.click(); SF.game.continueMission(); };
     }
   }
 
-  /* ---------- экран миссии ---------- */
+  /* ---------- миссия ---------- */
 
   function syncMission(state) {
     const p = state.planet;
-
     $('hudEnergy').textContent = Math.round(state.ship.energy);
     $('hudMetal').textContent = Math.round(state.res.metal);
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
     $('hudTurn').textContent = state.turn;
 
-    const alive = (state.nests || []).filter((n) => !n.dead);
-    const threat = alive.reduce((s, n) => s + n.threat, 0);
-    const nestChip = $('hudNest');
-    if (nestChip) {
-      nestChip.style.display = alive.length ? 'flex' : 'none';
-      nestChip.innerHTML = '<i>👾</i><span>' + threat + '</span><small>угроза</small>';
-    }
+    const ratio = SF.fog.exploredRatio(state);
+    $('hudFog').style.display = 'flex';
+    $('hudFogVal').textContent = Math.round(ratio * 100) + '%';
 
-    const atmoPct = (p.atmo / 4) * 100;
+    const check = SF.state.canColonize(state);
+    const atmoName = ATMOSPHERES[Math.max(0, Math.min(4, Math.floor(p.atmo)))];
     const tempPct = Math.max(0, Math.min(100, ((p.temp - 150) / 350) * 100));
     const targetPct = Math.max(0, Math.min(100, ((CONFIG.TARGET_TEMP - 150) / 350) * 100));
-    const check = SF.state.canColonize(state);
     const techs = (state.techs || []).length;
 
+    const rivals = state.factions.map((f) => {
+      const alive = f.pop > 0;
+      return `<div class="obj-row rival">
+        <span><i class="fdot" style="background:${f.css || '#fff'}"></i>${f.short}</span>
+        <b>${f.colony ? f.pop.toFixed(1) + ' / ' + CONFIG.COLONY_POP_GOAL : (alive ? 'корабль' : '—')}</b></div>`;
+    }).join('');
+
     const body = `
-      <div class="pp-row"><span>Атмосфера</span><b class="${check.atmoOk ? 'ok' : ''}">${ATMOSPHERES[Math.floor(p.atmo)]}</b></div>
+      <div class="pp-row"><span>Атмосфера</span><b class="${check.atmoOk ? 'ok' : ''}">${atmoName}</b></div>
       <div class="bar-seg">${[0, 1, 2, 3, 4].map((i) => `<i class="${p.atmo >= i + 0.5 ? 'on' : ''}"></i>`).join('')}</div>
       <div class="pp-row"><span>Температура</span><b class="${check.tempOk ? 'ok' : ''}">${Math.round(p.temp)}K</b></div>
       <div class="bar temp"><i style="width:${tempPct}%"></i><s style="left:${targetPct}%"></s></div>
@@ -136,15 +163,15 @@
           : '⛔ ' + [!check.atmoOk ? 'нужна пригодная атмосфера' : '', !check.tempOk ? 'температура ±30K' : '', !check.radOk ? 'радиация < 45' : ''].filter(Boolean).join(' · ')}
       </div>
       <div class="pp-obj">
-        <div class="obj-row"><span>Цель</span><b>население ≥ ${CONFIG.COLONY_POP_GOAL}</b></div>
-        ${state.colony ? `<div class="obj-row"><span>Колония</span><b>${state.colony.pop} чел.</b></div>
-          <div class="obj-row"><span>Оборона</span><b class="${(state.colony.defense || 0) > 0 ? 'ok' : 'bad'}">${state.colony.defense || 0}</b></div>` : ''}
-        ${alive.length ? `<div class="obj-row"><span>Гнёзда</span><b class="bad">${alive.length} · угроза ${threat}</b></div>` : ''}
+        <div class="obj-row"><span>Ваша цель</span><b>население ≥ ${CONFIG.COLONY_POP_GOAL}</b></div>
+        ${state.colony ? `<div class="obj-row"><span>Колония</span><b class="ok">${state.colony.pop} чел.</b></div>` : ''}
+        <div class="obj-sep">СОПЕРНИКИ</div>
+        ${rivals}
         <div class="obj-row"><span>Технологии</span><b>${techs}/${(SF.TECHS || []).length}</b></div>
       </div>`;
 
     const chips = `
-      <span class="chip ${check.atmoOk ? 'ok' : 'mid'}">🌫 ${ATMOSPHERES[Math.floor(p.atmo)]}</span>
+      <span class="chip ${check.atmoOk ? 'ok' : 'mid'}">🌫 ${atmoName}</span>
       <span class="chip ${check.tempOk ? 'ok' : 'mid'}">🌡 ${Math.round(p.temp)}K</span>
       <span class="chip ${check.radOk ? 'ok' : 'bad'}">☢ ${Math.round(p.rad)}</span>`;
 
@@ -157,7 +184,7 @@
           <div class="pp-name">${p.name}</div>
           <div class="pp-tag">${p.tag}</div>
         </div>
-        <button class="pp-toggle" id="ppToggle" title="Свернуть/развернуть">${panelMini ? '▸' : '▾'}</button>
+        <button class="pp-toggle" id="ppToggle">${panelMini ? '▸' : '▾'}</button>
       </div>
       <div class="pp-chips">${chips}</div>
       <div class="pp-body">${body}</div>`;
@@ -169,12 +196,20 @@
       $('ppToggle').textContent = panelMini ? '▸' : '▾';
     };
 
-    const log = $('log');
-    if (log) {
-      log.innerHTML = state.log.slice(0, 6).map((l, i) =>
-        '<div class="log-line" style="opacity:' + (1 - i * 0.14) + '">' + l + '</div>').join('');
-    }
+    renderLog(state);
   }
+
+  function renderLog(state) {
+    const log = $('log');
+    if (!log) return;
+    log.innerHTML = state.log.slice(0, 7).map((l, i) => {
+      const text = typeof l === 'string' ? l : l.text;
+      const cls = FACTIONS.some((f) => text.indexOf(f.short) === 0) ? 'faction' : '';
+      return '<div class="log-line ' + cls + '" style="opacity:' + (1 - i * 0.12) + '">' + text + '</div>';
+    }).join('');
+  }
+
+  /* ---------- панели ---------- */
 
   function hidePanels() {
     const rp = $('tilePanel');
@@ -184,29 +219,30 @@
   function showShipPanel(state) {
     const rp = $('tilePanel');
     const e = Math.round(state.ship.energy);
+    const aiCol = state.factions.find((f) => f.colony && f.colony.col === state.ship.col && f.colony.row === state.ship.row);
     rp.innerHTML = `
       <div class="tp-head"><span>🚀</span><div><b>Корабль «Ковчег»</b><small>мобильная база</small></div>
         <button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-row"><span>Энергия</span><b>${e} / ${state.ship.maxEnergy}</b></div>
       ${bar(state.ship.energy, state.ship.maxEnergy, 'energy')}
-      <div class="tp-hint">Клик по соседней клетке — перелёт (${CONFIG.SHIP_MOVE_COST} ⚡).<br>
-      Клик по клетке в радиусе 2 — терраформирование.</div>`;
+      <div class="tp-hint">Клик по соседнему гексу — перелёт (${CONFIG.SHIP_MOVE_COST} ⚡).<br>
+      Клик по гексу в радиусе 2 — терраформирование.<br>
+      Обзор: ${CONFIG.SHIP_VISION} гекса.</div>`;
     rp.classList.add('on');
-    $('tpClose').onclick = () => { hidePanels(); SF.render.setSelection(null, state); };
+    $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
   }
 
   function showTilePanel(state, tile) {
     const rp = $('tilePanel');
     const def = TILES[tile.type];
     const inRange = SF.state.actionRange(state, tile);
-    const nest = (state.nests || []).find((n) => !n.dead && n.gx === tile.gx && n.gy === tile.gy);
+    const fog = state.fog[SF.state.idx(tile.col, tile.row)];
 
-    let nestHtml = '';
-    if (nest) {
-      const near = SF.state.dist(state.ship, tile) <= 1;
-      nestHtml = `<div class="tp-sec" style="color:#ff8a8a">ГНЕЗДО ЧУЖАКОВ · угроза ${nest.threat}</div>
-        <button class="act ${near ? '' : 'off'}" data-strike="1">
-          <span class="act-i">💥</span><span class="act-n">Штурм</span><span class="act-c">28 ⚡</span></button>`;
+    let workHtml = '';
+    if (tile.work) {
+      const A = ACTIONS[tile.work.key];
+      workHtml = `<div class="tp-work">⏳ ${A.name}: осталось ${tile.work.left} х.
+        ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>`;
     }
 
     let actionsHtml = '';
@@ -226,25 +262,32 @@
     });
 
     const check = SF.state.canColonize(state);
-    const canBuild = !state.colony && check.ok && SF.state.dist(state.ship, tile) <= 1 &&
-      TILES[tile.type].walk && state.res.metal >= 30 && state.res.bio >= 15;
+    const isColonyTile = state.colony && state.colony.col === tile.col && state.colony.row === tile.row;
+    const canBuild = !state.colony && check.ok && H(tile) <= 1 && TILES[tile.type].walk &&
+      state.res.metal >= 30 && state.res.bio >= 15;
 
     let colonyHtml = '';
-    if (!state.colony && SF.state.dist(state.ship, tile) <= 1 && !nest) {
+    if (!state.colony && check.ok && H(tile) <= 1 && TILES[tile.type].walk) {
       colonyHtml = `<button class="btn-colony ${canBuild ? '' : 'off'}" id="btnColony">
-        🏙 Основать колонию <small>30 ⛓ · 15 🌿${check.ok ? '' : ' · планета не готова'}</small></button>`;
+        🏙 Основать колонию <small>30 ⛓ · 15 🌿</small></button>`;
     }
 
+    const rivalHere = state.factions.find((f) => f.colony && f.colony.col === tile.col && f.colony.row === tile.row);
+    const rivalShip = state.factions.find((f) => f.ship.col === tile.col && f.ship.row === tile.row);
+
+    let rivalHtml = '';
+    if (rivalHere) rivalHtml = `<div class="tp-sec" style="color:${rivalHere.css}">⚑ КОЛОНИЯ «${rivalHere.short.toUpperCase()}» · ${rivalHere.pop.toFixed(1)} чел.</div>`;
+    if (rivalShip && fog === 2) rivalHtml += `<div class="tp-sec" style="color:${rivalShip.css}">🚀 КОРАБЛЬ «${rivalShip.short.toUpperCase()}»</div>`;
+
     rp.innerHTML = `
-      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.gx}, ${tile.gy}</small></div>
+      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
         <button class="tp-x" id="tpClose">✕</button></div>
-      ${tile.work ? `<div class="tp-work">⏳ ${ACTIONS[tile.work.key].name}: осталось ${tile.work.left} х.
-        ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>` : ''}
-      ${nestHtml}
+      ${workHtml}
+      ${rivalHtml}
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
-      ${state.colony ? `<div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} чел. · 🛡 ${state.colony.defense || 0}</div>
+      ${isColonyTile ? `<div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} чел.</div>
         <div class="builds">${Object.keys(BUILDINGS).map((k) => {
           const B = BUILDINGS[k];
           return `<button class="act" data-build="${k}" title="${B.desc}"><span class="act-i">${B.icon}</span>
@@ -254,24 +297,18 @@
     `;
     rp.classList.add('on');
 
-    $('tpClose').onclick = () => { hidePanels(); SF.render.setSelection(null, state); };
+    $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
     rp.querySelectorAll('[data-act]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.doAction(el.getAttribute('data-act')); };
     });
     rp.querySelectorAll('[data-build]').forEach((el) => {
       el.onclick = () => SF.game.buildBuilding(el.getAttribute('data-build'));
     });
-    rp.querySelectorAll('[data-strike]').forEach((el) => {
-      el.onclick = () => SF.game.strikeNest(tile);
-    });
-    if ($('btnColony')) {
-      $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
-    }
+    if ($('btnColony')) $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
   }
 
-  function showColonyPanel(state) {
-    showTilePanel(state, state.grid[state.colony.gy][state.colony.gx]);
-  }
+  /** расстояние до корабля (короткая обёртка) */
+  function H(tile) { return SF.hex.distance(SF.game.state.ship, tile); }
 
   /* ---------- технологии ---------- */
 
@@ -315,12 +352,13 @@
     if (modal) modal.classList.remove('on');
   }
 
-  /* ---------- экран результата ---------- */
+  /* ---------- результат ---------- */
 
   function renderResult(state) {
     const win = state.result && state.result.win;
     const g = state.galaxy || { planets: {} };
     const done = Object.keys(g.planets).filter((k) => g.planets[k].colonized).length;
+    const rival = state.factions.find((f) => f.pop >= CONFIG.COLONY_POP_GOAL);
     const el = $('screen-result');
     el.className = 'screen active ' + (win ? 'win' : 'lose');
     el.innerHTML = `
@@ -336,23 +374,21 @@
           <div><b>${(state.techs || []).length}</b><span>технологий</span></div>
           <div><b>${done}/${SF.PLANETS.length}</b><span>планет всего</span></div>
         </div>
+        ${rival ? `<p class="res-reason" style="color:${rival.css}">⚑ ${rival.name}: ${rival.pop.toFixed(1)} населения</p>` : ''}
         <button class="btn-primary" id="btnNext">Дальше →</button>
       </div>`;
     $('btnNext').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
   }
 
-  /* ---------- инициализация ---------- */
+  /* ---------- init ---------- */
 
   function init() {
     $('btnTurn').onclick = () => { SF.game.audio.click(); SF.game.endTurn(); };
-    $('camL').onclick = () => SF.render.rotate(-1);
-    $('camR').onclick = () => SF.render.rotate(1);
-    const bt = $('btnTech');
-    if (bt) bt.onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
-    const back = $('btnBack');
-    if (back) back.onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
+    $('camL').onclick = () => SF.camera.rotate(-1);
+    $('camR').onclick = () => SF.camera.rotate(1);
+    $('btnTech').onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
+    $('btnBack').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
 
-    // На узком экране панель планеты стартует свёрнутой.
     if (root.innerWidth < 760) panelMini = true;
 
     root.addEventListener('resize', () => {
@@ -368,14 +404,15 @@
           SF.game.endTurn();
         }
       }
-      if (e.key === 'Escape') closeTech();
+      if (e.key === 'Escape') { closeTech(); hidePanels(); }
     });
   }
 
   SF.ui = {
-    init, showScreen, renderGalaxy, syncMission,
-    showTilePanel, showShipPanel, showColonyPanel, hidePanels,
+    init, showScreen, renderGalaxy, syncMission, renderLog,
+    showTilePanel, showShipPanel, hidePanels,
     renderResult, toast, bar, costText, openTech, closeTech,
+    setTurnBusy, setAIBanner,
     get currentScreen() { return currentScreen; }
   };
 })(window);

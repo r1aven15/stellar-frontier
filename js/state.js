@@ -1,16 +1,17 @@
 /* ============================================================
-   Stellar Frontier: Exodus — модель состояния и редьюсеры
-   Все изменения состояния проходят через функции этого модуля.
+   Stellar Frontier: Exodus — модель состояния
+   Чистые редьюсеры: меняют state и возвращают {ok, message}.
    ============================================================ */
 (function (root) {
   'use strict';
 
   const SF = root.SF;
-  const { CONFIG, TILES, ACTIONS, PLANETS, BUILDINGS } = SF;
+  const { CONFIG, TILES, ACTIONS, BUILDINGS, PLANETS, FACTIONS, EVENTS, ATMOSPHERES } = SF;
+  const H = SF.hex;
 
-  /* ---------- утилиты ---------- */
+  /* ================= утилиты ================= */
 
-  /** Детерминированный ГПСЧ (mulberry32) — чтобы планета была одинаковой при перезагрузке. */
+  /** Детерминированный ГПСЧ (mulberry32). */
   function makeRng(seed) {
     let a = seed >>> 0;
     return function () {
@@ -21,92 +22,89 @@
     };
   }
 
-  /** Взвешенный выбор ключа из объекта {key: weight}. */
-  function weightedPick(rng, weights) {
-    const keys = Object.keys(weights);
+  function idx(col, row) { return row * CONFIG.COLS + col; }
+
+  function tileAt(state, col, row) {
+    if (col < 0 || row < 0 || col >= CONFIG.COLS || row >= CONFIG.ROWS) return null;
+    return state.tiles[idx(col, row)];
+  }
+
+  function pickWeighted(rng, weights) {
     let total = 0;
-    keys.forEach((k) => { total += weights[k]; });
+    for (const k in weights) total += weights[k];
     let r = rng() * total;
-    for (let i = 0; i < keys.length; i++) {
-      r -= weights[keys[i]];
-      if (r <= 0) return keys[i];
+    for (const k in weights) {
+      r -= weights[k];
+      if (r <= 0) return k;
     }
-    return keys[keys.length - 1];
+    return 'desert';
   }
 
-  /** Расстояние Чебышёва (8-соседство). */
-  function dist(a, b) {
-    return Math.max(Math.abs(a.gx - b.gx), Math.abs(a.gy - b.gy));
-  }
+  /* ================= галактика ================= */
 
-  /* ---------- генерация ---------- */
-
-  /** Создаёт карту галактики (прогресс колонизации). */
   function createGalaxy() {
     const planets = {};
-    PLANETS.forEach((p) => { planets[p.id] = { colonized: false, bestPop: 0, visited: false }; });
-    return { planets, reserve: { metal: 0, bio: 0, sci: 0, techs: [] }, screen: 'galaxy' };
+    PLANETS.forEach((p) => { planets[p.id] = { colonized: false, bestPop: 0, visited: false, rival: null }; });
+    return { planets, reserve: { metal: 0, bio: 0, sci: 0, techs: [] } };
   }
 
-  /** Генерирует поле для планеты. */
-  function generateGrid(planet, rng) {
-    const n = CONFIG.GRID;
-    const grid = [];
-    for (let y = 0; y < n; y++) {
-      const row = [];
-      for (let x = 0; x < n; x++) {
-        row.push({ gx: x, gy: y, type: weightedPick(rng, planet.weights), work: null, elev: rng() * 0.12 });
-      }
-      grid.push(row);
-    }
-    // Центр — гарантированно проходимый «пятачок» под посадку.
-    const c = Math.floor(n / 2);
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const t = grid[c + dy] && grid[c + dy][c + dx];
-        if (!t) continue;
-        if (!TILES[t.type].walk) t.type = 'desert';
-        if (t.type === 'biome') t.type = 'desert';
+  /* ================= генерация планеты ================= */
+
+  function generateTiles(planet, seed) {
+    const rng = makeRng(seed);
+    const tiles = [];
+    for (let row = 0; row < CONFIG.ROWS; row++) {
+      for (let col = 0; col < CONFIG.COLS; col++) {
+        const type = pickWeighted(rng, planet.weights);
+        // Высоты задаются типом рельефа: соседи одного типа — идеально плоско.
+        const elev = 0;
+        tiles.push({
+          col, row, type,
+          elev,
+          work: null,
+          tint: 0.95 + rng() * 0.1
+        });
       }
     }
-    return grid;
+
+    // Гарантируем пригодную зону вокруг центра: высадка + 3 цели для терраформа.
+    const cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
+    const center = tileAt({ tiles }, cc, cr);
+    if (center) { center.type = 'desert'; center.elev = 0; center.work = null; }
+
+    const ring = H.neighbors(cc, cr).concat(
+      H.neighbors(cc, cr).reduce((acc, n) => acc.concat(H.neighbors(n.col, n.row)), [])
+    );
+    let fixed = 0;
+    for (let i = 0; i < ring.length && fixed < 5; i++) {
+      const t = tileAt({ tiles }, ring[i].col, ring[i].row);
+      if (!t) continue;
+      if (t.type === 'ocean' || t.type === 'rock') { t.type = fixed % 2 ? 'toxic' : 'desert'; t.elev = 0; }
+      fixed++;
+    }
+    return tiles;
   }
 
-  /** Создаёт состояние миссии на планете. */
+  /**
+   * Новая миссия.
+   * @param {string} planetId
+   * @param {{metal:number,bio:number,sci:number,techs:string[]}} [reserve]
+   */
   function createMission(planetId, reserve) {
-    const planetDef = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
-    const rng = makeRng(planetDef.id.split('').reduce((s, ch) => s + ch.charCodeAt(0), 7) * 977);
-    const grid = generateGrid(planetDef, rng);
-    const c = Math.floor(CONFIG.GRID / 2);
-    let water = 0;
-    grid.forEach((row) => row.forEach((t) => { if (t.type === 'ocean') water++; }));
+    const def = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
+    const seed = (planetId.length * 7919 + Date.now() % 100000) >>> 0;
+    const tiles = generateTiles(def, seed);
+    const cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
 
-    // Гнёзда чужаков подальше от точки высадки.
-    const nests = [];
-    const spots = grid.reduce((acc, row) => acc.concat(row), [])
-      .filter((t) => TILES[t.type].walk && Math.max(Math.abs(t.gx - c), Math.abs(t.gy - c)) >= CONFIG.NEST_MIN_DIST);
-    for (let i = 0; i < CONFIG.NEST_COUNT && spots.length; i++) {
-      const pick = spots.splice(Math.floor(rng() * spots.length), 1)[0];
-      nests.push({ gx: pick.gx, gy: pick.gy, threat: CONFIG.NEST_THREAT_START, t: 0, dead: false });
-    }
-
-    return {
+    const state = {
       screen: 'mission',
-      planetId: planetDef.id,
+      planetId: def.id,
       planet: {
-        name: planetDef.name,
-        icon: planetDef.icon,
-        tag: planetDef.tag,
-        atmo: planetDef.atmo,
-        temp: planetDef.temp,
-        grav: planetDef.grav,
-        rad: planetDef.rad,
-        water,
-        pal: planetDef.pal,
-        desc: planetDef.desc
+        id: def.id, name: def.name, icon: def.icon, tag: def.tag, pal: def.pal, desc: def.desc,
+        atmo: def.atmo, temp: def.temp, rad: def.rad, grav: def.grav, water: 0
       },
-      grid,
-      ship: { gx: c, gy: c, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
+      tiles,
+      ship: { col: cc, row: cr, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
       res: {
         metal: 70 + (reserve ? reserve.metal || 0 : 0),
@@ -114,48 +112,160 @@
         sci: reserve ? reserve.sci || 0 : 0
       },
       techs: reserve && reserve.techs ? reserve.techs.slice() : [],
-      nests,
+      factions: [],
+      fog: new Array(tiles.length).fill(0),
       turn: 1,
-      log: ['🚀 Высадка завершена. Начните терраформирование.'],
-      result: null
+      log: [],
+      result: null,
+      aiBusy: false
     };
+
+    state.planet.water = tiles.filter((t) => t.type === 'ocean').length;
+
+    // ИИ-фракции: корабли на дальних краях карты.
+    const corners = [
+      { col: 1, row: 1 }, { col: CONFIG.COLS - 2, row: CONFIG.ROWS - 2 },
+      { col: CONFIG.COLS - 2, row: 1 }, { col: 1, row: CONFIG.ROWS - 2 }
+    ];
+    for (let i = 0; i < Math.min(CONFIG.AI_COUNT, FACTIONS.length); i++) {
+      const f = FACTIONS[i];
+      const spot = corners[i % corners.length];
+      const t = tileAt(state, spot.col, spot.row);
+      if (t && !TILES[t.type].walk) t.type = 'desert';
+      state.factions.push({
+        id: f.id, name: f.name, short: f.short, color: f.color,
+        ship: { col: spot.col, row: spot.row },
+        colony: null,
+        pop: 0,
+        budget: 20,
+        readyTurns: 0
+      });
+    }
+
+    log(state, `${def.icon} Высадка на ${def.name}. Начните терраформирование.`);
+    updateFog(state);
+    return state;
   }
 
-  /* ---------- проверки ---------- */
+  /* ================= журнал ================= */
 
-  /** Есть ли у колонии технология. */
-  function hasTech(state, id) {
-    return (state.techs || []).indexOf(id) >= 0;
+  function log(state, text) {
+    state.log.unshift({ text, turn: state.turn });
+    if (state.log.length > 60) state.log.pop();
   }
 
-  /** Покупка технологии за науку. */
+  /* ================= туман войны ================= */
+
+  /** @returns {Set<number>} индексы видимых сейчас тайлов */
+  function computeVisible(state) {
+    const vis = new Set();
+    const sources = [];
+    if (state.ship) sources.push({ col: state.ship.col, row: state.ship.row, r: CONFIG.SHIP_VISION });
+    if (state.colony) sources.push({ col: state.colony.col, row: state.colony.row, r: CONFIG.COLONY_VISION });
+    sources.forEach((s) => {
+      for (let row = 0; row < CONFIG.ROWS; row++) {
+        for (let col = 0; col < CONFIG.COLS; col++) {
+          if (H.distance({ col, row }, s) <= s.r) vis.add(idx(col, row));
+        }
+      }
+    });
+    return vis;
+  }
+
+  /**
+   * Обновляет туман: 0 — неисследовано, 1 — исследовано, 2 — видимо.
+   * @returns {number[]} список индексов, которые стали видимыми впервые
+   */
+  function updateFog(state) {
+    const vis = computeVisible(state);
+    const opened = [];
+    for (let i = 0; i < state.fog.length; i++) {
+      if (vis.has(i)) {
+        if (state.fog[i] !== 2) opened.push(i);
+        state.fog[i] = 2;
+      } else if (state.fog[i] === 2) {
+        state.fog[i] = 1;
+      }
+    }
+    return opened;
+  }
+
+  function isVisible(state, col, row) {
+    return state.fog[idx(col, row)] === 2;
+  }
+
+  /* ================= ресурсы / производство ================= */
+
+  function hasTech(state, id) { return (state.techs || []).indexOf(id) >= 0; }
+
   function researchTech(state, id) {
     const T = (SF.TECHS || []).find((t) => t.id === id);
     if (!T) return { ok: false, message: 'Неизвестная технология' };
     if (hasTech(state, id)) return { ok: false, message: 'Уже изучено' };
     if (state.res.sci < T.cost) return { ok: false, message: 'Нужно ' + T.cost + ' 🔬' };
     state.res.sci -= T.cost;
-    state.techs = state.techs || [];
     state.techs.push(id);
-    state.log.unshift(`${T.icon} Изучено: ${T.name}`);
+    log(state, `${T.icon} Изучено: ${T.name}`);
     return { ok: true };
   }
 
-  /** Штурм гнезда чужаков рядом с кораблём. */
-  function strikeNest(state, tile) {
-    const nest = (state.nests || []).find((n) => !n.dead && n.gx === tile.gx && n.gy === tile.gy);
-    if (!nest) return { ok: false, message: 'Здесь нет гнезда' };
-    if (dist(state.ship, tile) > 1) return { ok: false, message: 'Подойди кораблём вплотную' };
-    if (state.ship.energy < 28) return { ok: false, message: 'Нужно 28 ⚡' };
-    state.ship.energy -= 28;
-    nest.dead = true;
-    state.res.metal += 18;
-    state.res.sci += 3;
-    state.log.unshift('💥 Гнездо чужаков уничтожено: +18 ⛓ +3 🔬');
+  /* ================= корабль ================= */
+
+  function moveShip(state, target) {
+    const ship = state.ship;
+    if (!target) return { ok: false, message: 'Нет цели' };
+    if (H.distance(ship, target) !== 1) return { ok: false, message: 'Только на соседний гекс' };
+    const t = tileAt(state, target.col, target.row);
+    if (!t) return { ok: false, message: 'За пределами карты' };
+    if (!TILES[t.type].walk) return { ok: false, message: 'Здесь не пройти: ' + TILES[t.type].name };
+    if (ship.energy < CONFIG.SHIP_MOVE_COST) return { ok: false, message: 'Не хватает энергии' };
+    ship.energy -= CONFIG.SHIP_MOVE_COST;
+    ship.col = target.col;
+    ship.row = target.row;
+    updateFog(state);
     return { ok: true };
   }
 
-  /** Готова ли планета к колонизации. */
+  /* ================= терраформирование ================= */
+
+  function actionRange(state, tile) {
+    const dShip = H.distance(state.ship, tile);
+    const dCol = state.colony ? H.distance(state.colony, tile) : 99;
+    return Math.min(dShip, dCol) <= 2;
+  }
+
+  function startAction(state, tile, key) {
+    const A = ACTIONS[key];
+    if (!A) return { ok: false, message: 'Неизвестное действие' };
+    if (tile.work) return { ok: false, message: 'Работы уже идут' };
+    if (!actionRange(state, tile)) return { ok: false, message: 'Слишком далеко (радиус 2)' };
+    if (A.from !== '*' && A.from.indexOf(tile.type) < 0) return { ok: false, message: 'Не подходит для этого гекса' };
+    for (const k in A.cost) {
+      const have = k === 'energy' ? state.ship.energy : (state.res[k] || 0);
+      if (have < A.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+    }
+    for (const k in A.cost) {
+      if (k === 'energy') state.ship.energy -= A.cost[k];
+      else state.res[k] -= A.cost[k];
+    }
+    const turns = hasTech(state, 'drone') ? Math.max(1, A.turns - 1) : A.turns;
+    tile.work = { key, left: turns, total: turns };
+    log(state, `${A.icon} ${A.name}: работы начаты (${turns} х.)`);
+    return { ok: true };
+  }
+
+  function applyWorkResult(state, tile) {
+    const A = ACTIONS[tile.work.key];
+    if (A.to) tile.type = A.to;
+    if (A.atmo) state.planet.atmo = Math.min(4, state.planet.atmo + A.atmo);
+    if (A.temp) state.planet.temp = Math.max(150, Math.min(500, state.planet.temp + A.temp));
+    if (A.rad) state.planet.rad = Math.max(0, state.planet.rad + A.rad);
+    state.planet.water = state.tiles.filter((t) => t.type === 'ocean').length;
+    log(state, `${A.icon} ${A.name} завершено`);
+  }
+
+  /* ================= колония ================= */
+
   function canColonize(state) {
     const p = state.planet;
     const atmoOk = p.atmo >= 3;
@@ -164,217 +274,150 @@
     return { ok: atmoOk && tempOk && radOk, atmoOk, tempOk, radOk };
   }
 
-  /** Доступно ли действие для клетки (по соседству с кораблём или колонией). */
-  function actionRange(state, tile) {
-    const shipNear = dist(state.ship, tile) <= 2;
-    const colNear = !!state.colony && dist(state.colony, tile) <= 2;
-    return shipNear || colNear;
-  }
-
-  /* ---------- редьюсеры ---------- */
-
-  /**
-   * Перемещает корабль.
-   * @returns {{ok: boolean, message?: string}}
-   */
-  function moveShip(state, gx, gy) {
-    const target = state.grid[gy] && state.grid[gy][gx];
-    if (!target) return { ok: false, message: 'Вне карты' };
-    if (!TILES[target.type].walk) return { ok: false, message: 'Здесь не приземлиться — нужен твёрдый грунт' };
-    if (dist(state.ship, target) > 1) return { ok: false, message: 'Слишком далеко — 1 клетка за ход' };
-    if (state.ship.energy < CONFIG.SHIP_MOVE_COST) return { ok: false, message: 'Не хватает энергии на манёвр' };
-    state.ship.energy -= CONFIG.SHIP_MOVE_COST;
-    state.ship.gx = gx; state.ship.gy = gy;
-    return { ok: true };
-  }
-
-  /** Запускает действие терраформирования. */
-  function startAction(state, tile, key) {
-    const A = ACTIONS[key];
-    if (!A) return { ok: false, message: 'Неизвестное действие' };
-    if (tile.work) return { ok: false, message: 'Клетка уже обрабатывается' };
-    if (!actionRange(state, tile)) return { ok: false, message: 'Слишком далеко от корабля' };
-    if (A.from !== '*' && A.from.indexOf(tile.type) < 0) {
-      return { ok: false, message: 'Действие не применимо к ' + TILES[tile.type].name };
-    }
-    for (const k in A.cost) {
-      if ((state.res[k] || 0) + (k === 'energy' ? state.ship.energy : 0) < A.cost[k]) {
-        return { ok: false, message: 'Не хватает ресурсов' };
-      }
-    }
-    for (const k in A.cost) {
-      if (k === 'energy') state.ship.energy -= A.cost[k];
-      else state.res[k] -= A.cost[k];
-    }
-    const turns = hasTech(state, 'drone') ? Math.max(1, A.turns - 1) : A.turns;
-    tile.work = { key, left: turns, total: turns };
-    state.log.unshift(`${A.icon} ${A.name}: работы начаты (${A.turns} х.)`);
-    return { ok: true, tile };
-  }
-
-  /** Применяет завершённое действие к планете. */
-  function applyAction(state, tile) {
-    const A = ACTIONS[tile.work.key];
-    const p = state.planet;
-    if (A.to && tile.type !== A.to) {
-      if (A.to === 'ocean') p.water++;
-      tile.type = A.to;
-    }
-    if (A.atmo) p.atmo = Math.min(4, +(p.atmo + A.atmo).toFixed(2));
-    if (A.temp) p.temp = Math.max(120, Math.min(500, p.temp + A.temp));
-    if (A.rad) p.rad = Math.max(0, p.rad + A.rad);
-    if (A.water) p.water = Math.max(0, p.water + A.water);
-    tile.work = null;
-    return A;
-  }
-
-  /** Строит колонию на клетке. */
   function buildColony(state, tile) {
     if (state.colony) return { ok: false, message: 'Колония уже основана' };
     const check = canColonize(state);
-    if (!check.ok) return { ok: false, message: 'Планета ещё не готова к колонизации' };
-    if (!TILES[tile.type].walk || tile.type === 'ocean') return { ok: false, message: 'Нужна твёрдая почва' };
-    if (dist(state.ship, tile) > 1) return { ok: false, message: 'Колонию ставят рядом с кораблём' };
+    if (!check.ok) return { ok: false, message: 'Планета не готова к колонизации' };
+    if (H.distance(state.ship, tile) > 1) return { ok: false, message: 'Нужен соседний гекс' };
+    if (!TILES[tile.type].walk) return { ok: false, message: 'Здесь нельзя строить' };
     if (state.res.metal < 30 || state.res.bio < 15) return { ok: false, message: 'Нужно 30 ⛓ и 15 🌿' };
-    state.res.metal -= 30; state.res.bio -= 15;
+    state.res.metal -= 30;
+    state.res.bio -= 15;
     state.colony = {
-      gx: tile.gx, gy: tile.gy, pop: CONFIG.COLONY_START_POP, food: 0, defense: 0,
-      buildings: { farm: 0, mine: 0, lab: 0, turret: 0 }
+      col: tile.col, row: tile.row, pop: CONFIG.COLONY_START_POP, food: 0,
+      buildings: { farm: 0, mine: 0, lab: 0, dome: 0 }, owner: 'player'
     };
-    state.log.unshift('🏙 Колония основана!');
+    updateFog(state);
+    log(state, '🏙 Колония основана!');
     return { ok: true };
   }
 
-  /** Строит постройку в колонии. */
   function buildBuilding(state, key) {
     const B = BUILDINGS[key];
-    if (!B || !state.colony) return { ok: false, message: 'Нет колонии' };
+    if (!B) return { ok: false, message: 'Неизвестная постройка' };
+    if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
     for (const k in B.cost) {
-      if ((state.res[k] || 0) < B.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+      if ((state.res[k] || 0) < B.cost[k]) return { ok: false, message: 'Не хватает ' + k };
     }
     for (const k in B.cost) state.res[k] -= B.cost[k];
-    state.colony.buildings[key]++;
-    state.log.unshift(`${B.icon} ${B.name} построена`);
+    state.colony.buildings[key] = (state.colony.buildings[key] || 0) + 1;
+    log(state, `${B.icon} Построено: ${B.name}`);
     return { ok: true };
   }
 
-  /** Завершает ход: производство, работы, события, проверка исхода. */
+  /* ================= ход ================= */
+
+  /**
+   * Один ход игрока: работы, производство, события, проверка победы.
+   * Фаза ИИ выполняется отдельно (gameplay.js).
+   */
   function endTurn(state) {
-    state.turn++;
-
-    // Энергия: регенерация зависит от радиации.
-    const regen = Math.max(3, CONFIG.SHIP_ENERGY_REGEN - Math.floor(state.planet.rad / 20));
-    state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + regen);
-
-    // Работы на клетках.
-    const done = [];
-    state.grid.forEach((row) => row.forEach((t) => {
+    // 1. Работы терраформирования.
+    state.tiles.forEach((t) => {
       if (!t.work) return;
       t.work.left--;
-      if (t.work.left <= 0) done.push(t);
-    }));
-    done.forEach((t) => {
-      const A = applyAction(state, t);
-      state.log.unshift(`${A.icon} ${A.name} завершено`);
-      t.flash = 1;
+      if (t.work.left <= 0) {
+        applyWorkResult(state, t);
+        t.work = null;
+      }
     });
 
-    // Пассивные эффекты технологий.
+    // 2. Пассивные эффекты технологий.
     if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
     if (hasTech(state, 'shield')) state.planet.rad = Math.max(0, state.planet.rad - 3);
 
-    // Чужаки: набеги на колонию.
-    (state.nests || []).forEach((n) => {
-      if (n.dead) return;
-      n.t++;
-      if (n.t % CONFIG.NEST_RAID_EVERY !== 0) return;
-      if (state.colony) {
-        const dmg = Math.max(0, n.threat - (state.colony.defense || 0));
-        if (dmg > 0) {
-          state.colony.pop = Math.max(0, state.colony.pop - dmg);
-          state.log.unshift(`👾 Набег чужаков: −${dmg} населения`);
-        } else {
-          state.log.unshift('🛡️ Набег отбит турелями');
-        }
-      }
-      if (n.t % (CONFIG.NEST_RAID_EVERY * 2) === 0) n.threat++;
-    });
-
-    // Колония.
+    // 3. Колония.
     if (state.colony) {
       const c = state.colony;
-      c.defense = (c.buildings.turret || 0) * CONFIG.TURRET_DEFENSE;
       const farmBonus = hasTech(state, 'agro') ? 2 : 0;
-      const food = CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus) - c.pop * CONFIG.COLONY_FOOD_PER_POP;
+      const food = CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus)
+        - c.pop * CONFIG.COLONY_FOOD_PER_POP;
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
         c.pop++;
-        state.log.unshift(`👶 Население выросло: ${c.pop}`);
+        log(state, `👶 Население колонии: ${c.pop}`);
       } else if (c.food < 0) {
-        c.pop--;
         c.food = 0;
-        state.log.unshift('⚠️ Голод! Население сократилось');
+        if (c.pop > 0 && food < -2) { c.pop--; log(state, `📉 Население упало до ${c.pop}`); }
       }
       state.res.metal += c.buildings.mine * (hasTech(state, 'deep') ? 3 : 2);
-      state.res.bio += c.buildings.farm * 1;
-      state.res.sci += c.buildings.lab * 1;
-      if (c.buildings.lab) state.planet.rad = Math.max(0, state.planet.rad - c.buildings.lab);
+      state.res.bio += Math.max(0, Math.floor(c.buildings.farm * 1.5));
+      state.res.sci += c.buildings.lab;
+      state.planet.rad = Math.max(0, state.planet.rad - c.buildings.lab);
     }
 
-    // Случайное событие.
-    if (Math.random() < 0.28) {
-      const ev = SF.EVENTS[Math.floor(Math.random() * SF.EVENTS.length)];
-      ev.apply(state);
-      state.log.unshift(`${ev.icon} ${ev.text}`);
+    // 4. Корабль: регенерация энергии у колонии.
+    if (state.colony) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + 12);
+
+    // 5. Случайное событие.
+    if (Math.random() < 0.3) {
+      const e = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+      e.apply(state);
+      log(state, `${e.icon} ${e.text}`);
     }
 
-    // Исход.
-    if (state.colony && state.colony.pop >= CONFIG.COLONY_POP_GOAL) {
-      state.result = { win: true, reason: `Население ${state.colony.pop} — планета заколонизирована!` };
-      state.screen = 'result';
-    } else if (state.colony && state.colony.pop <= 0) {
-      state.result = { win: false, reason: 'Колония вымерла' };
-      state.screen = 'result';
-    } else if (!state.colony && state.ship.energy <= 0 && state.turn > 4) {
-      state.result = { win: false, reason: 'Энергия корабля исчерпана, колонии нет' };
-      state.screen = 'result';
-    }
-
-    if (state.log.length > 40) state.log.length = 40;
-    return state;
+    // 6. Проверки.
+    const res = checkEnd(state);
+    if (!res) state.turn++;
+    updateFog(state);
+    return res;
   }
 
-  /* ---------- сохранение ---------- */
+  function checkEnd(state) {
+    if (state.colony && state.colony.pop >= CONFIG.COLONY_POP_GOAL) {
+      state.result = { win: true, reason: `Население ${state.colony.pop} — планета колонизирована!` };
+      state.screen = 'result';
+      return state.result;
+    }
+    if (state.colony && state.colony.pop <= 0) {
+      state.result = { win: false, reason: 'Колония погибла: население 0' };
+      state.screen = 'result';
+      return state.result;
+    }
+    if (!state.colony && state.ship.energy <= 0) {
+      state.result = { win: false, reason: 'Энергия корабля исчерпана, колонии нет' };
+      state.screen = 'result';
+      return state.result;
+    }
+    const rival = state.factions.find((f) => f.pop >= CONFIG.COLONY_POP_GOAL);
+    if (rival) {
+      state.result = { win: false, reason: `${rival.name} колонизировала планету первой` };
+      state.screen = 'result';
+      return state.result;
+    }
+    return null;
+  }
+
+  /* ================= сохранение ================= */
 
   function save(state) {
     try {
-      localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify({
-        galaxy: state.galaxy, mission: state.screen === 'mission' ? state : null, ts: Date.now()
-      }));
-    } catch (e) { /* приватный режим — молча игнорируем */ }
+      const data = {
+        v: 2,
+        galaxy: state.galaxy,
+        mission: state.screen === 'mission' ? state : null,
+        screen: state.screen === 'result' ? 'galaxy' : state.screen
+      };
+      root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(data));
+    } catch (e) { /* приватный режим */ }
   }
 
   function load() {
     try {
-      const raw = localStorage.getItem(CONFIG.SAVE_KEY);
+      const raw = root.localStorage.getItem(CONFIG.SAVE_KEY);
       if (!raw) return null;
-      return JSON.parse(raw);
+      const data = JSON.parse(raw);
+      if (!data || data.v !== 2) return null;
+      return data;
     } catch (e) { return null; }
   }
 
-  function hasSave() {
-    try { return !!localStorage.getItem(CONFIG.SAVE_KEY); } catch (e) { return false; }
-  }
-
-  function clearSave() {
-    try { localStorage.removeItem(CONFIG.SAVE_KEY); } catch (e) { /* noop */ }
-  }
-
   SF.state = {
-    createGalaxy, createMission, generateGrid, makeRng,
-    canColonize, actionRange, dist, hasTech, researchTech, strikeNest,
-    moveShip, startAction, applyAction, buildColony, buildBuilding, endTurn,
-    save, load, hasSave, clearSave
+    makeRng, idx, tileAt, createGalaxy, createMission,
+    computeVisible, updateFog, isVisible,
+    moveShip, startAction, actionRange, buildColony, buildBuilding,
+    canColonize, researchTech, hasTech, endTurn, checkEnd, log,
+    save, load
   };
 })(window);
