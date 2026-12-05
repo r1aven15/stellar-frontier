@@ -224,10 +224,12 @@
     const spot = freeSpawnTile(state, state.colony.col, state.colony.row);
     if (!spot) return { ok: false, message: 'Нет свободного гекса рядом' };
     for (const k in U.cost) state.res[k] -= U.cost[k];
+    const hpBonus = type === 'trooper' && hasTech(state, 'armor') ? 6 : 0;
+    const atkBonus = type === 'trooper' && hasTech(state, 'weapons') ? 3 : 0;
     state.units.push({
       id: state.nextUnitId++, type, owner: 'player',
       col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
-      hp: U.hp || 10, maxHp: U.hp || 10, atk: U.atk || 0
+      hp: (U.hp || 10) + hpBonus, maxHp: (U.hp || 10) + hpBonus, atk: (U.atk || 0) + atkBonus
     });
     log(state, `${U.icon} ${U.name} готов к работе`);
     return { ok: true, unit: state.units[state.units.length - 1] };
@@ -527,15 +529,44 @@
 
   function hasTech(state, id) { return (state.techs || []).indexOf(id) >= 0; }
 
+  function techById(id) { return (SF.TECHS || []).find((t) => t.id === id) || null; }
+
+  /** Открыта ли технология: все предшественники изучены. */
+  function techAvailable(state, id) {
+    const T = techById(id);
+    if (!T) return false;
+    return (T.req || []).every((r) => hasTech(state, r));
+  }
+
   function researchTech(state, id) {
-    const T = (SF.TECHS || []).find((t) => t.id === id);
+    const T = techById(id);
     if (!T) return { ok: false, message: 'Неизвестная технология' };
     if (hasTech(state, id)) return { ok: false, message: 'Уже изучено' };
+    const missing = (T.req || []).filter((r) => !hasTech(state, r));
+    if (missing.length) {
+      return { ok: false, message: 'Сначала: ' + missing.map((m) => techById(m).name).join(', ') };
+    }
     if (state.res.sci < T.cost) return { ok: false, message: 'Нужно ' + T.cost + ' 🔬' };
     state.res.sci -= T.cost;
     state.techs.push(id);
     log(state, `${T.icon} Изучено: ${T.name}`);
     return { ok: true };
+  }
+
+  /** Лимит населения колонии. */
+  function popCap(state) {
+    if (!state.colony) return 0;
+    return CONFIG.COLONY_POP_GOAL + (state.colony.buildings.housing || 0) * 6 + (hasTech(state, 'genetics') ? 8 : 0);
+  }
+
+  /** Стоимость постройки с учётом логистики. */
+  function buildingCost(state, key) {
+    const B = BUILDINGS[key];
+    if (!B) return null;
+    const mul = hasTech(state, 'logistics') ? 0.85 : 1;
+    const out = {};
+    for (const k in B.cost) out[k] = Math.ceil(B.cost[k] * mul);
+    return out;
   }
 
   /* ================= корабль ================= */
@@ -625,10 +656,12 @@
     const B = BUILDINGS[key];
     if (!B) return { ok: false, message: 'Неизвестная постройка' };
     if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
-    for (const k in B.cost) {
-      if ((state.res[k] || 0) < B.cost[k]) return { ok: false, message: 'Не хватает ' + k };
+    if (key === 'spaceport') return buildSpaceport(state);
+    const cost = buildingCost(state, key);
+    for (const k in cost) {
+      if ((state.res[k] || 0) < cost[k]) return { ok: false, message: 'Не хватает ' + k };
     }
-    for (const k in B.cost) state.res[k] -= B.cost[k];
+    for (const k in cost) state.res[k] -= cost[k];
     state.colony.buildings[key] = (state.colony.buildings[key] || 0) + 1;
     log(state, `${B.icon} Построено: ${B.name}`);
     return { ok: true };
@@ -690,6 +723,9 @@
     // 2. Пассивные эффекты технологий.
     if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
     if (hasTech(state, 'shield')) state.planet.rad = Math.max(0, state.planet.rad - 3);
+    if (hasTech(state, 'hydroponics')) state.res.bio += 2;
+    if (hasTech(state, 'refining')) state.res.metal += 2;
+    if (hasTech(state, 'fusion')) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + 3);
 
     // 3. Колония.
     if (state.colony) {
@@ -700,15 +736,19 @@
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
-        c.pop++;
-        log(state, `👶 Население колонии: ${c.pop}`);
+        if (c.pop < popCap(state)) {
+          c.pop++;
+          log(state, `👶 Население колонии: ${c.pop}`);
+        } else if (c.food > CONFIG.COLONY_POP_FOOD_COST * 3) {
+          c.food = CONFIG.COLONY_POP_FOOD_COST * 3;
+        }
       } else if (c.food < 0) {
         c.food = 0;
         if (c.pop > 0 && food < -2) { c.pop--; log(state, `📉 Население упало до ${c.pop}`); }
       }
       state.res.metal += c.buildings.mine * (hasTech(state, 'deep') ? 3 : 2);
       state.res.bio += Math.max(0, Math.floor(c.buildings.farm * 1.5));
-      state.res.sci += c.buildings.lab;
+      state.res.sci += c.buildings.lab * 2;
       state.planet.rad = Math.max(0, state.planet.rad - c.buildings.lab);
     }
 
@@ -727,7 +767,7 @@
       if (f.defeated || !f.hostile) return;
       if (!state.colony && !(state.outposts || []).length) return;
       if (state.turn % CONFIG.DIPLOMACY.raidEvery !== 0) return;
-      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6;
+      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6 + (hasTech(state, 'turrets') ? 8 : 0);
       const dmg = Math.max(1, CONFIG.DIPLOMACY.raidDamage - Math.floor(def / 4));
       state.colonyHp = Math.max(0, (state.colonyHp || 100) - dmg);
       const stolen = Math.min(state.res.metal, 6);
@@ -795,6 +835,72 @@
     return null;
   }
 
+  /* ================= космодром и перелёт ================= */
+
+  /** Состояние космодрома: что уже готово, чего не хватает. */
+  function spaceportInfo(state) {
+    const SP = CONFIG.SPACEPORT;
+    const lvl = levelInfo(state);
+    const built = !!(state.colony && state.colony.buildings.spaceport);
+    const levelOk = lvl.index >= SP.levelIndex;
+    const techOk = hasTech(state, SP.tech);
+    const cost = BUILDINGS.spaceport.cost;
+    const canPay = ['metal', 'bio', 'sci'].every((k) => (state.res[k] || 0) >= cost[k]);
+    const reasons = [];
+    if (!state.colony) reasons.push('нужна колония');
+    if (!levelOk) reasons.push('уровень «' + SF.COLONY_LEVELS[SP.levelIndex].name + '»');
+    if (!techOk) reasons.push('технология «' + techById(SP.tech).name + '»');
+    return { built, levelOk, techOk, canPay, cost, ready: !built && levelOk && techOk && canPay, reasons, level: lvl };
+  }
+
+  function buildSpaceport(state) {
+    const info = spaceportInfo(state);
+    if (info.built) return { ok: false, message: 'Космодром уже построен' };
+    if (!info.levelOk || !info.techOk) {
+      return { ok: false, message: 'Нужно: ' + info.reasons.join(', ') };
+    }
+    const cost = info.cost;
+    for (const k in cost) {
+      if ((state.res[k] || 0) < cost[k]) return { ok: false, message: 'Не хватает ' + k };
+    }
+    for (const k in cost) state.res[k] -= cost[k];
+    state.colony.buildings.spaceport = 1;
+    log(state, '🚀 Космодром построен! Можно лететь к другой планете');
+    return { ok: true };
+  }
+
+  /** Итоги планеты для галактической карты. */
+  function planetSummary(state) {
+    const lvl = levelInfo(state);
+    return {
+      colonized: true,
+      level: lvl.index,
+      levelName: lvl.name,
+      score: lvl.score,
+      pop: totalPop(state),
+      turn: state.turn,
+      spaceport: !!(state.colony && state.colony.buildings.spaceport)
+    };
+  }
+
+  /**
+   * Собирает резерв для перелёта и записывает итоги планеты в галактику.
+   * Возвращает объект резерва для следующей миссии.
+   */
+  function leavePlanet(state) {
+    const SP = CONFIG.SPACEPORT;
+    const g = state.galaxy;
+    if (g && g.planets) g.planets[state.planetId] = planetSummary(state);
+    const reserve = {
+      metal: Math.floor((state.res.metal || 0) * SP.carry.metal),
+      bio: Math.floor((state.res.bio || 0) * SP.carry.bio),
+      sci: Math.floor((state.res.sci || 0) * SP.carry.sci),
+      techs: (state.techs || []).slice()
+    };
+    if (g) g.reserve = reserve;
+    return reserve;
+  }
+
   /* ================= сохранение ================= */
 
   function save(state) {
@@ -802,7 +908,7 @@
       const data = {
         v: 2,
         galaxy: state.galaxy,
-        mission: state.screen === 'mission' ? state : null,
+        mission: state.screen === 'mission' ? state : (state.pendingMission || null),
         screen: state.screen === 'result' ? 'galaxy' : state.screen
       };
       root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(data));
@@ -827,6 +933,8 @@
     settlements, totalPop, factionPop, unitsAt, unitById, spawnUnit, reachableTiles, moveUnit, isSettlementTile,
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
+    techById, techAvailable, popCap, buildingCost,
+    spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     save, load
   };
 })(window);

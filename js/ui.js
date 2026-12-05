@@ -76,7 +76,7 @@
           <div class="pc-top">
             <span class="pc-icon">${p.icon}</span>
             <span class="pc-name">${p.name}</span>
-            ${st.colonized ? '<span class="pc-badge">✔ колония</span>' : ''}
+            ${st.colonized ? `<span class="pc-badge">✔ ${st.levelName || 'колония'}</span>` : ''}
             ${st.rival && !st.colonized ? '<span class="pc-badge rival">⚑ ' + st.rival + '</span>' : ''}
           </div>
           <div class="pc-tag">${p.tag}</div>
@@ -90,7 +90,7 @@
           <div class="pc-res">
             <span>🌿 ${p.res.bio}</span><span>⛓ ${p.res.metal}</span><span>💎 ${p.res.rare}</span>
           </div>
-          <div class="pc-go">${st.colonized ? 'Повторить миссию' : 'Начать миссию'} →</div>
+          <div class="pc-go">${st.colonized ? `Вернуться · ${st.score || 0} очков` : 'Начать миссию'} →</div>
         </button>`;
     }).join('');
 
@@ -170,7 +170,7 @@
           : '⛔ ' + [!check.atmoOk ? 'нужна пригодная атмосфера' : '', !check.tempOk ? 'температура ±30K' : '', !check.radOk ? 'радиация < 45' : ''].filter(Boolean).join(' · ')}
       </div>
       <div class="pp-obj">
-        <div class="obj-row"><span>Освоение</span><b class="${state.milestone ? 'ok' : ''}">${state.milestone ? "планета освоена ✓" : SF.state.totalPop(state) + " / " + CONFIG.COLONY_POP_GOAL}</b></div>
+        <div class="obj-row"><span>Освоение</span><b class="${SF.state.totalPop(state) >= CONFIG.COLONY_POP_GOAL ? 'ok' : ''}">${SF.state.totalPop(state) >= CONFIG.COLONY_POP_GOAL ? "планета освоена ✓" : SF.state.totalPop(state) + " / " + CONFIG.COLONY_POP_GOAL}</b></div>
         ${state.colony ? `<div class="obj-row"><span>Всего людей</span><b class="ok">${SF.state.totalPop(state)} чел.</b></div>` : ''}
         ${(state.outposts || []).length ? `<div class="obj-row"><span>Поселений</span><b>${1 + state.outposts.length}</b></div>` : ''}
         ${(state.units || []).length ? `<div class="obj-row"><span>Юнитов</span><b>${state.units.length}</b></div>` : ''}
@@ -178,6 +178,14 @@
         <div class="lvl-bar"><i style="width:${Math.round(SF.state.levelInfo(state).progress * 100)}%"></i></div>
         <div class="obj-row sub"><span>очки развития</span><b>${SF.state.levelInfo(state).score}${SF.state.levelInfo(state).next ? ' / ' + SF.state.levelInfo(state).next.score : ''}</b></div>
         ${state.colony ? `<div class="obj-row"><span>Прочность</span><b>${state.colonyHp || 100}%</b></div>` : ''}
+        ${(() => {
+          const sp = SF.state.spaceportInfo(state);
+          const st = sp.built ? 'готов' : sp.reasons.length ? 'не готов' : 'можно строить';
+          const sub = sp.built ? 'летите к другой планете!'
+            : sp.reasons.length ? 'нужно: ' + sp.reasons.join(', ') : 'всё готово — стройте';
+          return `<div class="goal-row"><div class="gr-top"><span>🚀 Космодром</span><b class="${sp.built ? 'ok' : ''}">${st}</b></div>
+            <div class="gr-sub">${sub}</div></div>`;
+        })()}
         <div class="obj-sep">СОПЕРНИКИ</div>
         ${rivals}
         <div class="obj-row"><span>Технологии</span><b>${techs}/${(SF.TECHS || []).length}</b></div>
@@ -297,6 +305,7 @@
         <button class="tp-x" id="tpClose">✕</button></div>
       ${workHtml}
       ${rivalHtml}
+      ${isColonyTile ? spaceportHtml(state) : ''}
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
@@ -308,16 +317,17 @@
             <span class="act-i">${U.icon}</span><span class="act-n">${U.name}</span>
             <span class="act-c">${costText(U.cost)}</span></button>`;
         }).join('')}</div>
-        <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} чел.</div>
-        <div class="builds">${Object.keys(BUILDINGS).map((k) => {
+        <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} / ${SF.state.popCap(state)} чел.</div>
+        <div class="builds">${Object.keys(BUILDINGS).filter((k) => k !== 'spaceport').map((k) => {
           const B = BUILDINGS[k];
           return `<button class="act" data-build="${k}" title="${B.desc}"><span class="act-i">${B.icon}</span>
             <span class="act-n">${B.name} ×${state.colony.buildings[k] || 0}</span>
-            <span class="act-c">${costText(B.cost)}</span></button>`;
+            <span class="act-c">${costText(SF.state.buildingCost(state, k))}</span></button>`;
         }).join('')}</div>` : ''}
     `;
     rp.classList.add('on');
 
+    if ($('btnLaunch')) $('btnLaunch').onclick = () => { SF.game.audio.click(); showFlight(state); };
     $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
     rp.querySelectorAll('[data-act]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.doAction(el.getAttribute('data-act')); };
@@ -329,6 +339,69 @@
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.hireUnit(el.getAttribute('data-hire')); };
     });
     if ($('btnColony')) $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
+  }
+
+  /** Блок космодрома в панели колонии. */
+  function spaceportHtml(state) {
+    const info = SF.state.spaceportInfo(state);
+    if (info.built) {
+      return `<div class="tp-sec ok">🚀 КОСМОДРОМ ГОТОВ</div>
+        <button class="act launch" id="btnLaunch"><span class="act-i">🚀</span>
+          <span class="act-n">Лететь к другой планете</span><span class="act-c">резерв 35%</span></button>
+        <div class="tp-hint">Возьмите с собой 35% металла и биомассы, 50% науки и все технологии.</div>`;
+    }
+    const blocked = !info.levelOk || !info.techOk;
+    return `<div class="tp-sec">🚀 КОСМОДРОМ · цель игры</div>
+      <button class="act ${blocked ? 'off' : ''}" data-build="spaceport" title="${BUILDINGS.spaceport.desc}">
+        <span class="act-i">🚀</span><span class="act-n">Космодром</span>
+        <span class="act-c">${costText(info.cost)}</span></button>
+      <div class="tp-hint">${info.reasons.length ? 'Требуется: ' + info.reasons.join(' · ') : 'Всё готово — стройте и летите!'}</div>`;
+  }
+
+  /** Выбор планеты для перелёта. */
+  function showFlight(state) {
+    const modal = $('flightModal');
+    if (!modal) return;
+    const g = state.galaxy || { planets: {} };
+    const SP = SF.CONFIG.SPACEPORT;
+    const res = {
+      metal: Math.floor((state.res.metal || 0) * SP.carry.metal),
+      bio: Math.floor((state.res.bio || 0) * SP.carry.bio),
+      sci: Math.floor((state.res.sci || 0) * SP.carry.sci)
+    };
+    const cards = SF.PLANETS.map((p) => {
+      const rec = g.planets[p.id] || {};
+      const here = p.id === state.planetId;
+      const done = rec.colonized;
+      return `<button class="fly-card ${here ? 'here' : ''} ${done ? 'done' : ''}" data-fly="${p.id}" ${here ? 'disabled' : ''}>
+        <div class="fc-top"><span class="fc-icon">${p.icon}</span><b>${p.name}</b>
+          ${here ? '<span class="fc-badge">вы здесь</span>' : done ? `<span class="fc-badge ok">✔ ${rec.levelName || 'освоена'}</span>` : '<span class="fc-badge">новая</span>'}</div>
+        <div class="fc-tag">${p.tag}</div>
+        <div class="pc-stats">
+          <span class="chip ${p.atmo >= 3 ? 'ok' : p.atmo >= 2 ? 'mid' : 'bad'}">🌫 ${ATMOSPHERES[p.atmo]}</span>
+          <span class="chip">🌡 ${p.temp}K</span>
+          <span class="chip ${p.rad > 50 ? 'bad' : p.rad > 30 ? 'mid' : 'ok'}">☢ ${p.rad}</span>
+        </div>
+        ${done && rec.score ? `<div class="fc-rec">лучший результат: ${rec.levelName} · ${rec.score} очков</div>` : ''}
+      </button>`;
+    }).join('');
+
+    modal.innerHTML = `<div class="modal-card wide">
+      <div class="modal-head"><h3>🚀 Перелёт</h3><button class="modal-x" id="flyClose">✕</button></div>
+      <p class="modal-sub">С собой: ⛓ ${res.metal} · 🌿 ${res.bio} · 🔬 ${res.sci} · 🧠 ${(state.techs || []).length} тех.
+      Планета останется освоенной — туда можно вернуться.</p>
+      <div class="fly-grid">${cards}</div>
+    </div>`;
+    modal.classList.add('on');
+    $('flyClose').onclick = () => { modal.classList.remove('on'); SF.game.audio.click(); };
+    modal.querySelectorAll('[data-fly]').forEach((el) => {
+      el.onclick = () => SF.game.launchTo(el.getAttribute('data-fly'));
+    });
+  }
+
+  function closeFlight() {
+    const modal = $('flightModal');
+    if (modal) modal.classList.remove('on');
   }
 
   /** Панель выбранного юнита: движение, постройки, основание поселения. */
@@ -423,22 +496,31 @@
           <span class="sci-pill">${Math.round(state.res.sci)} 🔬</span>
           <button class="tp-x" id="techClose">✕</button>
         </div>
-        <div class="tech-list">
-          ${(SF.TECHS || []).map((t) => {
-            const owned = techs.indexOf(t.id) >= 0;
-            const can = state.res.sci >= t.cost && !owned;
-            return `<div class="tech-card ${owned ? 'owned' : ''} ${can ? 'can' : ''}">
-              <div class="tc-icon">${t.icon}</div>
-              <div class="tc-main">
-                <div class="tc-name">${t.name}</div>
-                <div class="tc-desc">${t.desc}</div>
-              </div>
-              ${owned ? '<span class="tc-badge">изучено</span>'
-                : `<button class="tc-buy ${can ? '' : 'off'}" data-tech="${t.id}">${t.cost} 🔬</button>`}
+        <div class="tech-tree">
+          ${Object.keys(SF.TECH_BRANCHES).map((br) => {
+            const B = SF.TECH_BRANCHES[br];
+            const nodes = SF.TECHS.filter((t) => t.branch === br).sort((a, b) => a.tier - b.tier);
+            return `<div class="tt-branch">
+              <div class="tt-head">${B.icon} ${B.name}</div>
+              <div class="tt-nodes">${nodes.map((t) => {
+                const owned = techs.indexOf(t.id) >= 0;
+                const open = SF.state.techAvailable(state, t.id);
+                const can = open && !owned && state.res.sci >= t.cost;
+                const reqNames = (t.req || []).filter((r) => techs.indexOf(r) < 0)
+                  .map((r) => SF.state.techById(r).name).join(', ');
+                return `<div class="tt-node ${owned ? 'owned' : open ? 'open' : 'locked'}" title="${t.desc}">
+                  <div class="tt-ico">${t.icon}</div>
+                  <div class="tt-name">${t.name}</div>
+                  <div class="tt-desc">${t.desc}</div>
+                  ${owned ? '<span class="tt-state">✓ изучено</span>'
+                    : open ? `<button class="tt-buy ${can ? '' : 'off'}" data-tech="${t.id}">${t.cost} 🔬</button>`
+                    : `<span class="tt-state lock">🔒 ${reqNames}</span>`}
+                </div>`;
+              }).join('')}</div>
             </div>`;
           }).join('')}
         </div>
-        <div class="modal-foot">Наука приходит от лабораторий и событий. Изученные технологии сохраняются между планетами.</div>
+        <div class="modal-foot">Наука приходит от лабораторий и событий. Дерево из 15 технологий: открывайте узлы слева направо. Изученное сохраняется при перелёте на другую планету.</div>
       </div>`;
     modal.classList.add('on');
     $('techClose').onclick = closeTech;
@@ -575,7 +657,7 @@
   SF.ui = {
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult,
-    showDiplomacy, closeDiplomacy, hideResult, showScreen,
+    showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
     get currentScreen() { return currentScreen; }

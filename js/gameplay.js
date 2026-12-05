@@ -50,6 +50,9 @@
     hit() {
       blip(120, 0.18, 'sawtooth', 0.05);
       setTimeout(() => blip(70, 0.22, 'square', 0.04), 40);
+    },
+    launch() {
+      [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045), i * 110));
     }
   };
 
@@ -103,9 +106,13 @@
   }
 
   function backToGalaxy() {
-    const g = (game.state && game.state.galaxy) || SF.state.createGalaxy();
+    const cur = game.state;
+    const g = (cur && cur.galaxy) || SF.state.createGalaxy();
     if (!g.reserve) g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
-    game.state = { screen: 'galaxy', galaxy: g };
+    const next = { screen: 'galaxy', galaxy: g };
+    // Миссия не теряется: её можно продолжить с экрана галактики.
+    if (cur && cur.screen === 'mission') next.pendingMission = cur;
+    game.state = next;
     game.selected = null;
     SF.ui.showScreen('galaxy');
     SF.ui.renderGalaxy(game.state);
@@ -222,6 +229,37 @@
     SF.state.save(st);
   }
 
+  /** Перелёт на другую планету через космодром. */
+  function launchTo(planetId) {
+    const st = game.state;
+    if (!st || st.screen !== 'mission') return;
+    if (planetId === st.planetId) { SF.ui.toast('Вы уже на этой планете', 'warn'); audio.error(); return; }
+    const info = SF.state.spaceportInfo(st);
+    if (!info.built) { SF.ui.toast('Сначала постройте космодром', 'warn'); audio.error(); return; }
+
+    const reserve = SF.state.leavePlanet(st);
+    const galaxy = st.galaxy || SF.state.createGalaxy();
+    const next = SF.state.createMission(planetId, reserve);
+    next.galaxy = galaxy;
+    game.state = next;
+    game.unit = null;
+
+    SF.ui.closeFlight();
+    audio.launch();
+    SF.render3d.buildScene(next);
+    SF.render3d.showMission(next);
+    SF.render3d.syncUnits(next);
+    SF.ui.showScreen('mission');
+    SF.ui.hidePanels();
+    SF.ui.syncMission(next);
+    SF.ui.toast(`🚀 Перелёт на ${next.planet.name}`, 'ok');
+    const done = Object.keys(galaxy.planets || {}).filter((k) => galaxy.planets[k].colonized).length;
+    if (done >= SF.PLANETS.length) {
+      setTimeout(() => SF.ui.toast('🌟 Вся звёздная система освоена!', 'ok'), 900);
+    }
+    SF.state.save(next);
+  }
+
   /** Вернуться к игре после «все соперники повержены». */
   function continueEndless() {
     const st = game.state;
@@ -271,6 +309,10 @@
     const res = SF.state.buildBuilding(st, key);
     if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
     audio.action();
+    if (key === 'spaceport') {
+      SF.ui.toast('🚀 Космодром готов! Летите к другой планете', 'ok');
+      audio.launch();
+    }
     if (game.selected) SF.ui.showTilePanel(st, game.selected);
     SF.ui.syncMission(st);
     SF.state.save(st);
@@ -476,7 +518,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless,
+    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },

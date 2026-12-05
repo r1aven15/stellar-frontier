@@ -529,3 +529,63 @@ html, body {
 @media (max-width: 760px) {
   .diplo-acts { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---------- дерево технологий ---------- */
+.tech-tree { display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.tt-branch { background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07); border-radius: 12px; padding: 8px 10px; }
+.tt-head { font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-dim); margin-bottom: 7px; }
+.tt-nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 7px; }
+.tt-node {
+  position: relative; padding: 8px 7px 6px; border-radius: 10px; text-align: center;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .08);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.tt-node.open { border-color: rgba(89, 224, 255, .4); background: rgba(89, 224, 255, .07); }
+.tt-node.owned { border-color: rgba(92, 224, 138, .55); background: rgba(92, 224, 138, .1); }
+.tt-node.locked { opacity: .45; }
+.tt-ico { font-size: 18px; line-height: 1; }
+.tt-name { font-size: 10.5px; font-weight: 700; line-height: 1.2; }
+.tt-desc { font-size: 9px; color: var(--text-dim); line-height: 1.25; }
+.tt-state { font-size: 9px; color: #5ce08a; }
+.tt-state.lock { color: var(--text-dim); }
+.tt-buy {
+  margin-top: 2px; padding: 4px 9px; border-radius: 8px; font-size: 10px; font-family: inherit;
+  background: rgba(89, 224, 255, .16); border: 1px solid rgba(89, 224, 255, .45);
+  color: var(--text); cursor: pointer;
+}
+.tt-buy.off { opacity: .4; cursor: default; }
+
+/* ---------- космодром ---------- */
+.tp-sec.ok { color: #5ce08a; }
+.act.launch {
+  width: 100%; border-color: rgba(255, 196, 92, .55); background: rgba(255, 196, 92, .12);
+  animation: pulseLaunch 2s ease-in-out infinite;
+}
+@keyframes pulseLaunch {
+  0%, 100% { box-shadow: 0 0 0 rgba(255, 196, 92, 0); }
+  50% { box-shadow: 0 0 14px rgba(255, 196, 92, .35); }
+}
+
+/* ---------- перелёт ---------- */
+.modal-card.wide { max-width: 680px; }
+.fly-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; }
+.fly-card {
+  text-align: left; padding: 10px; border-radius: 12px; cursor: pointer; font-family: inherit;
+  color: var(--text); background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);
+}
+.fly-card:hover:not(:disabled) { border-color: rgba(89, 224, 255, .5); background: rgba(89, 224, 255, .08); }
+.fly-card.here { opacity: .45; cursor: default; }
+.fly-card.done { border-color: rgba(92, 224, 138, .35); }
+.fc-top { display: flex; align-items: center; gap: 7px; font-size: 12.5px; margin-bottom: 2px; }
+.fc-icon { font-size: 17px; }
+.fc-badge { margin-left: auto; font-size: 9px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, .1); }
+.fc-badge.ok { background: rgba(92, 224, 138, .18); color: #5ce08a; }
+.fc-tag { font-size: 10px; color: var(--text-dim); margin-bottom: 5px; }
+.fc-rec { font-size: 9.5px; color: var(--text-dim); margin-top: 5px; }
+
+/* ---------- цель игры в панели планеты ---------- */
+.goal-row { margin: 6px 0 4px; padding: 7px 9px; border-radius: 10px; background: rgba(255, 196, 92, .08); border: 1px solid rgba(255, 196, 92, .22); }
+.gr-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; }
+.gr-top b { color: #ffc45c; font-size: 10px; }
+.gr-top b.ok { color: #5ce08a; }
+.gr-sub { font-size: 9.5px; color: var(--text-dim); line-height: 1.3; margin-top: 2px; }

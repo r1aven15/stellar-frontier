@@ -117,19 +117,43 @@
   const BUILDINGS = {
     farm:   { name: 'Ферма',    icon: '🌾', cost: { metal: 18 }, desc: '+4 биомассы/ход' },
     mine:   { name: 'Шахта',    icon: '⛏️', cost: { metal: 22 }, desc: '+2 металла/ход' },
-    lab:    { name: 'Лаборатория', icon: '🔬', cost: { metal: 26, bio: 8 }, desc: '+1 наука, −1 радиация/ход' },
+    lab:    { name: 'Лаборатория', icon: '🔬', cost: { metal: 26, bio: 8 }, desc: '+2 науки, −1 радиация/ход' },
     dome:   { name: 'Купол',    icon: '⛺', cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
     housing: { name: 'Жилой блок', icon: '🏘️', cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
-    turret: { name: 'Турель',   icon: '🔫', cost: { metal: 28 }, desc: '+6 защиты колонии' }
+    turret: { name: 'Турель',   icon: '🔫', cost: { metal: 28 }, desc: '+6 защиты колонии' },
+    spaceport: { name: 'Космодром', icon: '🚀', cost: { metal: 100, bio: 50, sci: 30 }, desc: 'Перелёт на другую планету' }
+  };
+
+  /**
+   * Дерево технологий: 4 ветки по 3–4 узла.
+   * req — обязательные технологии-предшественники.
+   */
+  const TECH_BRANCHES = {
+    bio: { name: 'Биология', icon: '🌿' },
+    ind: { name: 'Промышленность', icon: '🏭' },
+    eng: { name: 'Инженерия', icon: '🛰' },
+    mil: { name: 'Военное дело', icon: '⚔️' }
   };
 
   const TECHS = [
-    { id: 'agro',   name: 'Агрокультура',        icon: '🌾', cost: 6,  desc: 'Фермы дают +2 еды' },
-    { id: 'deep',   name: 'Глубокое бурение',    icon: '⛏️', cost: 8,  desc: 'Шахты дают +1 металла' },
-    { id: 'atmo',   name: 'Атмосферный генератор', icon: '🌫️', cost: 12, desc: '+0.08 атмосферы каждый ход' },
-    { id: 'cool',   name: 'Теплоотводы',         icon: '❄️', cost: 10, desc: 'Охлаждение −16K вместо −9K' },
-    { id: 'shield', name: 'Радиационные щиты',   icon: '☢️', cost: 10, desc: '−3 радиации каждый ход' },
-    { id: 'drone',  name: 'Дроны-строители',     icon: '🛠️', cost: 14, desc: 'Терраформ на 1 ход быстрее' }
+    { id: 'agro',        branch: 'bio', tier: 1, name: 'Агрокультура',           icon: '🌾', cost: 6,  req: [],               desc: 'Фермы дают +2 еды' },
+    { id: 'hydroponics', branch: 'bio', tier: 2, name: 'Гидропоника',            icon: '🌱', cost: 16, req: ['agro'],         desc: '+2 биомассы каждый ход' },
+    { id: 'atmo',        branch: 'bio', tier: 2, name: 'Атмосферный генератор',  icon: '🌫️', cost: 14, req: ['agro'],         desc: '+0.08 атмосферы каждый ход' },
+    { id: 'genetics',    branch: 'bio', tier: 3, name: 'Генная адаптация',       icon: '🧬', cost: 28, req: ['hydroponics'],  desc: '+8 к лимиту населения' },
+
+    { id: 'deep',        branch: 'ind', tier: 1, name: 'Глубокое бурение',       icon: '⛏️', cost: 8,  req: [],               desc: 'Шахты дают +1 металла' },
+    { id: 'refining',    branch: 'ind', tier: 2, name: 'Обогащение руды',        icon: '🏭', cost: 16, req: ['deep'],         desc: '+2 металла каждый ход' },
+    { id: 'logistics',   branch: 'ind', tier: 3, name: 'Логистика',              icon: '📦', cost: 22, req: ['refining'],     desc: 'Постройки дешевле на 15%' },
+    { id: 'fusion',      branch: 'ind', tier: 3, name: 'Термоядерный реактор',   icon: '⚛️', cost: 26, req: ['refining'],     desc: '+3 энергии кораблю каждый ход' },
+
+    { id: 'cool',        branch: 'eng', tier: 1, name: 'Теплоотводы',            icon: '❄️', cost: 10, req: [],               desc: 'Охлаждение −16K вместо −9K' },
+    { id: 'shield',      branch: 'eng', tier: 1, name: 'Радиационные щиты',      icon: '☢️', cost: 10, req: [],               desc: '−3 радиации каждый ход' },
+    { id: 'drone',       branch: 'eng', tier: 2, name: 'Дроны-строители',        icon: '🛠️', cost: 14, req: ['cool'],         desc: 'Терраформ на 1 ход быстрее' },
+    { id: 'orbital',     branch: 'eng', tier: 3, name: 'Орбитальная верфь',      icon: '🛰', cost: 36, req: ['drone', 'fusion'], desc: 'Открывает Космодром' },
+
+    { id: 'turrets',     branch: 'mil', tier: 1, name: 'Автотурели',             icon: '🔫', cost: 12, req: [],               desc: '+8 к защите колонии' },
+    { id: 'weapons',     branch: 'mil', tier: 2, name: 'Плазменное оружие',      icon: '⚡', cost: 20, req: ['turrets'],      desc: 'Штурмовик +3 урона' },
+    { id: 'armor',       branch: 'mil', tier: 2, name: 'Композитная броня',      icon: '🛡️', cost: 18, req: ['turrets'],      desc: 'Штурмовик +6 HP' }
   ];
 
   /** Планеты звёздной системы. */
@@ -207,6 +231,15 @@
   };
   CONFIG.DIPLOMACY = DIPLOMACY;
 
+  /** Перелёт на другую планету. */
+  const SPACEPORT = {
+    levelIndex: 2,          // нужен уровень «Город»
+    tech: 'orbital',        // и технология орбитальной верфи
+    carry: { metal: 0.35, bio: 0.35, sci: 0.5 },
+    fuelSci: 10
+  };
+  CONFIG.SPACEPORT = SPACEPORT;
+
   const FACTIONS = [
     { id: 'helios', name: 'Консорциум «Гелиос»', short: 'Гелиос', color: 0xffb347, css: '#ffb347' },
     { id: 'nova',   name: 'Синдикат «Нова»',     short: 'Нова',   color: 0xff5ad0, css: '#ff5ad0' }
@@ -230,6 +263,7 @@
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
+  SF.TECH_BRANCHES = TECH_BRANCHES;
   SF.PLANETS = PLANETS;
   SF.FACTIONS = FACTIONS;
   SF.EVENTS = EVENTS;
