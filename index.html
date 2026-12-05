@@ -23,6 +23,7 @@
           <p class="tagline">Земля-Прайм задыхается. Выбери мир, который станет домом для человечества.</p>
           <div class="galaxy-meta">
             <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
+            <span id="galaxyReserve" class="progress-pill reserve" style="display:none"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
           </div>
         </header>
@@ -39,11 +40,13 @@
           <div class="res"><i>⛓</i><span id="hudMetal">0</span><small>металл</small></div>
           <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
           <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
+          <div class="res danger" id="hudNest" style="display:none"></div>
         </div>
         <div class="hud-turn">
           <span class="turn-label">ХОД</span>
           <b id="hudTurn">1</b>
-          <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵ галактика</button>
+          <button id="btnTech" class="btn-ghost small" title="Дерево технологий">🔬<span class="lbl"> ТЕХ</span></button>
+          <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵<span class="lbl"> галактика</span></button>
         </div>
       </div>
 
@@ -66,6 +69,7 @@
     <section id="screen-result" class="screen"></section>
   </div>
 
+  <div id="techModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>

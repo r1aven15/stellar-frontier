@@ -67,6 +67,7 @@
       screen: 'galaxy',
       galaxy: (saved && saved.galaxy) || SF.state.createGalaxy()
     };
+    if (!game.state.galaxy.reserve) game.state.galaxy.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
     game.selected = null;
     game.shipSelected = false;
     SF.render.showGalaxy();
@@ -75,7 +76,9 @@
   }
 
   function startMission(planetId) {
-    game.state = SF.state.createMission(planetId);
+    const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
+    game.state = SF.state.createMission(planetId, galaxy.reserve);
+    game.state.galaxy = galaxy;
     game.selected = null;
     game.shipSelected = false;
     SF.render.buildPlanet(game.state);
@@ -83,7 +86,7 @@
     SF.ui.showScreen('mission');
     SF.ui.syncMission(game.state);
     SF.state.save(game.state);
-    SF.ui.toast('Клик по клетке — терраформирование · клик по кораблю — перелёт', 'ok');
+    SF.ui.toast('Клик по клетке — терраформирование · по кораблю — перелёт', 'ok');
   }
 
   function continueMission(missionState) {
@@ -183,6 +186,30 @@
     SF.state.save(st);
   }
 
+  function researchTech(id) {
+    const st = game.state;
+    const res = SF.state.researchTech(st, id);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.syncMission(st);
+    SF.ui.openTech(st);
+    SF.state.save(st);
+  }
+
+  function strikeNest(tile) {
+    const st = game.state;
+    const res = SF.state.strikeNest(st, tile);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.render.shakeCamera(1.1);
+    SF.render.burstAt(tile.gx, tile.gy, 0xff6a6a, 40);
+    SF.render.buildNests(st);
+    SF.ui.syncMission(st);
+    SF.ui.hidePanels();
+    SF.render.setSelection(null, st);
+    SF.state.save(st);
+  }
+
   /* ---------- ход ---------- */
 
   function endTurn() {
@@ -202,6 +229,7 @@
       }
     }));
 
+    SF.render.rebuildProps(st);
     audio.turn();
     SF.ui.syncMission(st);
 
@@ -220,9 +248,14 @@
     const g = st.galaxy || (st.galaxy = SF.state.createGalaxy());
     const slot = g.planets[st.planetId] || (g.planets[st.planetId] = { colonized: false, bestPop: 0, visited: false });
     slot.visited = true;
+    const res = g.reserve || (g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] });
     if (st.result && st.result.win) {
       slot.colonized = true;
       slot.bestPop = Math.max(slot.bestPop, st.colony ? st.colony.pop : 0);
+      res.metal = Math.min(300, (res.metal || 0) + 50);
+      res.bio = Math.min(200, (res.bio || 0) + 25);
+      res.sci = Math.min(80, (res.sci || 0) + Math.round(st.res.sci * 0.5));
+      (st.techs || []).forEach((t) => { if (res.techs.indexOf(t) < 0) res.techs.push(t); });
       audio.win();
     } else {
       audio.lose();
@@ -249,7 +282,7 @@
     get selected() { return game.selected; },
     get shipSelected() { return game.shipSelected; },
     startGalaxy, startMission, continueMission, clickTile,
-    doAction, buildColony, buildBuilding, endTurn,
+    doAction, buildColony, buildBuilding, endTurn, researchTech, strikeNest,
     finishMission, backToGalaxy, planetDef,
     audio
   };

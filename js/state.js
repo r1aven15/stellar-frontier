@@ -45,7 +45,7 @@
   function createGalaxy() {
     const planets = {};
     PLANETS.forEach((p) => { planets[p.id] = { colonized: false, bestPop: 0, visited: false }; });
-    return { planets, screen: 'galaxy' };
+    return { planets, reserve: { metal: 0, bio: 0, sci: 0, techs: [] }, screen: 'galaxy' };
   }
 
   /** Генерирует поле для планеты. */
@@ -73,13 +73,22 @@
   }
 
   /** Создаёт состояние миссии на планете. */
-  function createMission(planetId) {
+  function createMission(planetId, reserve) {
     const planetDef = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
     const rng = makeRng(planetDef.id.split('').reduce((s, ch) => s + ch.charCodeAt(0), 7) * 977);
     const grid = generateGrid(planetDef, rng);
     const c = Math.floor(CONFIG.GRID / 2);
     let water = 0;
     grid.forEach((row) => row.forEach((t) => { if (t.type === 'ocean') water++; }));
+
+    // Гнёзда чужаков подальше от точки высадки.
+    const nests = [];
+    const spots = grid.reduce((acc, row) => acc.concat(row), [])
+      .filter((t) => TILES[t.type].walk && Math.max(Math.abs(t.gx - c), Math.abs(t.gy - c)) >= CONFIG.NEST_MIN_DIST);
+    for (let i = 0; i < CONFIG.NEST_COUNT && spots.length; i++) {
+      const pick = spots.splice(Math.floor(rng() * spots.length), 1)[0];
+      nests.push({ gx: pick.gx, gy: pick.gy, threat: CONFIG.NEST_THREAT_START, t: 0, dead: false });
+    }
 
     return {
       screen: 'mission',
@@ -99,7 +108,13 @@
       grid,
       ship: { gx: c, gy: c, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
-      res: { metal: 70, bio: 30, sci: 0 },
+      res: {
+        metal: 70 + (reserve ? reserve.metal || 0 : 0),
+        bio: 30 + (reserve ? reserve.bio || 0 : 0),
+        sci: reserve ? reserve.sci || 0 : 0
+      },
+      techs: reserve && reserve.techs ? reserve.techs.slice() : [],
+      nests,
       turn: 1,
       log: ['🚀 Высадка завершена. Начните терраформирование.'],
       result: null
@@ -107,6 +122,38 @@
   }
 
   /* ---------- проверки ---------- */
+
+  /** Есть ли у колонии технология. */
+  function hasTech(state, id) {
+    return (state.techs || []).indexOf(id) >= 0;
+  }
+
+  /** Покупка технологии за науку. */
+  function researchTech(state, id) {
+    const T = (SF.TECHS || []).find((t) => t.id === id);
+    if (!T) return { ok: false, message: 'Неизвестная технология' };
+    if (hasTech(state, id)) return { ok: false, message: 'Уже изучено' };
+    if (state.res.sci < T.cost) return { ok: false, message: 'Нужно ' + T.cost + ' 🔬' };
+    state.res.sci -= T.cost;
+    state.techs = state.techs || [];
+    state.techs.push(id);
+    state.log.unshift(`${T.icon} Изучено: ${T.name}`);
+    return { ok: true };
+  }
+
+  /** Штурм гнезда чужаков рядом с кораблём. */
+  function strikeNest(state, tile) {
+    const nest = (state.nests || []).find((n) => !n.dead && n.gx === tile.gx && n.gy === tile.gy);
+    if (!nest) return { ok: false, message: 'Здесь нет гнезда' };
+    if (dist(state.ship, tile) > 1) return { ok: false, message: 'Подойди кораблём вплотную' };
+    if (state.ship.energy < 28) return { ok: false, message: 'Нужно 28 ⚡' };
+    state.ship.energy -= 28;
+    nest.dead = true;
+    state.res.metal += 18;
+    state.res.sci += 3;
+    state.log.unshift('💥 Гнездо чужаков уничтожено: +18 ⛓ +3 🔬');
+    return { ok: true };
+  }
 
   /** Готова ли планета к колонизации. */
   function canColonize(state) {
@@ -159,7 +206,8 @@
       if (k === 'energy') state.ship.energy -= A.cost[k];
       else state.res[k] -= A.cost[k];
     }
-    tile.work = { key, left: A.turns, total: A.turns };
+    const turns = hasTech(state, 'drone') ? Math.max(1, A.turns - 1) : A.turns;
+    tile.work = { key, left: turns, total: turns };
     state.log.unshift(`${A.icon} ${A.name}: работы начаты (${A.turns} х.)`);
     return { ok: true, tile };
   }
@@ -190,8 +238,8 @@
     if (state.res.metal < 30 || state.res.bio < 15) return { ok: false, message: 'Нужно 30 ⛓ и 15 🌿' };
     state.res.metal -= 30; state.res.bio -= 15;
     state.colony = {
-      gx: tile.gx, gy: tile.gy, pop: CONFIG.COLONY_START_POP, food: 0,
-      buildings: { farm: 0, mine: 0, lab: 0 }
+      gx: tile.gx, gy: tile.gy, pop: CONFIG.COLONY_START_POP, food: 0, defense: 0,
+      buildings: { farm: 0, mine: 0, lab: 0, turret: 0 }
     };
     state.log.unshift('🏙 Колония основана!');
     return { ok: true };
@@ -231,10 +279,33 @@
       t.flash = 1;
     });
 
+    // Пассивные эффекты технологий.
+    if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
+    if (hasTech(state, 'shield')) state.planet.rad = Math.max(0, state.planet.rad - 3);
+
+    // Чужаки: набеги на колонию.
+    (state.nests || []).forEach((n) => {
+      if (n.dead) return;
+      n.t++;
+      if (n.t % CONFIG.NEST_RAID_EVERY !== 0) return;
+      if (state.colony) {
+        const dmg = Math.max(0, n.threat - (state.colony.defense || 0));
+        if (dmg > 0) {
+          state.colony.pop = Math.max(0, state.colony.pop - dmg);
+          state.log.unshift(`👾 Набег чужаков: −${dmg} населения`);
+        } else {
+          state.log.unshift('🛡️ Набег отбит турелями');
+        }
+      }
+      if (n.t % (CONFIG.NEST_RAID_EVERY * 2) === 0) n.threat++;
+    });
+
     // Колония.
     if (state.colony) {
       const c = state.colony;
-      const food = CONFIG.COLONY_BASE_FOOD + c.buildings.farm * CONFIG.COLONY_FOOD_PER_FARM - c.pop * CONFIG.COLONY_FOOD_PER_POP;
+      c.defense = (c.buildings.turret || 0) * CONFIG.TURRET_DEFENSE;
+      const farmBonus = hasTech(state, 'agro') ? 2 : 0;
+      const food = CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus) - c.pop * CONFIG.COLONY_FOOD_PER_POP;
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
@@ -245,7 +316,7 @@
         c.food = 0;
         state.log.unshift('⚠️ Голод! Население сократилось');
       }
-      state.res.metal += c.buildings.mine * 2;
+      state.res.metal += c.buildings.mine * (hasTech(state, 'deep') ? 3 : 2);
       state.res.bio += c.buildings.farm * 1;
       state.res.sci += c.buildings.lab * 1;
       if (c.buildings.lab) state.planet.rad = Math.max(0, state.planet.rad - c.buildings.lab);
@@ -302,7 +373,7 @@
 
   SF.state = {
     createGalaxy, createMission, generateGrid, makeRng,
-    canColonize, actionRange, dist,
+    canColonize, actionRange, dist, hasTech, researchTech, strikeNest,
     moveShip, startAction, applyAction, buildColony, buildBuilding, endTurn,
     save, load, hasSave, clearSave
   };
