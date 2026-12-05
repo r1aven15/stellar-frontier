@@ -36,6 +36,7 @@
 
   let highlight = null;
   const rangePool = [];
+  const targetPool = [];
   const particles = [];
   const tweens = [];
 
@@ -203,6 +204,12 @@
       q.visible = false;
       scene.add(q);
       rangePool.push(q);
+    }
+    for (let i = 0; i < 8; i++) {
+      const q = makeHexDisc(0.94, 0xff4a3d, 0.34);
+      q.visible = false;
+      scene.add(q);
+      targetPool.push(q);
     }
 
     setupPostProcessing(cam);
@@ -768,7 +775,24 @@
     });
   }
 
-  function clearRange() { rangePool.forEach((q) => { q.visible = false; }); }
+  function clearRange() {
+    rangePool.forEach((q) => { q.visible = false; });
+    targetPool.forEach((q) => { q.visible = false; });
+  }
+
+  /** Красные метки на целях атаки. */
+  function setAttackTargets(state, list) {
+    targetPool.forEach((q) => { q.visible = false; });
+    (list || []).forEach((tg, i) => {
+      const q = targetPool[i];
+      if (!q) return;
+      const t = SF.state.tileAt(state, tg.col, tg.row);
+      if (!t) return;
+      const w = H.worldPos(tg.col, tg.row);
+      q.position.set(w.x, tileTopY(t) + 0.05, w.z);
+      q.visible = true;
+    });
+  }
 
   /** Подсветить гексы, куда может дойти юнит. */
   function setMoveRange(state, unit) {
@@ -975,8 +999,38 @@
     return g;
   }
 
+  /** Боевой мех: корпус, кабина, две пушки и красный визор. */
+  function makeTrooperMesh(color) {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.6, flatShading: true });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x30363f, roughness: 0.7, metalness: 0.5, flatShading: true });
+
+    const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.16, 6), dark);
+    legs.position.y = 0.08; legs.castShadow = true; g.add(legs);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.26), bodyMat);
+    body.position.y = 0.24; body.castShadow = true; g.add(body);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.18), dark);
+    head.position.y = 0.4; g.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.035, 0.02), new THREE.MeshBasicMaterial({ color: 0xff4a3d }));
+    visor.position.set(0, 0.4, 0.095); g.add(visor);
+
+    [-1, 1].forEach((side) => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.24), bodyMat);
+      arm.position.set(side * 0.19, 0.26, 0.04); g.add(arm);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.2, 6), dark);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(side * 0.19, 0.26, 0.2); g.add(barrel);
+    });
+
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), dark);
+    antenna.position.set(0.08, 0.5, -0.04); g.add(antenna);
+    return g;
+  }
+
   function makeUnitMesh(type, color) {
-    return type === 'worker' ? makeWorkerMesh(color) : makeSettlerMesh(color);
+    if (type === 'worker') return makeWorkerMesh(color);
+    if (type === 'trooper') return makeTrooperMesh(color);
+    return makeSettlerMesh(color);
   }
 
   function ensureAIColony(faction) {
@@ -1000,7 +1054,8 @@
         const w = H.worldPos(f.ship.col, f.ship.row);
         const t = SF.state.tileAt(state, f.ship.col, f.ship.row);
         tweenTo(ship, w.x, tileTopY(t), w.z, 0.45);
-        ship.visible = visibleAt(state, SF.state.idx(f.ship.col, f.ship.row));
+        const dead = f.defeated || f.ship.dead;
+        ship.visible = !dead && visibleAt(state, SF.state.idx(f.ship.col, f.ship.row));
       }
       if (f.colony) {
         const g = ensureAIColony(f);
@@ -1008,6 +1063,16 @@
         const t = SF.state.tileAt(state, f.colony.col, f.colony.row);
         g.position.set(w.x, tileTopY(t), w.z);
         g.visible = state.fog[SF.state.idx(f.colony.col, f.colony.row)] >= 1 || visibleAt(state, SF.state.idx(f.colony.col, f.colony.row));
+        // Повреждённая колония краснеет.
+        const hp = f.colony.hp === undefined ? 20 : f.colony.hp;
+        const dmg = Math.max(0, Math.min(1, 1 - hp / 20));
+        g.traverse((o) => {
+          if (o.isMesh && o.material && o.material.emissive) {
+            o.material.emissive.setRGB(dmg * 0.7, 0, 0);
+          }
+        });
+      } else if (aiColonies[f.id]) {
+        aiColonies[f.id].visible = false;
       }
     });
     if (state.colony && !playerColony) {
@@ -1402,7 +1467,7 @@
     init, resize, tick,
     buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
-    setSelection, clearRange, setMoveRange, burstAt, pickTile,
+    setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     get scene() { return scene; },
     get renderer() { return renderer; }

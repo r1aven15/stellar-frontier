@@ -99,6 +99,11 @@
     settler: {
       name: 'Колонист', icon: '🏕️', cost: { metal: 28, bio: 12 }, moves: 2,
       desc: 'Основывает новое поселение на выбранном гексе'
+    },
+    trooper: {
+      name: 'Штурмовик', icon: '🛡️', cost: { metal: 24, bio: 8 }, moves: 2,
+      hp: 12, atk: 6,
+      desc: 'Боевой мех: атакует корабли и колонии соперников'
     }
   };
 
@@ -113,7 +118,9 @@
     farm:   { name: 'Ферма',    icon: '🌾', cost: { metal: 18 }, desc: '+4 биомассы/ход' },
     mine:   { name: 'Шахта',    icon: '⛏️', cost: { metal: 22 }, desc: '+2 металла/ход' },
     lab:    { name: 'Лаборатория', icon: '🔬', cost: { metal: 26, bio: 8 }, desc: '+1 наука, −1 радиация/ход' },
-    dome:   { name: 'Купол',    icon: '⛺', cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' }
+    dome:   { name: 'Купол',    icon: '⛺', cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
+    housing: { name: 'Жилой блок', icon: '🏘️', cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
+    turret: { name: 'Турель',   icon: '🔫', cost: { metal: 28 }, desc: '+6 защиты колонии' }
   };
 
   const TECHS = [
@@ -172,6 +179,34 @@
   ];
 
   /** ИИ-фракции. */
+  /** Уровни развития колонии — бесконечный прогресс. */
+  const COLONY_LEVELS = [
+    { score: 0,   name: 'Аванпост' },
+    { score: 30,  name: 'Поселение' },
+    { score: 75,  name: 'Город' },
+    { score: 140, name: 'Мегаполис' },
+    { score: 230, name: 'Столица мира' },
+    { score: 360, name: 'Планетарная сеть' },
+    { score: 540, name: 'Орбитальная держава' },
+    { score: 780, name: 'Межзвёздный узел' }
+  ];
+
+  /** Дипломатия. */
+  const DIPLOMACY = {
+    pactCost: { metal: 30 },
+    pactGain: 22,
+    pactIncome: 2,
+    giftCost: { bio: 25 },
+    giftGain: 12,
+    techCost: { sci: 45 },
+    techGain: 15,
+    warPenalty: 55,
+    raidRelation: 25,
+    raidEvery: 4,
+    raidDamage: 9
+  };
+  CONFIG.DIPLOMACY = DIPLOMACY;
+
   const FACTIONS = [
     { id: 'helios', name: 'Консорциум «Гелиос»', short: 'Гелиос', color: 0xffb347, css: '#ffb347' },
     { id: 'nova',   name: 'Синдикат «Нова»',     short: 'Нова',   color: 0xff5ad0, css: '#ff5ad0' }
@@ -192,6 +227,8 @@
   SF.BUILDINGS = BUILDINGS;
   SF.UNITS = UNITS;
   SF.IMPROVEMENTS = IMPROVEMENTS;
+  SF.COLONY_LEVELS = COLONY_LEVELS;
+  SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
   SF.PLANETS = PLANETS;
   SF.FACTIONS = FACTIONS;

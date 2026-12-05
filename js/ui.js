@@ -146,9 +146,15 @@
     const rivals = state.factions.map((f) => {
       const alive = f.pop > 0;
       const fp = SF.state.factionPop(f);
+      if (f.defeated) {
+        return `<div class="obj-row rival dead">
+          <span><i class="fdot" style="background:${f.css || '#fff'}"></i>${f.short}</span>
+          <b>повержена</b></div>`;
+      }
+      const rel = SF.state.relationLabel(f.relation || 40);
       return `<div class="obj-row rival">
         <span><i class="fdot" style="background:${f.css || '#fff'}"></i>${f.short}</span>
-        <b>${f.colony ? fp.toFixed(1) + ' / ' + CONFIG.COLONY_POP_GOAL : (alive ? 'корабль' : '—')}</b></div>`;
+        <b>${f.hostile ? '⚔ ' + rel : rel} · ${fp.toFixed(0)}</b></div>`;
     }).join('');
 
     const body = `
@@ -164,10 +170,14 @@
           : '⛔ ' + [!check.atmoOk ? 'нужна пригодная атмосфера' : '', !check.tempOk ? 'температура ±30K' : '', !check.radOk ? 'радиация < 45' : ''].filter(Boolean).join(' · ')}
       </div>
       <div class="pp-obj">
-        <div class="obj-row"><span>Ваша цель</span><b>население ≥ ${CONFIG.COLONY_POP_GOAL}</b></div>
+        <div class="obj-row"><span>Освоение</span><b class="${state.milestone ? 'ok' : ''}">${state.milestone ? "планета освоена ✓" : SF.state.totalPop(state) + " / " + CONFIG.COLONY_POP_GOAL}</b></div>
         ${state.colony ? `<div class="obj-row"><span>Всего людей</span><b class="ok">${SF.state.totalPop(state)} чел.</b></div>` : ''}
         ${(state.outposts || []).length ? `<div class="obj-row"><span>Поселений</span><b>${1 + state.outposts.length}</b></div>` : ''}
         ${(state.units || []).length ? `<div class="obj-row"><span>Юнитов</span><b>${state.units.length}</b></div>` : ''}
+        <div class="obj-row"><span>Развитие</span><b class="ok">${SF.state.levelInfo(state).name}</b></div>
+        <div class="lvl-bar"><i style="width:${Math.round(SF.state.levelInfo(state).progress * 100)}%"></i></div>
+        <div class="obj-row sub"><span>очки развития</span><b>${SF.state.levelInfo(state).score}${SF.state.levelInfo(state).next ? ' / ' + SF.state.levelInfo(state).next.score : ''}</b></div>
+        ${state.colony ? `<div class="obj-row"><span>Прочность</span><b>${state.colonyHp || 100}%</b></div>` : ''}
         <div class="obj-sep">СОПЕРНИКИ</div>
         ${rivals}
         <div class="obj-row"><span>Технологии</span><b>${techs}/${(SF.TECHS || []).length}</b></div>
@@ -350,6 +360,18 @@
       } else {
         body += `<div class="tp-hint">Рабочий строит только на своём гексе. Двигайте его по подсвеченным клеткам.</div>`;
       }
+    } else if (unit.type === 'trooper') {
+      const targets = SF.state.attackTargets(state, unit);
+      body = `<div class="tp-sec">ЦЕЛИ РЯДОМ</div>
+        <div class="acts">${targets.length ? targets.map((t, i) => {
+          const hp = t.kind === 'colony' ? (t.faction.colony.hp || 20) : (t.faction.ship.hp || 14);
+          const max = t.kind === 'colony' ? 20 : 14;
+          return `<button class="act danger" data-atk="${i}">
+            <span class="act-i">${t.kind === 'colony' ? '🏙' : '🚀'}</span>
+            <span class="act-n">${t.kind === 'colony' ? 'Колония' : 'Корабль'} ${t.faction.short}</span>
+            <span class="act-c">${hp}/${max} ❤</span></button>`;
+        }).join('') : '<div class="tp-hint">Рядом нет целей. Подведи штурмовика к кораблю или колонии соперника.</div>'}</div>
+        <div class="tp-hint">Урон ${unit.atk}. Атака тратит ход юнита.</div>`;
     } else {
       const near = SF.state.settlements(state).some((s) => SF.hex.distance(s, tile) < CONFIG.SETTLEMENT_MIN_DIST);
       const ok = SF.TILES[tile.type].walk && !near && state.colony;
@@ -374,6 +396,13 @@
     };
     rp.querySelectorAll('[data-improve]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.buildImprove(el.getAttribute('data-improve')); };
+    });
+    rp.querySelectorAll('[data-atk]').forEach((el) => {
+      el.onclick = () => {
+        const tgs = SF.state.attackTargets(state, unit);
+        const tg = tgs[+el.getAttribute('data-atk')];
+        if (tg) SF.game.doAttack(tg);
+      };
     });
     if ($('btnFound')) $('btnFound').onclick = () => { if (ok) SF.game.foundOutpost(); };
   }
@@ -423,19 +452,65 @@
     if (modal) modal.classList.remove('on');
   }
 
+  function hideResult() {
+    showScreen('mission');
+  }
+
+  /* ---------- дипломатия ---------- */
+
+  function showDiplomacy(state) {
+    const modal = $('diploModal');
+    if (!modal) return;
+    const rows = state.factions.map((f) => {
+      const rel = f.relation || 40;
+      const dead = f.defeated;
+      return `<div class="diplo-row ${dead ? 'dead' : ''}">
+        <div class="diplo-head">
+          <i class="fdot" style="background:${f.css || '#fff'}"></i>
+          <b>${f.name}</b>
+          <span class="diplo-rel">${dead ? 'повержена' : SF.state.relationLabel(rel) + ' · ' + Math.round(rel)}</span>
+        </div>
+        <div class="diplo-bar"><i style="width:${rel}%;background:${rel >= 55 ? '#5ce08a' : rel >= 35 ? '#59e0ff' : '#ff6a6a'}"></i></div>
+        ${dead ? '' : `<div class="diplo-acts">
+          <button data-dip="pact" data-fid="${f.id}" ${f.pact ? 'disabled' : ''}>🤝 Пакт <small>30 ⛓</small></button>
+          <button data-dip="gift" data-fid="${f.id}">🎁 Подарок <small>25 🌿</small></button>
+          <button data-dip="tech" data-fid="${f.id}">📡 Обмен <small>45 🔬</small></button>
+          <button data-dip="war" data-fid="${f.id}" class="danger">⚔️ Война</button>
+        </div>`}
+      </div>`;
+    }).join('');
+
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>📡 Связь с фракциями</h3><button class="modal-x" id="diploClose">✕</button></div>
+      <p class="modal-sub">Торговый пакт даёт +2 ⛓ каждый ход. Враждебные фракции совершают набеги.</p>
+      ${rows}
+    </div>`;
+    modal.classList.add('on');
+    $('diploClose').onclick = () => { modal.classList.remove('on'); SF.game.audio.click(); };
+    modal.querySelectorAll('[data-dip]').forEach((el) => {
+      el.onclick = () => SF.game.diplomacy(el.getAttribute('data-fid'), el.getAttribute('data-dip'));
+    });
+  }
+
+  function closeDiplomacy() {
+    const modal = $('diploModal');
+    if (modal) modal.classList.remove('on');
+  }
+
   /* ---------- результат ---------- */
 
   function renderResult(state) {
     const win = state.result && state.result.win;
     const g = state.galaxy || { planets: {} };
     const done = Object.keys(g.planets).filter((k) => g.planets[k].colonized).length;
-    const rival = state.factions.find((f) => f.pop >= CONFIG.COLONY_POP_GOAL);
+    const rival = state.factions.find((f) => !f.defeated && f.hostile);
+    const endless = !!(state.result && state.result.endless);
     const el = $('screen-result');
     el.className = 'screen active ' + (win ? 'win' : 'lose');
     el.innerHTML = `
       <div class="res-card">
         <div class="res-emoji">${win ? '🌍✨' : '💀'}</div>
-        <h2>${win ? 'ПЛАНЕТА КОЛОНИЗИРОВАНА' : 'МИССИЯ ПРОВАЛЕНА'}</h2>
+        <h2>${win ? 'ПЛАНЕТА ВАША' : 'МИССИЯ ПРОВАЛЕНА'}</h2>
         <p class="res-reason">${state.result ? state.result.reason : ''}</p>
         <div class="res-stats">
           <div><b>${state.planet.name}</b><span>планета</span></div>
@@ -445,9 +520,15 @@
           <div><b>${(state.techs || []).length}</b><span>технологий</span></div>
           <div><b>${done}/${SF.PLANETS.length}</b><span>планет всего</span></div>
         </div>
-        ${rival ? `<p class="res-reason" style="color:${rival.css}">⚑ ${rival.name}: ${rival.pop.toFixed(1)} населения</p>` : ''}
-        <button class="btn-primary" id="btnNext">Дальше →</button>
+        ${rival ? `<p class="res-reason" style="color:${rival.css}">⚑ Враждебная фракция: ${rival.name}</p>` : ''}
+        <div class="res-btns">
+          ${endless ? '<button class="btn-primary" id="btnEndless">Продолжить развитие →</button>' : ''}
+          <button class="btn-ghost" id="btnNext">${endless ? 'В галактику' : 'Дальше →'}</button>
+        </div>
       </div>`;
+    if ($('btnEndless')) {
+      $('btnEndless').onclick = () => { SF.game.audio.click(); SF.game.continueEndless(); };
+    }
     $('btnNext').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
   }
 
@@ -458,6 +539,8 @@
     $('camL').onclick = () => SF.camera.rotate(-1);
     $('camR').onclick = () => SF.camera.rotate(1);
     $('btnTech').onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
+    const diploBtn = $('btnDiplo');
+    if (diploBtn) diploBtn.onclick = () => { SF.game.audio.click(); showDiplomacy(SF.game.state); };
     $('btnBack').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
 
     const follow = $('btnFollow');
@@ -491,7 +574,8 @@
 
   SF.ui = {
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, showUnitPanel, hidePanels,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult,
+    showDiplomacy, closeDiplomacy, hideResult, showScreen,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
     get currentScreen() { return currentScreen; }

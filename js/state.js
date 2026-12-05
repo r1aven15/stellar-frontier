@@ -106,6 +106,10 @@
       tiles,
       ship: { col: cc, row: cr, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
+      colonyHp: 100,
+      level: 0,
+      victoryShown: false,
+      milestone: false,
       outposts: [],
       units: [],
       nextUnitId: 1,
@@ -137,11 +141,15 @@
       if (t && !TILES[t.type].walk) t.type = 'desert';
       state.factions.push({
         id: f.id, name: f.name, short: f.short, color: f.color,
-        ship: { col: spot.col, row: spot.row },
+        ship: { col: spot.col, row: spot.row, hp: 14, dead: false },
         colony: null,
         pop: 0,
         budget: 20,
-        readyTurns: 0
+        readyTurns: 0,
+        relation: 40,
+        hostile: false,
+        pact: false,
+        defeated: false
       });
     }
 
@@ -218,7 +226,8 @@
     for (const k in U.cost) state.res[k] -= U.cost[k];
     state.units.push({
       id: state.nextUnitId++, type, owner: 'player',
-      col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true
+      col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
+      hp: U.hp || 10, maxHp: U.hp || 10, atk: U.atk || 0
     });
     log(state, `${U.icon} ${U.name} готов к работе`);
     return { ok: true, unit: state.units[state.units.length - 1] };
@@ -306,6 +315,165 @@
   function killUnit(state, unit) {
     if (unit) unit.alive = false;
     state.units = state.units.filter((u) => u.alive !== false);
+  }
+
+  /* ================= развитие ================= */
+
+  /** Очки развития: чем больше построено и освоено — тем выше уровень. */
+  function devScore(state) {
+    let n = totalPop(state) * 3;
+    if (state.colony) {
+      Object.keys(state.colony.buildings).forEach((k) => { n += (state.colony.buildings[k] || 0) * 4; });
+      n += state.colony.buildings.housing ? 0 : 0;
+    }
+    (state.outposts || []).forEach((o) => { n += 8 + o.pop * 2; });
+    n += (state.techs || []).length * 6;
+    n += state.tiles.filter((t) => t.improve && t.improve.done).length * 3;
+    n += state.tiles.filter((t) => t.type === 'biome' || t.type === 'ocean').length;
+    return n;
+  }
+
+  /** Текущий уровень по очкам развития. */
+  function levelInfo(state) {
+    const score = devScore(state);
+    const L = SF.COLONY_LEVELS;
+    let idx = 0;
+    for (let i = 0; i < L.length; i++) if (score >= L[i].score) idx = i;
+    const next = L[idx + 1] || null;
+    return {
+      score, index: idx, name: L[idx].name, next,
+      progress: next ? (score - L[idx].score) / (next.score - L[idx].score) : 1
+    };
+  }
+
+  /* ================= бой ================= */
+
+  /** Цели для атаки рядом с юнитом: корабли и колонии соперников. */
+  function attackTargets(state, unit) {
+    const out = [];
+    H.neighbors(unit.col, unit.row).forEach((p) => {
+      const t = tileAt(state, p.col, p.row);
+      if (!t) return;
+      state.factions.forEach((f) => {
+        if (f.defeated) return;
+        if (f.colony && f.colony.col === t.col && f.colony.row === t.row && (f.colony.hp || 0) > 0) {
+          out.push({ kind: 'colony', faction: f, col: t.col, row: t.row });
+        }
+        if (f.ship && f.ship.hp > 0 && f.ship.col === t.col && f.ship.row === t.row) {
+          out.push({ kind: 'ship', faction: f, col: t.col, row: t.row });
+        }
+      });
+    });
+    return out;
+  }
+
+  /** Атака цели штурмовиком. */
+  function attack(state, unit, target) {
+    if (!unit || unit.type !== 'trooper') return { ok: false, message: 'Нужен штурмовик' };
+    if (unit.moves <= 0) return { ok: false, message: 'Штурмовик уже действовал' };
+    const f = target.faction;
+    const dmg = unit.atk || 6;
+    unit.moves = 0;
+
+    if (target.kind === 'colony') {
+      f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
+      if (f.colony.hp <= 0) {
+        log(state, `💥 Колония «${f.short}» уничтожена!`);
+        f.colony = null;
+      } else {
+        log(state, `⚔️ Удар по колонии «${f.short}»: −${dmg} (осталось ${f.colony.hp})`);
+      }
+    } else {
+      f.ship.hp = Math.max(0, (f.ship.hp || 14) - dmg);
+      if (f.ship.hp <= 0) {
+        log(state, `💥 Корабль «${f.short}» сбит!`);
+        f.ship.dead = true;
+      } else {
+        log(state, `⚔️ Удар по кораблю «${f.short}»: −${dmg} (осталось ${f.ship.hp})`);
+      }
+    }
+
+    // Ответная реакция: отношения падают, фракция может объявить вражду.
+    f.relation = Math.max(0, (f.relation || 40) - 35);
+    if ((f.relation || 0) < CONFIG.DIPLOMACY.raidRelation) f.hostile = true;
+    if (f.colony) f.colony.buildings.turret = f.colony.buildings.turret || 0;
+    checkFactionDefeat(state);
+    return { ok: true, message: 'Атака' };
+  }
+
+  /** Фракция выбывает, если у неё нет ни колонии, ни корабля. */
+  function checkFactionDefeat(state) {
+    state.factions.forEach((f) => {
+      if (f.defeated) return;
+      const hasColony = f.colony && (f.colony.hp || 0) > 0;
+      const hasShip = f.ship && (f.ship.hp || 0) > 0 && !f.ship.dead;
+      if (!hasColony && !hasShip) {
+        f.defeated = true;
+        f.hostile = false;
+        log(state, `🏳️ ${f.name} выведена из игры`);
+      }
+    });
+  }
+
+  /* ================= дипломатия ================= */
+
+  function relationLabel(v) {
+    if (v >= 75) return 'Союз';
+    if (v >= 55) return 'Дружба';
+    if (v >= 35) return 'Нейтралитет';
+    if (v >= 20) return 'Напряжённость';
+    return 'Вражда';
+  }
+
+  /**
+   * Дипломатическое действие.
+   * @param {'pact'|'gift'|'tech'|'war'} kind
+   */
+  function diplomacy(state, factionId, kind) {
+    const D = CONFIG.DIPLOMACY;
+    const f = state.factions.find((x) => x.id === factionId);
+    if (!f || f.defeated) return { ok: false, message: 'Фракция недоступна' };
+
+    const pay = (cost) => {
+      for (const k in cost) if ((state.res[k] || 0) < cost[k]) return false;
+      for (const k in cost) state.res[k] -= cost[k];
+      return true;
+    };
+
+    if (kind === 'pact') {
+      if (!pay(D.pactCost)) return { ok: false, message: 'Нужно 30 ⛓' };
+      f.relation = Math.min(100, (f.relation || 0) + D.pactGain);
+      f.pact = true;
+      f.hostile = false;
+      log(state, `🤝 Торговый пакт с «${f.short}»: +${D.pactIncome} ⛓/ход`);
+      return { ok: true };
+    }
+    if (kind === 'gift') {
+      if (!pay(D.giftCost)) return { ok: false, message: 'Нужно 25 🌿' };
+      f.relation = Math.min(100, (f.relation || 0) + D.giftGain);
+      f.hostile = false;
+      log(state, `🎁 Подарок «${f.short}»: отношения улучшились`);
+      return { ok: true };
+    }
+    if (kind === 'tech') {
+      if (!pay(D.techCost)) return { ok: false, message: 'Нужно 45 🔬' };
+      const pool = (SF.TECHS || []).filter((t) => (state.techs || []).indexOf(t.id) < 0);
+      if (!pool.length) return { ok: false, message: 'Все технологии уже изучены' };
+      const t = pool[Math.floor(Math.random() * pool.length)];
+      state.techs.push(t.id);
+      f.relation = Math.min(100, (f.relation || 0) + D.techGain);
+      f.hostile = false;
+      log(state, `📡 Обмен с «${f.short}»: получена «${t.name}»`);
+      return { ok: true };
+    }
+    if (kind === 'war') {
+      f.relation = Math.max(0, (f.relation || 0) - D.warPenalty);
+      f.hostile = true;
+      f.pact = false;
+      log(state, `⚔️ Война объявлена «${f.short}»`);
+      return { ok: true };
+    }
+    return { ok: false, message: 'Неизвестное действие' };
   }
 
   /* ================= журнал ================= */
@@ -547,6 +715,50 @@
     // 4. Корабль: регенерация энергии у колонии.
     if (state.colony) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + 12);
 
+    // 4b. Доход с торговых пактов + дипломатия.
+    state.factions.forEach((f) => {
+      if (f.defeated) return;
+      if (f.pact) state.res.metal += CONFIG.DIPLOMACY.pactIncome;
+      if (!f.hostile) f.relation = Math.min(60, (f.relation || 40) + 1);
+    });
+
+    // 4c. Набеги враждебных фракций.
+    state.factions.forEach((f) => {
+      if (f.defeated || !f.hostile) return;
+      if (!state.colony && !(state.outposts || []).length) return;
+      if (state.turn % CONFIG.DIPLOMACY.raidEvery !== 0) return;
+      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6;
+      const dmg = Math.max(1, CONFIG.DIPLOMACY.raidDamage - Math.floor(def / 4));
+      state.colonyHp = Math.max(0, (state.colonyHp || 100) - dmg);
+      const stolen = Math.min(state.res.metal, 6);
+      state.res.metal -= stolen;
+      log(state, `🚨 Набег «${f.short}»: −${dmg} прочности колонии, −${stolen} ⛓`);
+      if (state.colonyHp <= 0 && state.colony) {
+        log(state, `💥 Колония «${f.short}» разрушена!`);
+        state.colony = null;
+        state.colonyHp = 100;
+      }
+    });
+
+    // 4d. Уровень развития.
+    const lvl = levelInfo(state);
+    if (state.level === undefined) state.level = 0;
+    if (lvl.index > state.level) {
+      state.level = lvl.index;
+      state.res.metal += 40;
+      state.res.bio += 20;
+      state.res.sci += 8;
+      log(state, `⭐ Новый уровень: ${lvl.name}! (+40 ⛓ +20 🌿 +8 🔬)`);
+    }
+
+    // 4e. Веха освоения (не конец игры — просто бонус).
+    if (!state.milestone && totalPop(state) >= CONFIG.COLONY_POP_GOAL) {
+      state.milestone = true;
+      state.res.metal += 60;
+      state.res.sci += 15;
+      log(state, '🌍 Планета освоена! Дальше — бесконечное развитие');
+    }
+
     // 5. Случайное событие.
     if (Math.random() < 0.3) {
       const e = EVENTS[Math.floor(Math.random() * EVENTS.length)];
@@ -562,25 +774,21 @@
   }
 
   function checkEnd(state) {
-    const pop = totalPop(state);
-    if (state.colony && pop >= CONFIG.COLONY_POP_GOAL) {
-      state.result = { win: true, reason: `Население ${pop} — планета колонизирована!` };
+    if (state.result) return state.result;
+
+    checkFactionDefeat(state);
+    const alive = state.factions.filter((f) => !f.defeated);
+    if (state.factions.length && alive.length === 0 && !state.victoryShown) {
+      state.victoryShown = true;
+      state.result = { win: true, endless: true, reason: 'Все соперники повержены. Планета полностью ваша.' };
       state.screen = 'result';
       return state.result;
     }
-    if (state.colony && state.colony.pop <= 0) {
-      state.result = { win: false, reason: 'Колония погибла: население 0' };
-      state.screen = 'result';
-      return state.result;
-    }
-    if (!state.colony && state.ship.energy <= 0) {
-      state.result = { win: false, reason: 'Энергия корабля исчерпана, колонии нет' };
-      state.screen = 'result';
-      return state.result;
-    }
-    const rival = state.factions.find((f) => factionPop(f) >= CONFIG.COLONY_POP_GOAL);
-    if (rival) {
-      state.result = { win: false, reason: `${rival.name} колонизировала планету первой` };
+
+    const noSettlements = !state.colony && !(state.outposts || []).length;
+    const noUnits = !(state.units || []).length;
+    if (noSettlements && noUnits && state.turn > 4) {
+      state.result = { win: false, reason: 'Все поселения уничтожены, юнитов не осталось' };
       state.screen = 'result';
       return state.result;
     }
@@ -617,6 +825,7 @@
     moveShip, startAction, actionRange, buildColony, buildBuilding,
     canColonize, researchTech, hasTech, endTurn, checkEnd, log,
     settlements, totalPop, factionPop, unitsAt, unitById, spawnUnit, reachableTiles, moveUnit, isSettlementTile,
+    devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     save, load
   };

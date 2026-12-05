@@ -46,7 +46,11 @@
     turn() { blip(220, 0.1, 'sine', 0.035); setTimeout(() => blip(330, 0.14, 'sine', 0.03), 90); },
     win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.05), i * 130)); },
     lose() { [330, 262, 196, 147].forEach((f, i) => setTimeout(() => blip(f, 0.34, 'sawtooth', 0.04), i * 150)); },
-    error() { blip(160, 0.12, 'square', 0.03); }
+    error() { blip(160, 0.12, 'square', 0.03); },
+    hit() {
+      blip(120, 0.18, 'sawtooth', 0.05);
+      setTimeout(() => blip(70, 0.22, 'square', 0.04), 40);
+    }
   };
 
   /* ================= запуск ================= */
@@ -159,6 +163,13 @@
       audio.error();
     }
 
+    // 2b. Атака: выбран штурмовик и кликнули по цели.
+    if (game.unit && game.unit.type === 'trooper') {
+      const tg = SF.state.attackTargets(st, game.unit)
+        .find((t) => t.col === tile.col && t.row === tile.row);
+      if (tg) { doAttack(tg); return; }
+    }
+
     // 3. Свой юнит на гексе — выбираем его.
     if (myUnits.length) { selectUnit(myUnits[0]); audio.click(); return; }
 
@@ -178,7 +189,49 @@
     game.selected = SF.state.tileAt(st, unit.col, unit.row);
     SF.render3d.setSelection(st, game.selected);
     SF.render3d.setMoveRange(st, unit);
+    SF.render3d.setAttackTargets(st, unit.type === 'trooper' ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
+  }
+
+  /** Удар штурмовика по кораблю или колонии соперника. */
+  function doAttack(tg) {
+    const st = game.state;
+    const res = SF.state.attack(st, game.unit, tg);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.hit();
+    SF.camera.shake && SF.camera.shake(0.5);
+    SF.render3d.burstAt(tg.col, tg.row, 0xff6a4a, 26);
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.ui.showDiplomacy(st);
+    if (game.unit && game.unit.moves > 0) selectUnit(game.unit);
+    else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
+    SF.state.save(st);
+    SF.state.checkEnd(st);
+    if (st.screen === 'result') SF.ui.showResult(st);
+  }
+
+  /** Дипломатическое действие из панели связи. */
+  function diplomacy(factionId, kind) {
+    const st = game.state;
+    const res = SF.state.diplomacy(st, factionId, kind);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.showDiplomacy(st);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Вернуться к игре после «все соперники повержены». */
+  function continueEndless() {
+    const st = game.state;
+    if (!st) return;
+    st.result = null;
+    st.victoryShown = true;
+    st.screen = 'mission';
+    SF.ui.hideResult();
+    SF.ui.syncMission(st);
+    SF.state.save(st);
   }
 
   /* ================= действия ================= */
@@ -423,7 +476,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI,
+    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless,
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },

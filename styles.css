@@ -487,3 +487,45 @@ html, body {
   .panel-left { right: 58px; }
   .cam-btns { top: 62px; bottom: auto; right: 8px; flex-direction: column; }
 }
+
+/* ---------- развитие ---------- */
+.lvl-bar {
+  height: 5px; border-radius: 3px; margin: 3px 0 5px;
+  background: rgba(255, 255, 255, .08); overflow: hidden;
+}
+.lvl-bar i {
+  display: block; height: 100%; border-radius: 3px;
+  background: linear-gradient(90deg, #59e0ff, #5ce08a);
+  box-shadow: 0 0 10px rgba(92, 224, 138, .5);
+  transition: width .35s ease;
+}
+.obj-row.sub { opacity: .55; font-size: 10px; }
+.obj-row.rival.dead { opacity: .45; text-decoration: line-through; }
+
+/* ---------- дипломатия ---------- */
+.diplo-row {
+  padding: 10px 12px; border-radius: 12px; margin-bottom: 10px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07);
+}
+.diplo-row.dead { opacity: .5; }
+.diplo-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.diplo-rel { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.diplo-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-bottom: 8px; }
+.diplo-bar i { display: block; height: 100%; transition: width .3s ease; }
+.diplo-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.diplo-acts button {
+  padding: 7px 4px; border-radius: 9px; font-size: 10.5px; line-height: 1.25;
+  background: rgba(89, 224, 255, .1); border: 1px solid rgba(89, 224, 255, .3);
+  color: var(--text); cursor: pointer; font-family: inherit;
+}
+.diplo-acts button small { display: block; opacity: .6; font-size: 9.5px; }
+.diplo-acts button:disabled { opacity: .35; cursor: default; }
+.diplo-acts button.danger { background: rgba(255, 90, 80, .12); border-color: rgba(255, 90, 80, .35); }
+.modal-sub { font-size: 11.5px; color: var(--text-dim); margin: -4px 0 12px; }
+
+/* ---------- атака ---------- */
+.act.danger { border-color: rgba(255, 90, 80, .45); background: rgba(255, 90, 80, .1); }
+.res-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .diplo-acts { grid-template-columns: repeat(2, 1fr); }
+}

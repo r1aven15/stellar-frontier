@@ -66,11 +66,21 @@
     cur.dist += (dst.dist - cur.dist) * k;
     target.lerp(targetDst, k);
     apply();
+    if (shakeAmt > 0.001) {
+      shakeAmt *= Math.pow(0.001, dt);
+      camera.position.x += (Math.random() - 0.5) * shakeAmt;
+      camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.6;
+      camera.position.z += (Math.random() - 0.5) * shakeAmt;
+    }
   }
 
   function rotate(dir) {
     dst.yaw += dir * Math.PI / 6;
   }
+
+  /** Короткая тряска камеры при попадании. */
+  let shakeAmt = 0;
+  function shake(v) { shakeAmt = Math.max(shakeAmt, v || 0.4); }
 
   function zoomBy(factor) {
     dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dst.dist * factor));
@@ -176,7 +186,7 @@
   }
 
   SF.camera = {
-    init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile,
+    init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile, shake,
     raycasterFrom, setView,
     get camera() { return camera; },
     get yaw() { return cur.yaw; },
