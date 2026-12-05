@@ -484,6 +484,7 @@
   /** Перезаписать цвета вершин одного тайла (с учётом тумана). */
   function writeTileColor(state, i) {
     const t = state.tiles[i];
+    if (!t) return;
     const colAttr = terrainGeo.attributes.color;
     const v = i * VERTS_PER_TILE;
     const base = baseOf(state, t);
@@ -1108,7 +1109,7 @@
       const w = H.worldPos(u.col, u.row);
       const t = SF.state.tileAt(state, u.col, u.row);
       tweenTo(mesh, w.x, tileTopY(t), w.z, 0.4);
-      mesh.visible = visibleAt(state, SF.state.idx(u.col, u.row));
+      mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
     });
     Object.keys(unitMeshes).forEach((id) => {
@@ -1331,15 +1332,18 @@
       pos.needsUpdate = true;
     }
 
-    // Туман: плавное растворение
-    if (terrainGeo && fogAmt) {
+    // Туман: плавное растворение (только когда на экране миссия)
+    const fogState = SF.game.state;
+    const fogOk = mode === 'mission' && terrainGeo && fogAmt && fogState && fogState.tiles
+      && fogState.tiles.length === fogAmt.length;
+    if (fogOk) {
       let dirty = false;
       for (let i = 0; i < fogAmt.length; i++) {
         const d = fogTarget[i] - fogAmt[i];
         if (Math.abs(d) > 0.004) {
           fogAmt[i] += d * Math.min(1, dt * 3.4);
           if (Math.abs(fogTarget[i] - fogAmt[i]) < 0.004) fogAmt[i] = fogTarget[i];
-          writeTileColor(state || SF.game.state, i);
+          writeTileColor(fogState, i);
           dirty = true;
         }
       }

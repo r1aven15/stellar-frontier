@@ -406,6 +406,8 @@
 
   /** Панель выбранного юнита: движение, постройки, основание поселения. */
   function showUnitPanel(state, unit) {
+    let canFound = false;
+    let foundWhy = '';
     const U = SF.UNITS[unit.type];
     const tile = SF.state.tileAt(state, unit.col, unit.row);
     const rp = $('tilePanel');
@@ -447,12 +449,14 @@
         <div class="tp-hint">Урон ${unit.atk}. Атака тратит ход юнита.</div>`;
     } else {
       const near = SF.state.settlements(state).some((s) => SF.hex.distance(s, tile) < CONFIG.SETTLEMENT_MIN_DIST);
-      const ok = SF.TILES[tile.type].walk && !near && state.colony;
+      canFound = SF.TILES[tile.type].walk && !near && !!state.colony;
+      foundWhy = !state.colony ? 'сначала основайте колонию'
+        : near ? 'слишком близко к поселению' : !SF.TILES[tile.type].walk ? 'здесь нельзя строить' : '';
       body = `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
-        <button class="btn-colony ${ok ? '' : 'off'}" id="btnFound">
-          🏘 Основать здесь <small>${ok ? 'новое поселение' : (near ? 'слишком близко' : 'нужен проходимый гекс')}</small>
+        <button class="btn-colony ${canFound ? '' : 'off'}" id="btnFound">
+          🏘 Основать здесь <small>${canFound ? 'новое поселение' : foundWhy}</small>
         </button>
-        <div class="tp-hint">Новое поселение даёт +1 к общему населению сразу и растёт само.</div>`;
+        <div class="tp-hint">Новое поселение даёт +1 к общему населению сразу и растёт само. Отойдите от столицы минимум на ${CONFIG.SETTLEMENT_MIN_DIST} гекса.</div>`;
     }
 
     rp.innerHTML = `
@@ -477,7 +481,12 @@
         if (tg) SF.game.doAttack(tg);
       };
     });
-    if ($('btnFound')) $('btnFound').onclick = () => { if (ok) SF.game.foundOutpost(); };
+    if ($('btnFound')) {
+      $('btnFound').onclick = () => {
+        if (canFound) SF.game.foundOutpost();
+        else { SF.ui.toast('Нельзя основать: ' + foundWhy, 'warn'); SF.game.audio.error(); }
+      };
+    }
   }
 
   /** расстояние до корабля (короткая обёртка) */

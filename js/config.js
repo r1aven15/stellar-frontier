@@ -30,6 +30,7 @@
     SHIP_VISION: 3,
     COLONY_VISION: 4,
     SCOUT_VISION: 2,
+    UNIT_VISION: 2,
 
     /* колония */
     COLONY_POP_GOAL: 10,

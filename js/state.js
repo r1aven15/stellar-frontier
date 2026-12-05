@@ -197,10 +197,15 @@
       (state.colony && state.colony.col === t.col && state.colony.row === t.row) ||
       (state.outposts || []).some((o) => o.col === t.col && o.row === t.row) ||
       (state.ship.col === t.col && state.ship.row === t.row);
-    const nb = H.neighbors(col, row)
-      .map((p) => tileAt(state, p.col, p.row))
+    const ring = (pts) => pts.map((p) => tileAt(state, p.col, p.row))
       .filter((t) => t && TILES[t.type].walk && !busy(t));
-    return nb[0] || null;
+    const nb1 = H.neighbors(col, row);
+    const first = ring(nb1);
+    if (first.length) return first[0];
+    // Все соседние гексы заняты — ищем на втором кольце.
+    const nb2 = nb1.reduce((acc, n) => acc.concat(H.neighbors(n.col, n.row)), []);
+    const second = ring(nb2);
+    return second[0] || null;
   }
 
   /** Гекс занят поселением? */
@@ -304,10 +309,11 @@
     if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
     const near = settlements(state).some((s) => H.distance(s, t) < CONFIG.SETTLEMENT_MIN_DIST);
     if (near) return { ok: false, message: 'Слишком близко к другому поселению' };
+    if (!state.outposts) state.outposts = [];
     state.outposts.push({
       col: t.col, row: t.row, pop: CONFIG.SETTLEMENT_START_POP, food: 0
     });
-    unit.alive = false;
+    killUnit(state, unit);
     log(state, '🏘 Основано новое поселение!');
     updateFog(state);
     return { ok: true };
@@ -459,7 +465,8 @@
     }
     if (kind === 'tech') {
       if (!pay(D.techCost)) return { ok: false, message: 'Нужно 45 🔬' };
-      const pool = (SF.TECHS || []).filter((t) => (state.techs || []).indexOf(t.id) < 0);
+      // Обмен не выдаёт технологию, к которой ещё не открыт путь.
+      const pool = (SF.TECHS || []).filter((t) => (state.techs || []).indexOf(t.id) < 0 && techAvailable(state, t.id));
       if (!pool.length) return { ok: false, message: 'Все технологии уже изучены' };
       const t = pool[Math.floor(Math.random() * pool.length)];
       state.techs.push(t.id);
@@ -493,6 +500,10 @@
     const sources = [];
     if (state.ship) sources.push({ col: state.ship.col, row: state.ship.row, r: CONFIG.SHIP_VISION });
     if (state.colony) sources.push({ col: state.colony.col, row: state.colony.row, r: CONFIG.COLONY_VISION });
+    (state.units || []).forEach((u) => {
+      if (u.alive !== false) sources.push({ col: u.col, row: u.row, r: CONFIG.UNIT_VISION });
+    });
+    (state.outposts || []).forEach((o) => sources.push({ col: o.col, row: o.row, r: CONFIG.UNIT_VISION }));
     sources.forEach((s) => {
       for (let row = 0; row < CONFIG.ROWS; row++) {
         for (let col = 0; col < CONFIG.COLS; col++) {
