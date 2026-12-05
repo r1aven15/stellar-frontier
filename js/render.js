@@ -42,13 +42,27 @@
 
   /* ---------- материалы ---------- */
 
-  function materialsFor(type, pal) {
-    if (matCache[type]) return matCache[type];
+  const VARIANTS = [0.9, 1.0, 1.1];
+
+  function variantOf(gx, gy) {
+    return (gx * 7 + gy * 13) % VARIANTS.length;
+  }
+
+  function materialsFor(type, pal, variant) {
+    const v = variant || 0;
+    const key = type + '_' + v;
+    if (matCache[key]) return matCache[key];
     const def = TILES[type];
+    const mul = VARIANTS[v];
+    const tint = (hex) => {
+      const c = new THREE.Color(hex);
+      c.multiplyScalar(mul);
+      return c;
+    };
     let topC = def.top, sideC = def.side;
     if (pal && pal[type]) { topC = pal[type][0]; sideC = pal[type][1]; }
-    const side = new THREE.MeshStandardMaterial({ color: sideC, roughness: 0.95, metalness: 0.02, flatShading: true });
-    const top = new THREE.MeshStandardMaterial({ color: topC, roughness: 0.9, metalness: 0.02, flatShading: true });
+    const side = new THREE.MeshStandardMaterial({ color: tint(sideC), roughness: 0.95, metalness: 0.02, flatShading: true });
+    const top = new THREE.MeshStandardMaterial({ color: tint(topC), roughness: 0.9, metalness: 0.02, flatShading: true });
     const bottom = new THREE.MeshStandardMaterial({ color: 0x0a0e18, roughness: 1 });
     if (type === 'ocean') {
       top.emissive = new THREE.Color(0x0a4a6a);
@@ -63,8 +77,8 @@
       top.emissive = new THREE.Color(0x2a4a00);
       top.emissiveIntensity = 0.3;
     }
-    matCache[type] = [side, side, top, bottom, side, side];
-    return matCache[type];
+    matCache[key] = [side, side, top, bottom, side, side];
+    return matCache[key];
   }
 
   function clearMatCache() {
@@ -74,6 +88,7 @@
     });
     oceanMats.length = 0;
   }
+
 
   /* ---------- инициализация ---------- */
 
@@ -263,7 +278,7 @@
         const def = TILES[t.type];
         const hh = def.h + (t.elev || 0);
         const H = hh + 0.9;
-        const mesh = new THREE.Mesh(boxGeo, materialsFor(t.type, pal));
+        const mesh = new THREE.Mesh(boxGeo, materialsFor(t.type, pal, variantOf(t.gx, t.gy)));
         const w = SF.iso.world(t.gx, t.gy);
         mesh.position.set(w.x, hh - H / 2, w.z);
         mesh.scale.y = H;
@@ -395,7 +410,7 @@
     if (!mesh) return;
     const hh = tileHeight(tile);
     const H = hh + 0.9;
-    mesh.material = materialsFor(tile.type, state.planet.pal);
+    mesh.material = materialsFor(tile.type, state.planet.pal, variantOf(tile.gx, tile.gy));
     mesh.position.y = hh - H / 2;
     mesh.scale.y = H;
   }
