@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Stellar Frontier: Exodus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+
+  <div id="ui">
+    <!-- ============ ЭКРАН 1: ГАЛАКТИКА ============ -->
+    <section id="screen-galaxy" class="screen active">
+      <div class="galaxy-wrap">
+        <header class="galaxy-head">
+          <div class="logo">
+            <span class="logo-main">STELLAR FRONTIER</span>
+            <span class="logo-sub">: EXODUS</span>
+          </div>
+          <p class="tagline">Земля-Прайм задыхается. Выбери мир, который станет домом для человечества.</p>
+          <div class="galaxy-meta">
+            <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
+            <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
+          </div>
+        </header>
+        <div id="planetList" class="planet-list"></div>
+        <footer class="galaxy-foot">Клик по планете — начать миссию. WASD/Q/E — камера, пробел — ход.</footer>
+      </div>
+    </section>
+
+    <!-- ============ ЭКРАН 2: ПЛАНЕТА ============ -->
+    <section id="screen-mission" class="screen">
+      <div class="hud-top">
+        <div class="hud-res">
+          <div class="res"><i>⚡</i><span id="hudEnergy">100</span><small>энергия</small></div>
+          <div class="res"><i>⛓</i><span id="hudMetal">0</span><small>металл</small></div>
+          <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
+          <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
+        </div>
+        <div class="hud-turn">
+          <span class="turn-label">ХОД</span>
+          <b id="hudTurn">1</b>
+          <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵ галактика</button>
+        </div>
+      </div>
+
+      <aside id="planetPanel" class="panel panel-left"></aside>
+      <aside id="tilePanel" class="panel panel-right"></aside>
+
+      <div class="log" id="log"></div>
+
+      <div class="hud-bottom">
+        <button id="btnTurn" class="btn-primary">Следующий ход <kbd>␣</kbd></button>
+      </div>
+
+      <div class="cam-btns">
+        <button id="camL" title="Повернуть влево (Q)">⟲</button>
+        <button id="camR" title="Повернуть вправо (E)">⟳</button>
+      </div>
+    </section>
+
+    <!-- ============ ЭКРАН 3: РЕЗУЛЬТАТ ============ -->
+    <section id="screen-result" class="screen"></section>
+  </div>
+
+  <div id="toasts"></div>
+  <div id="fatal" class="fatal">Загрузка…</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/state.js"></script>
+<script src="js/iso.js"></script>
+<script src="js/render.js"></script>
+<script src="js/gameplay.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
