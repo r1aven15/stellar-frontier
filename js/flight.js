@@ -210,11 +210,11 @@
     g.add(ring);
 
     const flame = new T.Sprite(new T.SpriteMaterial({
-      map: glowTexture(), color: 0x9fefff, transparent: true, opacity: 0.7,
+      map: glowTexture(), color: 0x9fefff, transparent: true, opacity: 0.6,
       blending: T.AdditiveBlending, depthWrite: false
     }));
-    flame.position.set(0, 0, 0.72);
-    flame.scale.setScalar(0.8);
+    flame.position.set(0, 0, 0.66);
+    flame.scale.setScalar(0.5);
     g.add(flame);
 
     g.userData.flame = flame;
