@@ -134,7 +134,7 @@ python3 build_single.py     # index.html + styles.css + js/* + vendor/* -> game.
 
 ## 📱 APK для Android
 
-`StellarFrontier-2.0.apk` (~260 КБ) — офлайн-обёртка на WebView (minSdk 21,
+[**⬇ StellarFrontier-2.0.apk**](https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.apk) (~260 КБ) — офлайн-обёртка на WebView (minSdk 21,
 targetSdk 34). Внутри `assets/game.html`, при первом запуске копируется в
 `filesDir`, поэтому прогресс (localStorage) переживает обновления.
 

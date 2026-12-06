@@ -886,6 +886,7 @@
           <button class="menu-btn" id="menuDiff"><i>🎚</i><b>Сложность</b><small>${d.icon} ${d.name}</small></button>
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
+          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
           <button class="menu-btn danger" id="menuReset"><i>🧹</i><b>Сбросить прогресс</b><small>начать заново</small></button>
         </div>
@@ -899,6 +900,10 @@
     $('menuDiff').onclick = () => { close(); showFactionPick(state); };
     $('menuPromo').onclick = () => { close(); showPromo(state); };
     $('menuHelp').onclick = () => { close(); showHelp(); };
+    const apkBtn = $('menuApk');
+    if (apkBtn) apkBtn.onclick = () => {
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.apk', '_blank');
+    };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
       if (root.SFAndroid && root.SFAndroid.checkUpdate) {
