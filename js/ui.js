@@ -27,6 +27,8 @@
   }
 
   function showScreen(name) {
+    // Любой переход с экрана полёта гасит его игровой цикл.
+    if (name !== 'flight' && SF.flight && SF.flight.isOpen()) SF.flight.close();
     currentScreen = name;
     ['galaxy', 'mission', 'flight', 'result'].forEach((s) => {
       const el = $('screen-' + s);
