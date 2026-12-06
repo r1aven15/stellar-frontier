@@ -95,17 +95,67 @@
   /** Юниты, которых нанимает колония. */
   const UNITS = {
     worker: {
-      name: 'Рабочий', icon: '🔧', cost: { metal: 18, bio: 4 }, moves: 2,
+      name: 'Рабочий', icon: '🔧', cost: { metal: 18, bio: 4 }, moves: 2, era: 0,
       desc: 'Строит фермы, шахты и генераторы на гексах'
     },
     settler: {
-      name: 'Колонист', icon: '🏕️', cost: { metal: 28, bio: 12 }, moves: 2,
+      name: 'Колонист', icon: '🏕️', cost: { metal: 28, bio: 12 }, moves: 2, era: 0,
       desc: 'Основывает новое поселение на выбранном гексе'
     },
     trooper: {
-      name: 'Штурмовик', icon: '🛡️', cost: { metal: 24, bio: 8 }, moves: 2,
+      name: 'Штурмовик', icon: '🛡️', cost: { metal: 24, bio: 8 }, moves: 2, era: 0,
       hp: 12, atk: 6,
       desc: 'Боевой мех: атакует корабли и колонии соперников'
+    },
+    scout: {
+      name: 'Разведчик', icon: '🔭', cost: { metal: 16, bio: 6 }, moves: 4, era: 1,
+      hp: 8, atk: 3, vision: 3,
+      desc: 'Дальний обзор, открывает аномалии на карте'
+    },
+    engineer: {
+      name: 'Инженер', icon: '🛠️', cost: { metal: 26, bio: 10 }, moves: 2, era: 2,
+      hp: 10, atk: 2,
+      desc: 'Строит улучшения за 1 ход вместо 2'
+    },
+    mech: {
+      name: 'Тяжёлый мех', icon: '🤖', cost: { metal: 46, bio: 16, sci: 6 }, moves: 2, era: 2,
+      hp: 24, atk: 12,
+      desc: 'Бронированная машина: грызёт колонии соперников'
+    },
+    drone: {
+      name: 'Дрон', icon: '🛸', cost: { metal: 40, bio: 8, sci: 14 }, moves: 4, era: 3,
+      hp: 14, atk: 8, fly: true,
+      desc: 'Летает над океаном и горами — где пехота не пройдёт'
+    },
+    medic: {
+      name: 'Медик', icon: '⚕️', cost: { metal: 24, bio: 20, sci: 6 }, moves: 2, era: 3,
+      hp: 10, atk: 1,
+      desc: 'Каждый ход лечит соседние юниты на 4 HP'
+    },
+    titan: {
+      name: 'Титан', icon: '🗿', cost: { metal: 90, bio: 30, sci: 40 }, moves: 2, era: 4,
+      hp: 46, atk: 20,
+      desc: 'Ходячая крепость эпохи Сингулярности'
+    },
+    excavator: {
+      name: 'Экскаватор', icon: '🚜', cost: { metal: 22, bio: 6 }, moves: 2, era: 1,
+      hp: 12, atk: 4, faction: 'helios',
+      desc: 'Уникальный юнит «Гелиоса»: +25 ⛓ при постройке шахты'
+    },
+    savant: {
+      name: 'Савант', icon: '🧠', cost: { metal: 18, sci: 12 }, moves: 2, era: 1,
+      hp: 8, atk: 2, faction: 'nova',
+      desc: 'Уникальный юнит «Новы»: +2 🔬 каждый ход'
+    },
+    gardener: {
+      name: 'Садовник', icon: '🌳', cost: { metal: 14, bio: 18 }, moves: 3, era: 1,
+      hp: 8, atk: 1, faction: 'verdant',
+      desc: 'Уникальный юнит «Верданта»: озеленяет гекс бесплатно'
+    },
+    raider: {
+      name: 'Рейдер', icon: '🏴', cost: { metal: 20, bio: 6 }, moves: 3, era: 1,
+      hp: 16, atk: 9, faction: 'vanguard',
+      desc: 'Уникальный юнит «Авангарда»: бьёт и отступает'
     }
   };
 
@@ -117,14 +167,31 @@
   };
 
   const BUILDINGS = {
-    farm:   { name: 'Ферма',    icon: '🌾', cost: { metal: 18 }, desc: '+4 биомассы/ход' },
-    mine:   { name: 'Шахта',    icon: '⛏️', cost: { metal: 22 }, desc: '+2 металла/ход' },
-    lab:    { name: 'Лаборатория', icon: '🔬', cost: { metal: 26, bio: 8 }, desc: '+2 науки, −1 радиация/ход' },
-    dome:   { name: 'Купол',    icon: '⛺', cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
-    housing: { name: 'Жилой блок', icon: '🏘️', cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
-    turret: { name: 'Турель',   icon: '🔫', cost: { metal: 28 }, desc: '+6 защиты колонии' },
-    spaceport: { name: 'Космодром', icon: '🚀', cost: { metal: 100, bio: 50, sci: 30 }, desc: 'Перелёт на другую планету' }
+    farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход' },
+    mine:   { name: 'Шахта',    icon: '⛏️', era: 0, cost: { metal: 22 }, desc: '+2 металла/ход' },
+    lab:    { name: 'Лаборатория', icon: '🔬', era: 0, cost: { metal: 26, bio: 8 }, desc: '+2 науки, −1 радиация/ход' },
+    dome:   { name: 'Купол',    icon: '⛺', era: 0, cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
+    housing: { name: 'Жилой блок', icon: '🏘️', era: 1, cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
+    turret: { name: 'Турель',   icon: '🔫', era: 1, cost: { metal: 28 }, desc: '+6 защиты колонии' },
+    hydro:  { name: 'Гидропоника', icon: '💧', era: 1, cost: { metal: 26, bio: 6 }, desc: '+3 биомассы и +1 к росту' },
+    foundry: { name: 'Литейная', icon: '🏭', era: 2, cost: { metal: 38, bio: 10 }, desc: '+3 металла/ход' },
+    reactor: { name: 'Реактор',  icon: '⚛️', era: 2, cost: { metal: 34, sci: 12 }, desc: '+5 энергии кораблю каждый ход' },
+    clinic: { name: 'Клиника',   icon: '🏥', era: 2, cost: { metal: 30, bio: 24 }, desc: '+2 к росту населения' },
+    radar:  { name: 'Радар',     icon: '📡', era: 3, cost: { metal: 32, sci: 16 }, desc: '+10 защиты, видно дальше' },
+    genelab: { name: 'Генлаборатория', icon: '🧬', era: 3, cost: { metal: 44, sci: 26 }, desc: '+3 науки, +4 к лимиту' },
+    shieldgen: { name: 'Щит купола', icon: '🛡', era: 3, cost: { metal: 40, sci: 20 }, desc: '+8 прочности колонии каждый ход' },
+    aicore: { name: 'ИИ-ядро',   icon: '🌌', era: 4, cost: { metal: 70, bio: 30, sci: 60 }, desc: '+2⛓ +2🌿 +3🔬 каждый ход' },
+    spaceport: { name: 'Космодром', icon: '🚀', era: 1, cost: { metal: 100, bio: 50, sci: 30 }, desc: 'Перелёт на другую планету' }
   };
+
+  /** Эпохи развития колонии. Порог — очки развития. */
+  const ERAS = [
+    { id: 0, name: 'Выживание',    icon: '⛺', score: 0,   bonus: null,                        desc: 'Купол, фермы, шахты. Главное — не замёрзнуть.' },
+    { id: 1, name: 'Заселение',    icon: '🏘', score: 45,  bonus: { metal: 40, bio: 25 },       desc: 'Жилые блоки, гидропоника, разведчики.' },
+    { id: 2, name: 'Индустрия',    icon: '🏭', score: 120, bonus: { metal: 80, sci: 12 },       desc: 'Литейные, реакторы, тяжёлые мехи.' },
+    { id: 3, name: 'Биоинженерия', icon: '🧬', score: 230, bonus: { bio: 90, sci: 25 },        desc: 'Генлаборатории, дроны, медики.' },
+    { id: 4, name: 'Сингулярность', icon: '🌌', score: 400, bonus: { sci: 70, metal: 60 },      desc: 'ИИ-ядра и титаны. Планета под контролем.' }
+  ];
 
   /**
    * Дерево технологий: 4 ветки по 3–4 узла.
@@ -260,6 +327,77 @@
     { id: 'signal', icon: '📡', text: 'Сигнал с орбиты: +1 наука', apply: (s) => { s.res.sci += 1; } }
   ];
 
+  /** Фракции игрока: выбор в начале партии. */
+  const PLAYER_FACTIONS = [
+    {
+      id: 'helios', name: 'Консорциум «Гелиос»', short: 'Гелиос', icon: '⚙️', css: '#ffb347',
+      desc: '+25% металла, постройки дешевле на 15%', unique: 'excavator',
+      mods: { metal: 0.25, buildCost: -0.15 }
+    },
+    {
+      id: 'nova', name: 'Академия «Нова»', short: 'Нова', icon: '🔬', css: '#59e0ff',
+      desc: '+30% науки, старт с +25 🔬 и разведчиком', unique: 'savant',
+      mods: { sci: 0.3, startSci: 25 }
+    },
+    {
+      id: 'verdant', name: 'Симбиоз «Вердант»', short: 'Вердант', icon: '🌿', css: '#6dffa0',
+      desc: '+30% биомассы, население растёт быстрее', unique: 'gardener',
+      mods: { bio: 0.3, pop: 0.35 }
+    },
+    {
+      id: 'vanguard', name: 'Легион «Авангард»', short: 'Авангард', icon: '⚔️', css: '#ff6b6b',
+      desc: '+25% урона юнитов, найм дешевле на 20%', unique: 'raider',
+      mods: { atk: 0.25, unitCost: -0.2 }
+    }
+  ];
+
+  /** Уровни сложности. */
+  const DIFFICULTY = {
+    easy: {
+      name: 'Лёгкая', icon: '🌱', resMul: 1.3, aiAggro: 0.6, raidMul: 0.6,
+      start: { metal: 60, bio: 30, sci: 12 }, crystals: 25,
+      desc: 'Щедрые ресурсы, соседи почти не нападают'
+    },
+    normal: {
+      name: 'Обычная', icon: '⚖️', resMul: 1.0, aiAggro: 1, raidMul: 1,
+      start: {}, crystals: 0,
+      desc: 'Сбалансированная партия — как задумано'
+    },
+    hard: {
+      name: 'Сложная', icon: '🔥', resMul: 0.82, aiAggro: 1.6, raidMul: 1.5,
+      start: { metal: -20 }, crystals: 0,
+      desc: 'Скудные ресурсы и агрессивные соседи'
+    }
+  };
+
+  /** Промокоды (вводятся в меню). */
+  const PROMO = {
+    STELLAR2026: { crystals: 200, desc: '+200 💎 на корабль' },
+    EXODUS:      { res: { metal: 250, bio: 150, sci: 80 }, desc: '+250 ⛓ +150 🌿 +80 🔬' },
+    WELCOME:     { crystals: 75, desc: '+75 💎 новичкам' },
+    ERAJUMP:     { res: { sci: 120 }, desc: '+120 🔬 на исследования' },
+    ADMIN:       { admin: true, desc: 'АДМИН: всё бесплатно, без набегов' }
+  };
+
+  /** Рулетка на гексах-аномалиях. */
+  const ROULETTE = [
+    { id: 'metal',    icon: '⛓', label: 'Металл',    weight: 22, amount: [40, 80], res: 'metal' },
+    { id: 'bio',      icon: '🌿', label: 'Биомасса',  weight: 20, amount: [35, 70], res: 'bio' },
+    { id: 'sci',      icon: '🔬', label: 'Наука',      weight: 16, amount: [15, 35], res: 'sci' },
+    { id: 'crystals', icon: '💎', label: 'Кристаллы', weight: 14, amount: [10, 25], res: 'crystals' },
+    { id: 'energy',   icon: '⚡', label: 'Энергия',   weight: 10, amount: [25, 45], res: 'energy' },
+    { id: 'unit',     icon: '🚀', label: 'Юнит',      weight: 10 },
+    { id: 'tech',     icon: '📘', label: 'Технология', weight: 6 },
+    { id: 'jackpot',  icon: '🌟', label: 'ДЖЕКПОТ',   weight: 2 }
+  ];
+
+  /** Награды за колонизацию и основание поселений. */
+  const COLONY_REWARD = {
+    crystals: 45,
+    res: { metal: 60, bio: 40, sci: 15 },
+    era: 1
+  };
+
   SF.CONFIG = CONFIG;
   SF.ATMOSPHERES = ATMOSPHERES;
   SF.TILES = TILES;
@@ -274,4 +412,10 @@
   SF.PLANETS = PLANETS;
   SF.FACTIONS = FACTIONS;
   SF.EVENTS = EVENTS;
+  SF.ERAS = ERAS;
+  SF.PLAYER_FACTIONS = PLAYER_FACTIONS;
+  SF.DIFFICULTY = DIFFICULTY;
+  SF.PROMO = PROMO;
+  SF.ROULETTE = ROULETTE;
+  SF.COLONY_REWARD = COLONY_REWARD;
 })(window);

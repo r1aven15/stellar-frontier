@@ -49,8 +49,202 @@
       planets,
       reserve: { metal: 0, bio: 0, sci: 0, techs: [] },
       crystals: 40,
-      ship: { engine: 0, magnet: 0, cargo: 0, shield: 0 }
+      ship: { engine: 0, magnet: 0, cargo: 0, shield: 0 },
+      faction: null,
+      difficulty: 'normal',
+      promos: [],
+      admin: false,
+      v: 3
     };
+  }
+
+  /* ================= эпохи, фракции, сложность ================= */
+
+  function eraInfo(state) {
+    const score = devScore(state);
+    const E = SF.ERAS;
+    let idx = 0;
+    for (let i = 0; i < E.length; i++) if (score >= E[i].score) idx = i;
+    const next = E[idx + 1] || null;
+    return {
+      score, index: idx, name: E[idx].name, icon: E[idx].icon,
+      desc: E[idx].desc, next,
+      progress: next ? Math.min(1, (score - E[idx].score) / (next.score - E[idx].score)) : 1
+    };
+  }
+
+  function factionDef(state) {
+    const id = (state && state.playerFaction) || 'helios';
+    return SF.PLAYER_FACTIONS.find((f) => f.id === id) || SF.PLAYER_FACTIONS[0];
+  }
+
+  function factionMods(state) {
+    const f = factionDef(state);
+    return f.mods || {};
+  }
+
+  function diffOf(state) {
+    const id = (state && state.difficulty) || 'normal';
+    return SF.DIFFICULTY[id] || SF.DIFFICULTY.normal;
+  }
+
+  /** Множители добычи: фракция × сложность. */
+  function ecoMul(state) {
+    const f = factionMods(state);
+    const d = diffOf(state);
+    return {
+      metal: (1 + (f.metal || 0)) * d.resMul,
+      bio: (1 + (f.bio || 0)) * d.resMul,
+      sci: (1 + (f.sci || 0)) * d.resMul
+    };
+  }
+
+  /** Стоимость юнита с учётом скидки фракции. */
+  function unitCost(state, type) {
+    const U = SF.UNITS[type];
+    if (!U) return {};
+    const f = factionMods(state);
+    const mul = 1 + (f.unitCost || 0);
+    const out = {};
+    for (const k in U.cost) out[k] = Math.max(1, Math.ceil(U.cost[k] * mul));
+    return out;
+  }
+
+  /** Доступен ли юнит игроку (эпоха + фракция). */
+  function unitAvailable(state, type) {
+    const U = SF.UNITS[type];
+    if (!U) return false;
+    if ((U.era || 0) > eraInfo(state).index) return false;
+    if (U.faction && U.faction !== state.playerFaction) return false;
+    return true;
+  }
+
+  /* ================= аномалии и рулетка ================= */
+
+  /** Раскидать по карте гексы-аномалии (рулетка при наступании). */
+  function spawnAnomalies(state) {
+    const n = 8;
+    let placed = 0, guard = 0;
+    while (placed < n && guard++ < 600) {
+      const col = 1 + Math.floor(Math.random() * (CONFIG.COLS - 2));
+      const row = 1 + Math.floor(Math.random() * (CONFIG.ROWS - 2));
+      const t = tileAt(state, col, row);
+      if (!t || !TILES[t.type].walk || t.reward) continue;
+      if (H.distance(t, state.ship) < 2) continue;
+      t.reward = { used: false };
+      placed++;
+    }
+    state.anomalies = placed;
+    return placed;
+  }
+
+  function rewardTiles(state) {
+    return state.tiles.filter((t) => t.reward && !t.reward.used);
+  }
+
+  /** Взвешенный выбор сектора рулетки. */
+  function roulettePick() {
+    const list = SF.ROULETTE;
+    let total = 0;
+    list.forEach((r) => { total += r.weight; });
+    let x = Math.random() * total;
+    for (let i = 0; i < list.length; i++) {
+      x -= list[i].weight;
+      if (x <= 0) return list[i];
+    }
+    return list[0];
+  }
+
+  /**
+   * Применить выпавший сектор. Возвращает текст результата.
+   * @param {object} state
+   * @param {object} pick — элемент SF.ROULETTE
+   * @param {{col:number,row:number}} at
+   */
+  function applyRoulette(state, pick, at) {
+    const amt = (r) => r.amount ? r.amount[0] + Math.floor(Math.random() * (r.amount[1] - r.amount[0] + 1)) : 0;
+    const at2 = at || { col: state.ship.col, row: state.ship.row };
+    if (pick.id === 'jackpot') {
+      state.res.metal += 150; state.res.bio += 120; state.res.sci += 60;
+      if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + 40;
+      const u = spawnFreeUnit(state, at2);
+      return `🌟 ДЖЕКПОТ! +150 ⛓ +120 🌿 +60 🔬 +40 💎${u ? ' и ' + u : ''}`;
+    }
+    if (pick.id === 'unit') {
+      const u = spawnFreeUnit(state, at2);
+      return u ? `🚀 Найден юнит: ${u}` : '🚀 Юнит не поместился — вместо него +40 ⛓';
+    }
+    if (pick.id === 'tech') {
+      const pool = SF.TECHS.filter((t) => !hasTech(state, t.id) && techAvailable(state, t.id).ok);
+      if (!pool.length) { state.res.sci += 25; return '📘 Данных мало — +25 🔬'; }
+      const T = pool[Math.floor(Math.random() * pool.length)];
+      state.techs.push(T.id);
+      return `📘 Открыта технология: ${T.icon} ${T.name}`;
+    }
+    if (pick.id === 'energy') {
+      const v = amt(pick);
+      state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + v);
+      return `⚡ +${v} энергии кораблю`;
+    }
+    if (pick.res === 'crystals') {
+      const v = amt(pick);
+      if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + v;
+      return `💎 +${v} кристаллов`;
+    }
+    const v = Math.round(amt(pick) * (ecoMul(state)[pick.res] || 1));
+    state.res[pick.res] = (state.res[pick.res] || 0) + v;
+    const icon = pick.res === 'metal' ? '⛓' : pick.res === 'bio' ? '🌿' : '🔬';
+    return `${pick.icon} +${v} ${icon}`;
+  }
+
+  /** Бесплатный юнит рядом с гексом (для рулетки). */
+  function spawnFreeUnit(state, at) {
+    const pool = Object.keys(SF.UNITS).filter((k) => unitAvailable(state, k));
+    if (!pool.length) { state.res.metal += 40; return ''; }
+    const type = pool[Math.floor(Math.random() * pool.length)];
+    const spot = freeSpawnTile(state, at.col, at.row) || at;
+    const U = SF.UNITS[type];
+    state.units.push({
+      id: state.nextUnitId++, type, owner: 'player',
+      col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
+      hp: U.hp || 10, maxHp: U.hp || 10, atk: U.atk || 0
+    });
+    return `${U.icon} ${U.name}`;
+  }
+
+  /* ================= промокоды ================= */
+
+  /**
+   * Применить промокод. Работает и в галактике, и в миссии.
+   * @returns {{ok:boolean, message:string}}
+   */
+  function applyPromo(state, code) {
+    const key = String(code || '').trim().toUpperCase();
+    const P = SF.PROMO[key];
+    if (!P) return { ok: false, message: 'Такого промокода нет' };
+    const g = state.galaxy || (state.screen === 'galaxy' ? state.galaxy : null);
+    if (!g) return { ok: false, message: 'Нет активной галактики' };
+    if (!g.promos) g.promos = [];
+    if (g.promos.indexOf(key) >= 0) return { ok: false, message: 'Промокод уже использован' };
+
+    if (P.admin) {
+      g.admin = true;
+      g.crystals = (g.crystals || 0) + 9999;
+      if (state.res) { state.res.metal += 5000; state.res.bio += 5000; state.res.sci += 3000; }
+      state.admin = true;
+      g.promos.push(key);
+      log(state, '🛠 Админ-режим включён: всё бесплатно, набегов нет');
+      return { ok: true, message: '🛠 АДМИН-РЕЖИМ: ресурсы, кристаллы, бесплатные покупки' };
+    }
+    if (P.crystals) g.crystals = (g.crystals || 0) + P.crystals;
+    if (P.res && state.res) for (const k in P.res) state.res[k] = (state.res[k] || 0) + P.res[k];
+    g.promos.push(key);
+    const parts = [];
+    if (P.crystals) parts.push(`+${P.crystals} 💎`);
+    if (P.res) for (const k in P.res) parts.push(`+${P.res[k]} ${k === 'metal' ? '⛓' : k === 'bio' ? '🌿' : '🔬'}`);
+    const msg = `Промокод ${key}: ${parts.join(' ')}`;
+    log(state, '🎁 ' + msg);
+    return { ok: true, message: msg };
   }
 
   /* ================= генерация планеты ================= */
@@ -95,7 +289,8 @@
    * @param {string} planetId
    * @param {{metal:number,bio:number,sci:number,techs:string[]}} [reserve]
    */
-  function createMission(planetId, reserve) {
+  function createMission(planetId, reserve, opts) {
+    opts = opts || {};
     const def = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
     const seed = (planetId.length * 7919 + Date.now() % 100000) >>> 0;
     const tiles = generateTiles(def, seed);
@@ -129,8 +324,29 @@
       turn: 1,
       log: [],
       result: null,
-      aiBusy: false
+      aiBusy: false,
+      era: 0,
+      anomalies: 0,
+      playerFaction: 'helios',
+      difficulty: 'normal',
+      admin: false
     };
+
+    // Фракция, сложность и админ-режим берутся из галактики (или из opts).
+    const G = (SF.game && SF.game.state && SF.game.state.galaxy) || {};
+    state.playerFaction = opts.faction || G.faction || 'helios';
+    state.difficulty = opts.difficulty || G.difficulty || 'normal';
+    state.admin = !!(opts.admin !== undefined ? opts.admin : G.admin);
+
+    // Стартовые условия: сложность + бонус фракции.
+    const D = diffOf(state);
+    ['metal', 'bio', 'sci'].forEach((k) => {
+      state.res[k] = Math.max(0, state.res[k] + ((D.start && D.start[k]) || 0));
+    });
+    const FM = factionMods(state);
+    if (FM.startSci) state.res.sci += FM.startSci;
+
+    spawnAnomalies(state);
 
     state.planet.water = tiles.filter((t) => t.type === 'ocean').length;
 
@@ -228,14 +444,21 @@
     const U = SF.UNITS[type];
     if (!U) return { ok: false, message: 'Неизвестный юнит' };
     if (!state.colony) return { ok: false, message: 'Нужна колония' };
-    for (const k in U.cost) {
-      if ((state.res[k] || 0) < U.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+    const era = eraInfo(state).index;
+    if ((U.era || 0) > era) return { ok: false, message: `Нужна эпоха «${SF.ERAS[U.era].name}»` };
+    if (U.faction && U.faction !== state.playerFaction) return { ok: false, message: 'Юнит другой фракции' };
+    const ucost = unitCost(state, type);
+    if (!state.admin) {
+      for (const k in ucost) {
+        if ((state.res[k] || 0) < ucost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+      }
+      for (const k in ucost) state.res[k] -= ucost[k];
     }
     const spot = freeSpawnTile(state, at ? at.col : state.colony.col, at ? at.row : state.colony.row);
     if (!spot) return { ok: false, message: 'Нет свободного гекса рядом' };
-    for (const k in U.cost) state.res[k] -= U.cost[k];
-    const hpBonus = type === 'trooper' && hasTech(state, 'armor') ? 6 : 0;
-    const atkBonus = type === 'trooper' && hasTech(state, 'weapons') ? 3 : 0;
+    const FM = factionMods(state);
+    const hpBonus = (type === 'trooper' && hasTech(state, 'armor') ? 6 : 0) + (U.hp ? Math.round(U.hp * 0.15 * era) : 0);
+    const atkBonus = (type === 'trooper' && hasTech(state, 'weapons') ? 3 : 0) + Math.round((U.atk || 0) * (FM.atk || 0));
     state.units.push({
       id: state.nextUnitId++, type, owner: 'player',
       col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
@@ -319,9 +542,11 @@
       col: t.col, row: t.row, pop: CONFIG.SETTLEMENT_START_POP, food: 0
     });
     killUnit(state, unit);
-    log(state, '🏘 Основано новое поселение!');
+    const bonus = { metal: 25, bio: 15, sci: 4 };
+    for (const k in bonus) state.res[k] += bonus[k];
+    log(state, '🏘 Основано новое поселение! (+25 ⛓ +15 🌿 +4 🔬)');
     updateFog(state);
-    return { ok: true };
+    return { ok: true, reward: bonus };
   }
 
   function outpostAt(state, col, row) {
@@ -561,7 +786,9 @@
   /* ================= журнал ================= */
 
   function log(state, text) {
-    state.log.unshift({ text, turn: state.turn });
+    if (!state) return;
+    if (!state.log) state.log = [];
+    state.log.unshift({ text, turn: state.turn || 1 });
     if (state.log.length > 60) state.log.pop();
   }
 
@@ -647,7 +874,8 @@
   function buildingCost(state, key) {
     const B = BUILDINGS[key];
     if (!B) return null;
-    const mul = hasTech(state, 'logistics') ? 0.85 : 1;
+    const FM = factionMods(state);
+    const mul = (hasTech(state, 'logistics') ? 0.85 : 1) * (1 + (FM.buildCost || 0));
     const out = {};
     for (const k in B.cost) out[k] = Math.ceil(B.cost[k] * mul);
     return out;
@@ -732,14 +960,21 @@
       buildings: { farm: 0, mine: 0, lab: 0, dome: 0 }, owner: 'player'
     };
     updateFog(state);
-    log(state, '🏙 Колония основана!');
-    return { ok: true };
+    const R = SF.COLONY_REWARD;
+    ['metal', 'bio', 'sci'].forEach((k) => { state.res[k] += R.res[k] || 0; });
+    if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + R.crystals;
+    log(state, `🏙 Колония основана! Награда: +${R.res.metal} ⛓ +${R.res.bio} 🌿 +${R.res.sci} 🔬 +${R.crystals} 💎`);
+    return { ok: true, reward: { res: R.res, crystals: R.crystals } };
   }
 
   function buildBuilding(state, key) {
     const B = BUILDINGS[key];
     if (!B) return { ok: false, message: 'Неизвестная постройка' };
     if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
+    const era = eraInfo(state).index;
+    if ((B.era || 0) > era) {
+      return { ok: false, message: `Нужна эпоха «${SF.ERAS[B.era].name}»` };
+    }
     if (key === 'spaceport') return buildSpaceport(state);
     const cost = buildingCost(state, key);
     for (const k in cost) {
@@ -783,9 +1018,10 @@
       if (!t.improve || !t.improve.done) return;
       if (t.improve.owner && t.improve.owner !== 'player') return;
       const y = SF.IMPROVEMENTS[t.improve.key].yield || {};
-      if (y.food) state.res.bio += Math.round(y.food * 0.5);
-      if (y.metal) state.res.metal += y.metal;
-      if (y.sci) state.res.sci += y.sci;
+      const M = ecoMul(state);
+      if (y.food) state.res.bio += Math.round(y.food * 0.5 * M.bio);
+      if (y.metal) state.res.metal += Math.round(y.metal * M.metal);
+      if (y.sci) state.res.sci += Math.round(y.sci * M.sci);
       if (y.energy) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + y.energy);
     });
 
@@ -802,7 +1038,8 @@
         o.food = 0;
       }
       const info = outpostInfo(state, o);
-      state.res[info.res] = (state.res[info.res] || 0) + info.output;
+      const M = ecoMul(state);
+      state.res[info.res] = (state.res[info.res] || 0) + Math.max(1, Math.round(info.output * (M[info.res] || 1)));
     });
 
     // 1e. Юниты восстанавливают очки движения.
@@ -819,8 +1056,9 @@
     if (state.colony) {
       const c = state.colony;
       const farmBonus = hasTech(state, 'agro') ? 2 : 0;
-      const food = CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus)
-        - c.pop * CONFIG.COLONY_FOOD_PER_POP;
+      const grow = 1 + ((c.buildings.clinic || 0) + (c.buildings.hydro || 0)) * 0.5 + (factionMods(state).pop || 0);
+      const food = (CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus)
+        - c.pop * CONFIG.COLONY_FOOD_PER_POP) * grow;
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
@@ -834,10 +1072,14 @@
         c.food = 0;
         if (c.pop > 0 && food < -2) { c.pop--; log(state, `📉 Население упало до ${c.pop}`); }
       }
-      state.res.metal += c.buildings.mine * (hasTech(state, 'deep') ? 3 : 2);
-      state.res.bio += Math.max(0, Math.floor(c.buildings.farm * 1.5));
-      state.res.sci += c.buildings.lab * 2;
-      state.planet.rad = Math.max(0, state.planet.rad - c.buildings.lab);
+      const M = ecoMul(state);
+      const b = c.buildings;
+      state.res.metal += Math.round((b.mine * (hasTech(state, 'deep') ? 3 : 2) + (b.foundry || 0) * 3 + (b.aicore || 0) * 2) * M.metal);
+      state.res.bio += Math.round((b.farm * 1.5 + (b.hydro || 0) * 3 + (b.aicore || 0) * 2) * M.bio);
+      state.res.sci += Math.round((b.lab * 2 + (b.genelab || 0) * 3 + (b.aicore || 0) * 3) * M.sci);
+      state.planet.rad = Math.max(0, state.planet.rad - b.lab);
+      if (b.reactor) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + b.reactor * 5);
+      if (b.shieldgen) state.colonyHp = Math.min(100, (state.colonyHp || 100) + b.shieldgen * 8);
     }
 
     // 4. Корабль: регенерация энергии у колонии.
@@ -854,9 +1096,11 @@
     state.factions.forEach((f) => {
       if (f.defeated || !f.hostile) return;
       if (!state.colony && !(state.outposts || []).length) return;
-      if (state.turn % CONFIG.DIPLOMACY.raidEvery !== 0) return;
+      if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / diffOf(state).aiAggro)) !== 0) return;
       const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6 + (hasTech(state, 'turrets') ? 8 : 0);
-      const dmg = Math.max(1, CONFIG.DIPLOMACY.raidDamage - Math.floor(def / 4));
+      if (state.admin) return;
+      const defTotal = def + (state.colony ? (state.colony.buildings.radar || 0) * 10 : 0);
+      const dmg = Math.max(1, Math.round((CONFIG.DIPLOMACY.raidDamage - Math.floor(defTotal / 4)) * diffOf(state).raidMul));
       state.colonyHp = Math.max(0, (state.colonyHp || 100) - dmg);
       const stolen = Math.min(state.res.metal, 6);
       state.res.metal -= stolen;
@@ -879,12 +1123,31 @@
       log(state, `⭐ Новый уровень: ${lvl.name}! (+40 ⛓ +20 🌿 +8 🔬)`);
     }
 
+    // 4d2. Эпохи: переход даёт разовую награду.
+    const era = eraInfo(state);
+    if (state.era === undefined) state.era = 0;
+    if (era.index > state.era) {
+      state.era = era.index;
+      const b = SF.ERAS[era.index].bonus || {};
+      for (const k in b) state.res[k] = (state.res[k] || 0) + b[k];
+      const txt = Object.keys(b).map((k) => `${b[k]} ${k === 'metal' ? '⛓' : k === 'bio' ? '🌿' : '🔬'}`).join(' ');
+      log(state, `🕰 Новая эпоха: ${SF.ERAS[era.index].name}! ${txt}`);
+    }
+
     // 4e. Веха освоения (не конец игры — просто бонус).
     if (!state.milestone && totalPop(state) >= CONFIG.COLONY_POP_GOAL) {
       state.milestone = true;
       state.res.metal += 60;
       state.res.sci += 15;
       log(state, '🌍 Планета освоена! Дальше — бесконечное развитие');
+    }
+
+    // 4f. Админ-режим: тестовые ресурсы.
+    if (state.admin) {
+      state.res.metal += 200;
+      state.res.bio += 200;
+      state.res.sci += 120;
+      if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + 30;
     }
 
     // 5. Случайное событие.
@@ -1018,6 +1281,8 @@
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
+    eraInfo, factionDef, factionMods, diffOf, ecoMul, unitCost, unitAvailable,
+    spawnAnomalies, rewardTiles, roulettePick, applyRoulette, spawnFreeUnit, applyPromo,
     save, load
   };
 })(window);

@@ -83,7 +83,9 @@
 
   function startMission(planetId, reserve) {
     const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
-    const st = SF.state.createMission(planetId, reserve || galaxy.reserve);
+    const st = SF.state.createMission(planetId, reserve || galaxy.reserve, {
+      faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin
+    });
     st.galaxy = galaxy;
     game.state = st;
     game.selected = null;
@@ -127,6 +129,49 @@
     SF.state.save(game.state);
   }
 
+  /** Наступили на аномалию — крутим рулетку. */
+  function checkAnomaly(st, tile) {
+    if (!tile || !tile.reward || tile.reward.used) return;
+    tile.reward.used = true;
+    SF.state.save(st);
+    SF.ui.showRoulette(st, tile);
+  }
+
+  /** Промокод из меню. */
+  function applyPromo(code) {
+    const st = game.state;
+    if (!st) return { ok: false, message: 'Нет партии' };
+    const res = SF.state.applyPromo(st, code);
+    if (res.ok) {
+      audio.win();
+      if (st.galaxy) st.admin = !!st.galaxy.admin;
+      if (st.screen === 'mission') SF.ui.syncMission(st);
+      if (st.galaxy) SF.ui.renderGalaxy(st);
+    } else audio.error();
+    SF.state.save(st);
+    return res;
+  }
+
+  /** Выбор фракции игрока. */
+  function chooseFaction(id) {
+    const st = game.state;
+    if (!st || !st.galaxy) return;
+    st.galaxy.faction = id;
+    SF.state.save(st);
+    SF.ui.renderGalaxy(st);
+    audio.action();
+  }
+
+  /** Уровень сложности. */
+  function chooseDifficulty(id) {
+    const st = game.state;
+    if (!st || !st.galaxy) return;
+    st.galaxy.difficulty = id;
+    SF.state.save(st);
+    SF.ui.renderGalaxy(st);
+    audio.action();
+  }
+
   /* ================= клик по карте ================= */
 
   function clickTile(tile) {
@@ -150,6 +195,7 @@
           SF.ui.syncMission(st);
           selectUnit(game.unit);
           SF.state.save(st);
+          checkAnomaly(st, tile);
           return;
         }
         SF.ui.toast(res.message, 'warn');
@@ -171,6 +217,7 @@
         SF.render3d.setSelection(st, tile);
         SF.ui.showTilePanel(st, tile);
         SF.state.save(st);
+        checkAnomaly(st, tile);
         return;
       }
       SF.ui.toast(res.message, 'warn');
@@ -577,6 +624,7 @@
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
     selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
     audio,

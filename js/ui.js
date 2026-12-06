@@ -127,6 +127,26 @@
       }
     }
 
+    const fpill = $('galaxyFaction');
+    if (fpill) {
+      const fd = SF.PLAYER_FACTIONS.find((f) => f.id === g.faction);
+      fpill.innerHTML = fd ? `${fd.icon} ${fd.short}` : '🎭 Выбрать фракцию';
+      fpill.style.color = fd ? fd.css : '';
+      fpill.style.cursor = 'pointer';
+      fpill.onclick = () => { SF.game.audio.click(); showFactionPick(state); };
+    }
+    const dpill = $('galaxyDiff');
+    if (dpill) {
+      const d = SF.DIFFICULTY[g.difficulty || 'normal'];
+      dpill.innerHTML = `${d.icon} ${d.name}`;
+      dpill.style.cursor = 'pointer';
+      dpill.onclick = () => { SF.game.audio.click(); showFactionPick(state); };
+    }
+    if (g.admin) {
+      const p = $('galaxyProgress');
+      if (p && p.innerHTML.indexOf('ADMIN') < 0) p.innerHTML += ' · 🛠 ADMIN';
+    }
+
     const cont = $('btnContinue');
     if (cont) {
       const has = !!(state.pendingMission);
@@ -148,6 +168,16 @@
     const ratio = SF.fog.exploredRatio(state);
     $('hudFog').style.display = 'flex';
     $('hudFogVal').textContent = Math.round(ratio * 100) + '%';
+
+    const era = SF.state.eraInfo(state);
+    const eraBtn = $('btnEra');
+    if (eraBtn) {
+      eraBtn.innerHTML = `${era.icon}<span class="lbl"> ${era.name}</span>`;
+      eraBtn.classList.toggle('ready', !!era.next && era.progress >= 1);
+      eraBtn.title = `Эпоха ${era.name} · ${era.score} очков${era.next ? ' · до «' + era.next.name + '»: ' + Math.max(0, era.next.score - era.score) : ''}`;
+    }
+    const adminBadge = $('hudAdmin');
+    if (adminBadge) adminBadge.style.display = state.admin ? 'flex' : 'none';
 
     const check = SF.state.canColonize(state);
     const atmoName = ATMOSPHERES[Math.max(0, Math.min(4, Math.floor(p.atmo)))];
@@ -329,6 +359,7 @@
         🏙 Основать колонию <small>30 ⛓ · 15 🌿</small></button>`;
     }
 
+    const era = SF.state.eraInfo(state);
     const rivalHere = state.factions.find((f) => f.colony && f.colony.col === tile.col && f.colony.row === tile.row);
     const rivalShip = state.factions.find((f) => f.ship.col === tile.col && f.ship.row === tile.row);
 
@@ -346,20 +377,27 @@
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
-      ${isColonyTile ? `<div class="tp-sec">НАЙМ ЮНИТОВ</div>
+      ${isColonyTile ? `<div class="tp-sec">НАЙМ ЮНИТОВ · ${era.icon} ${era.name}</div>
         <div class="acts">${Object.keys(SF.UNITS).map((k) => {
           const U = SF.UNITS[k];
-          const can = Object.keys(U.cost).every((r) => (state.res[r] || 0) >= U.cost[r]);
-          return `<button class="act ${can ? '' : 'off'}" data-hire="${k}" title="${U.desc}">
-            <span class="act-i">${U.icon}</span><span class="act-n">${U.name}</span>
-            <span class="act-c">${costText(U.cost)}</span></button>`;
+          const avail = SF.state.unitAvailable(state, k);
+          const cost = SF.state.unitCost(state, k);
+          const can = avail && Object.keys(cost).every((r) => (state.res[r] || 0) >= cost[r]);
+          const why = !avail
+            ? (U.faction && U.faction !== state.playerFaction ? 'юнит другой фракции' : `эпоха «${SF.ERAS[U.era].name}»`)
+            : U.desc;
+          return `<button class="act ${can ? '' : 'off'}" data-hire="${k}" title="${why}">
+            <span class="act-i">${U.icon}</span><span class="act-n">${U.name}${avail ? '' : ' 🔒'}</span>
+            <span class="act-c">${avail ? costText(cost) : '—'}</span></button>`;
         }).join('')}</div>
         <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} / ${SF.state.popCap(state)} чел.</div>
         <div class="builds">${Object.keys(BUILDINGS).filter((k) => k !== 'spaceport').map((k) => {
           const B = BUILDINGS[k];
-          return `<button class="act" data-build="${k}" title="${B.desc}"><span class="act-i">${B.icon}</span>
-            <span class="act-n">${B.name} ×${state.colony.buildings[k] || 0}</span>
-            <span class="act-c">${costText(SF.state.buildingCost(state, k))}</span></button>`;
+          const locked = (B.era || 0) > era.index;
+          return `<button class="act ${locked ? 'off' : ''}" data-build="${k}" title="${locked ? 'Нужна эпоха «' + SF.ERAS[B.era].name + '»' : B.desc}">
+            <span class="act-i">${B.icon}</span>
+            <span class="act-n">${B.name} ×${state.colony.buildings[k] || 0}${locked ? ' 🔒' : ''}</span>
+            <span class="act-c">${locked ? SF.ERAS[B.era].name : costText(SF.state.buildingCost(state, k))}</span></button>`;
         }).join('')}</div>` : ''}
       </div>
     `;
@@ -730,6 +768,251 @@
 
   /* ---------- init ---------- */
 
+  /* ---------- рулетка аномалий ---------- */
+
+  const WHEEL_COLORS = ['#ff9f43', '#4ade80', '#59e0ff', '#c084fc', '#facc15', '#fb7185', '#38bdf8', '#f472b6'];
+
+  /** Крутить рулетку: сначала анимация, потом награда. */
+  function showRoulette(state, tile) {
+    const modal = $('rouletteModal');
+    if (!modal) return;
+    const list = SF.ROULETTE;
+    const pick = SF.state.roulettePick();
+    const idx = list.indexOf(pick);
+    const seg = 360 / list.length;
+    const mid = idx * seg + seg / 2;
+    const target = 360 * 5 - mid;
+
+    const stops = list.map((r, i) => `${WHEEL_COLORS[i % WHEEL_COLORS.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(', ');
+    const labels = list.map((r, i) => {
+      const a = i * seg + seg / 2;
+      return `<span class="rw-label" style="transform:rotate(${a}deg) translateY(-96px) rotate(${-a}deg)">${r.icon}</span>`;
+    }).join('');
+
+    modal.innerHTML = `
+      <div class="modal-card roulette-card">
+        <div class="modal-head"><h3>🎰 АНОМАЛИЯ</h3>
+          <span class="sci-pill">гекс ${tile.col}, ${tile.row}</span></div>
+        <p class="modal-sub">Сканер поймал сигнал. Крутите — что найдёте, то ваше.</p>
+        <div class="rw-wrap">
+          <div class="rw-pointer">▼</div>
+          <div class="rw-wheel" id="rwWheel" style="background: conic-gradient(${stops})">${labels}</div>
+          <div class="rw-hub">🎲</div>
+        </div>
+        <div class="rw-result" id="rwResult">Крутим…</div>
+        <button class="btn-primary rw-ok" id="rwOk" style="display:none">Забрать</button>
+      </div>`;
+    modal.classList.add('on');
+    const wheel = $('rwWheel');
+    wheel.style.transform = 'rotate(0deg)';
+    requestAnimationFrame(() => { wheel.style.transform = `rotate(${target}deg)`; });
+
+    const finish = () => {
+      const text = SF.state.applyRoulette(state, pick, tile);
+      $('rwResult').innerHTML = text;
+      $('rwResult').classList.add('done');
+      const ok = $('rwOk');
+      ok.style.display = 'inline-flex';
+      ok.onclick = () => {
+        SF.game.audio.click();
+        modal.classList.remove('on');
+        modal.innerHTML = '';
+        SF.render3d.syncUnits(state);
+        SF.render3d.syncRewards && SF.render3d.syncRewards(state);
+        SF.ui.syncMission(state);
+        SF.state.save(state);
+      };
+      SF.game.audio.win();
+    };
+    setTimeout(finish, 2400);
+  }
+
+  /* ---------- промокоды ---------- */
+
+  function showPromo(state) {
+    const modal = $('promoModal');
+    if (!modal) return;
+    const g = state.galaxy || {};
+    const used = (g.promos || []);
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>🎁 ПРОМОКОД</h3>
+          <span class="sci-pill">${used.length} активировано</span>
+          <button class="tp-x" id="promoClose">✕</button></div>
+        <p class="modal-sub">Введите код — бонус выдаётся один раз на сохранение.</p>
+        <div class="promo-row">
+          <input id="promoInput" class="promo-input" placeholder="НАПРИМЕР: EXODUS" autocomplete="off" spellcheck="false">
+          <button class="btn-primary" id="promoApply">Активировать</button>
+        </div>
+        <div class="promo-msg" id="promoMsg"></div>
+        <div class="promo-list">
+          ${Object.keys(SF.PROMO).map((k) => `<span class="promo-chip ${used.indexOf(k) >= 0 ? 'used' : ''}">
+            <b>${k}</b> · ${SF.PROMO[k].desc}${used.indexOf(k) >= 0 ? ' ✓' : ''}</span>`).join('')}
+        </div>
+      </div>`;
+    modal.classList.add('on');
+    const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+    $('promoClose').onclick = close;
+    const apply = () => {
+      const code = $('promoInput').value;
+      const res = SF.game.applyPromo(code);
+      const msg = $('promoMsg');
+      msg.textContent = res.message;
+      msg.className = 'promo-msg ' + (res.ok ? 'ok' : 'bad');
+      if (res.ok) { SF.ui.toast(res.message, 'ok'); setTimeout(() => { close(); renderGalaxy(SF.game.state); }, 1200); }
+    };
+    $('promoApply').onclick = apply;
+    $('promoInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+    setTimeout(() => { const i = $('promoInput'); if (i) i.focus(); }, 120);
+  }
+
+  /* ---------- меню ---------- */
+
+  const VERSION = '2.0';
+
+  function showMenu(state) {
+    const modal = $('menuModal');
+    if (!modal) return;
+    const g = state.galaxy || {};
+    const fd = SF.PLAYER_FACTIONS.find((f) => f.id === g.faction);
+    const d = SF.DIFFICULTY[g.difficulty || 'normal'];
+    const inApp = !!root.SFAndroid;
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>⚙ МЕНЮ</h3><span class="sci-pill">v${VERSION}</span>
+          <button class="tp-x" id="menuClose">✕</button></div>
+        <div class="menu-grid">
+          <button class="menu-btn" id="menuFaction"><i>🎭</i><b>Фракция</b><small>${fd ? fd.name : 'не выбрана'}</small></button>
+          <button class="menu-btn" id="menuDiff"><i>🎚</i><b>Сложность</b><small>${d.icon} ${d.name}</small></button>
+          <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
+          <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
+          <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
+          <button class="menu-btn danger" id="menuReset"><i>🧹</i><b>Сбросить прогресс</b><small>начать заново</small></button>
+        </div>
+        <div class="menu-update" id="menuUpdateMsg"></div>
+        <div class="modal-foot">${inApp ? 'APK-версия: обновление подтягивает свежий билд с сервера и перезапускает игру.' : 'Браузерная версия: обновление просто перезагружает страницу.'}</div>
+      </div>`;
+    modal.classList.add('on');
+    const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+    $('menuClose').onclick = close;
+    $('menuFaction').onclick = () => { close(); showFactionPick(state); };
+    $('menuDiff').onclick = () => { close(); showFactionPick(state); };
+    $('menuPromo').onclick = () => { close(); showPromo(state); };
+    $('menuHelp').onclick = () => { close(); showHelp(); };
+    $('menuUpdate').onclick = () => {
+      const msg = $('menuUpdateMsg');
+      if (root.SFAndroid && root.SFAndroid.checkUpdate) {
+        msg.textContent = 'Проверяю обновления…';
+        root.SFAndroid.checkUpdate();
+      } else {
+        msg.textContent = 'Перезагружаю…';
+        setTimeout(() => root.location.reload(), 400);
+      }
+    };
+    $('menuReset').onclick = () => {
+      if (!root.confirm('Сбросить весь прогресс? Это нельзя отменить.')) return;
+      try { root.localStorage.removeItem(SF.CONFIG.SAVE_KEY); } catch (e) {}
+      root.location.reload();
+    };
+  }
+
+  function showHelp() {
+    const modal = $('menuModal');
+    if (!modal) return;
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>❓ КАК ИГРАТЬ</h3><button class="tp-x" id="helpClose">✕</button></div>
+        <div class="help-list">
+          <p><b>1. Терраформируй.</b> Корабль летает по гексам, тратит энергию. Очищай, озеленяй, грей — доведи атмосферу до «Пригодной», температуру к 288K, радиацию ниже 45.</p>
+          <p><b>2. Колонизируй.</b> Когда планета готова — основать колонию. За это дают ресурсы, кристаллы и первую эпоху.</p>
+          <p><b>3. Развивай эпохи.</b> Очки развития (население, постройки, технологии, биомы) открывают эпохи: Заселение → Индустрия → Биоинженерия → Сингулярность. В каждой эпохе новые постройки и юниты.</p>
+          <p><b>4. Крути рулетку.</b> На карте 8 аномалий — наступи любым юнитом или кораблём и получи бонус: ресурсы, кристаллы, технологию или юнита.</p>
+          <p><b>5. Строй космодром</b> (эпоха Индустрия + технология «Орбитальная верфь») и лети к следующей планете с резервом.</p>
+          <p><b>6. Коды:</b> 🎁 в меню — промокоды. <code>ADMIN</code> — админ-режим для тестов: ресурсы, кристаллы, бесплатные покупки.</p>
+        </div>
+      </div>`;
+    modal.classList.add('on');
+    $('helpClose').onclick = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+  }
+
+  /* ---------- выбор фракции и сложности ---------- */
+
+  function showFactionPick(state) {
+    const modal = $('factionModal');
+    if (!modal) return;
+    const g = state.galaxy || {};
+    const cur = g.faction || 'helios';
+    const curD = g.difficulty || 'normal';
+    modal.innerHTML = `
+      <div class="modal-card wide">
+        <div class="modal-head"><h3>🎭 ФРАКЦИЯ И СЛОЖНОСТЬ</h3>
+          <button class="tp-x" id="facClose">✕</button></div>
+        <p class="modal-sub">Фракция даёт постоянные бонусы и уникального юнита. Сложность меняет экономику и агрессию соседей. Применится со следующей высадки.</p>
+        <div class="faction-grid">
+          ${SF.PLAYER_FACTIONS.map((f) => {
+            const U = SF.UNITS[f.unique];
+            return `<button class="faction-card ${f.id === cur ? 'on' : ''}" data-fac="${f.id}" style="--fc:${f.css}">
+              <span class="fc-icon">${f.icon}</span>
+              <b>${f.name}</b>
+              <small>${f.desc}</small>
+              <span class="fc-unit">${U.icon} ${U.name}: ${U.desc}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="diff-row">
+          ${Object.keys(SF.DIFFICULTY).map((k) => {
+            const d = SF.DIFFICULTY[k];
+            return `<button class="diff-btn ${k === curD ? 'on' : ''}" data-diff="${k}">
+              <b>${d.icon} ${d.name}</b><small>${d.desc}</small></button>`;
+          }).join('')}
+        </div>
+        <button class="btn-primary" id="facOk">Готово</button>
+      </div>`;
+    modal.classList.add('on');
+    modal.querySelectorAll('[data-fac]').forEach((el) => {
+      el.onclick = () => {
+        SF.game.chooseFaction(el.getAttribute('data-fac'));
+        modal.querySelectorAll('[data-fac]').forEach((x) => x.classList.toggle('on', x === el));
+      };
+    });
+    modal.querySelectorAll('[data-diff]').forEach((el) => {
+      el.onclick = () => {
+        SF.game.chooseDifficulty(el.getAttribute('data-diff'));
+        modal.querySelectorAll('[data-diff]').forEach((x) => x.classList.toggle('on', x === el));
+      };
+    });
+    $('facOk').onclick = () => { modal.classList.remove('on'); modal.innerHTML = ''; SF.game.audio.click(); };
+    $('facClose').onclick = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+  }
+
+  /* ---------- эпохи ---------- */
+
+  function showEra(state) {
+    const modal = $('eraModal');
+    if (!modal) return;
+    const era = SF.state.eraInfo(state);
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>🕰 ЭПОХИ РАЗВИТИЯ</h3>
+          <span class="sci-pill">${era.score} очков</span>
+          <button class="tp-x" id="eraClose">✕</button></div>
+        <div class="era-list">
+          ${SF.ERAS.map((e, i) => {
+            const done = i < era.index, now = i === era.index;
+            return `<div class="era-row ${done ? 'done' : now ? 'now' : 'locked'}">
+              <span class="era-ico">${e.icon}</span>
+              <div class="era-body"><b>${e.name}</b><small>${e.desc}</small>
+                <span class="era-need">${i === 0 ? 'старт' : e.score + ' очков развития'}</span></div>
+              <span class="era-state">${done ? '✓' : now ? 'сейчас' : '🔒'}</span>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="modal-foot">Очки развития: население ×3, каждая постройка ×4, поселение 8+, технологии ×6, улучшения ×3, биомы и океаны +1.</div>
+      </div>`;
+    modal.classList.add('on');
+    $('eraClose').onclick = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+  }
+
   function init() {
     $('btnTurn').onclick = () => { SF.game.audio.click(); SF.game.endTurn(); };
     $('camL').onclick = () => SF.camera.rotate(-1);
@@ -738,6 +1021,12 @@
     const diploBtn = $('btnDiplo');
     if (diploBtn) diploBtn.onclick = () => { SF.game.audio.click(); showDiplomacy(SF.game.state); };
     $('btnBack').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
+    const eraBtn = $('btnEra');
+    if (eraBtn) eraBtn.onclick = () => { SF.game.audio.click(); showEra(SF.game.state); };
+    const menuBtn = $('btnMenu');
+    if (menuBtn) menuBtn.onclick = () => { SF.game.audio.click(); showMenu(SF.game.state); };
+    const promoBtn = $('btnPromo');
+    if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
     const follow = $('btnFollow');
     if (follow) {
@@ -775,6 +1064,7 @@
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
+    showRoulette, showPromo, showMenu, showHelp, showFactionPick, showEra,
     get currentScreen() { return currentScreen; }
   };
 })(window);

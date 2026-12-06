@@ -187,7 +187,8 @@
     colonyGroup = new THREE.Group();
     improveGroup = new THREE.Group();
     outpostGroup = new THREE.Group();
-    scene.add(improveGroup, outpostGroup);
+    rewardGroup = new THREE.Group();
+    scene.add(improveGroup, outpostGroup, rewardGroup);
     fxGroup = new THREE.Group();
     galaxyGroup = new THREE.Group();
     scene.add(propGroup, unitGroup, colonyGroup, fxGroup, galaxyGroup);
@@ -924,6 +925,7 @@
   }
 
   function buildUnits(state) {
+    rewardHash = '';
     // чистим
     while (unitGroup.children.length) unitGroup.remove(unitGroup.children[0]);
     while (colonyGroup.children.length) colonyGroup.remove(colonyGroup.children[0]);
@@ -1028,10 +1030,143 @@
     return g;
   }
 
+  /** Модели юнитов по типам: базовая + мелкие отличия. */
   function makeUnitMesh(type, color) {
     if (type === 'worker') return makeWorkerMesh(color);
+    if (type === 'settler') return makeSettlerMesh(color);
     if (type === 'trooper') return makeTrooperMesh(color);
+    if (type === 'titan') return makeTitanMesh(color);
+    if (type === 'drone') return makeDroneMesh(color);
+    if (type === 'mech' || type === 'excavator' || type === 'raider') return makeTrooperMesh(color, type);
+    if (type === 'medic') return makeMedicMesh(color);
+    if (type === 'scout' || type === 'savant') return makeScoutMesh(color, type);
+    if (type === 'gardener') return makeGardenerMesh(color);
+    if (type === 'engineer') return makeWorkerMesh(color);
     return makeSettlerMesh(color);
+  }
+
+  /** Разведчик: лёгкий скутер с антенной. */
+  function makeScoutMesh(color, type) {
+    const g = new THREE.Group();
+    const body = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.6, flatShading: true });
+    const accent = new THREE.MeshBasicMaterial({ color: type === 'savant' ? 0x9fe8ff : 0x7fffb0 });
+    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 6), body);
+    hull.rotation.x = Math.PI / 2; hull.position.y = 0.2; hull.castShadow = true; g.add(hull);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.12), body);
+    fin.position.set(0, 0.2, 0.08); g.add(fin);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), accent);
+    dot.position.set(0, 0.27, -0.12); g.add(dot);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 4), body);
+    mast.position.set(0, 0.34, 0.04); g.add(mast);
+    return g;
+  }
+
+  /** Медик: белый корпус с крестом. */
+  function makeMedicMesh(color) {
+    const g = new THREE.Group();
+    const body = new THREE.MeshStandardMaterial({ color: 0xf2f6fa, roughness: 0.5, metalness: 0.2, flatShading: true });
+    const red = new THREE.MeshBasicMaterial({ color: 0xff4d5e });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.28), body);
+    box.position.y = 0.16; box.castShadow = true; g.add(box);
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.02), red);
+    c1.position.set(0, 0.2, 0.145); g.add(c1);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.02), red);
+    c2.position.set(0, 0.2, 0.145); g.add(c2);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.6 }));
+    dome.position.y = 0.3; g.add(dome);
+    return g;
+  }
+
+  /** Садовник: ровер с зелёным баком. */
+  function makeGardenerMesh(color) {
+    const g = makeSettlerMesh(color);
+    const tank = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0x6dffa0, emissive: 0x1f7a45, emissiveIntensity: 0.7, roughness: 0.4 }));
+    tank.position.set(-0.1, 0.3, 0.05); g.add(tank);
+    return g;
+  }
+
+  /** Дрон: летающий диск с кольцом. */
+  function makeDroneMesh(color) {
+    const g = new THREE.Group();
+    const body = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.8, flatShading: true });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), body);
+    core.position.y = 0.42; core.scale.y = 0.6; core.castShadow = true; g.add(core);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const rotor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.01, 0.03), body);
+      rotor.position.set(Math.cos(a) * 0.19, 0.42, Math.sin(a) * 0.19);
+      rotor.rotation.y = -a; g.add(rotor);
+    }
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x59e0ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+    beam.position.y = 0.3; beam.rotation.x = Math.PI; g.add(beam);
+    return g;
+  }
+
+  /** Титан: тяжёлая двуногая платформа. */
+  function makeTitanMesh(color) {
+    const g = new THREE.Group();
+    const body = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.7, flatShading: true });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.8, metalness: 0.4, flatShading: true });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.3), body);
+    torso.position.y = 0.42; torso.castShadow = true; g.add(torso);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), dark);
+    head.position.y = 0.6; g.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.02), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+    visor.position.set(0, 0.6, 0.085); g.add(visor);
+    [-1, 1].forEach((sx) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.3, 0.12), dark);
+      leg.position.set(sx * 0.13, 0.15, 0); leg.castShadow = true; g.add(leg);
+      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.28, 6), dark);
+      cannon.rotation.x = Math.PI / 2;
+      cannon.position.set(sx * 0.26, 0.44, 0.1); g.add(cannon);
+    });
+    return g;
+  }
+
+  /* ---------- маркеры аномалий ---------- */
+
+  let rewardGroup = null;
+  let rewardHash = '';
+
+  function syncRewards(state) {
+    if (!rewardGroup) return;
+    const list = (state.tiles || []).filter((t) => t.reward && !t.reward.used);
+    const hash = list.map((t) => t.col + ':' + t.row).join('|');
+    if (hash === rewardHash) return;
+    rewardHash = hash;
+    while (rewardGroup.children.length) {
+      const c = rewardGroup.children.pop();
+      c.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material && !Array.isArray(o.material)) o.material.dispose();
+      });
+    }
+    list.forEach((t) => {
+      const w = H.worldPos(t.col, t.row);
+      const y = tileTopY(t);
+      const g = new THREE.Group();
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.15, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 1.1, roughness: 0.25, metalness: 0.5 })
+      );
+      crystal.position.y = 0.5;
+      g.add(crystal);
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.018, 6, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.65 })
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 0.12;
+      g.add(halo);
+      g.position.set(w.x, y, w.z);
+      g.userData.spin = Math.random() * 6;
+      rewardGroup.add(g);
+    });
   }
 
   function ensureAIColony(faction) {
@@ -1089,6 +1224,7 @@
     syncPlayerUnits(state);
     syncImprovements(state);
     syncOutposts(state);
+    syncRewards(state);
   }
 
   /** Юниты игрока: рабочие и колонисты. */
@@ -1350,6 +1486,19 @@
       if (dirty) terrainGeo.attributes.color.needsUpdate = true;
     }
 
+    // Аномалии: кристалл вращается и парит.
+    if (rewardGroup && rewardGroup.visible) {
+      rewardGroup.children.forEach((g, i) => {
+        const c = g.children[0];
+        if (c) {
+          c.rotation.y += dt * 1.6;
+          c.position.y = 0.5 + Math.sin(time * 1.8 + i) * 0.06;
+        }
+        const halo = g.children[1];
+        if (halo) halo.rotation.z += dt * 0.9;
+      });
+    }
+
     // Вода
     if (waterMesh) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
@@ -1469,7 +1618,7 @@
 
   SF.render3d = {
     init, resize, tick,
-    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts,
+    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,

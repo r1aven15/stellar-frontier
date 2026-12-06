@@ -25,7 +25,11 @@
             <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
             <span id="galaxyShip" class="progress-pill ship">💎 0 · 🚀 ур. 0</span>
             <span id="galaxyReserve" class="progress-pill reserve" style="display:none"></span>
+            <span id="galaxyFaction" class="progress-pill faction" title="Ваша фракция"></span>
+            <span id="galaxyDiff" class="progress-pill diff" title="Уровень сложности"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
+            <button id="btnPromo" class="btn-ghost" title="Ввести промокод">🎁 Промокод</button>
+            <button id="btnMenu" class="btn-ghost" title="Меню игры">⚙ Меню</button>
           </div>
         </header>
         <div id="planetList" class="planet-list"></div>
@@ -42,12 +46,14 @@
           <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
           <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
+          <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
         <div class="hud-turn">
           <span class="turn-label">ХОД</span>
           <b id="hudTurn">1</b>
           <button id="btnDiplo" class="btn-ghost small" title="Связь с фракциями">📡<span class="lbl"> связь</span></button>
           <button id="btnFollow" class="btn-ghost small" title="Следить за соперниками">👁<span class="lbl"> слежка</span></button>
+          <button id="btnEra" class="btn-ghost small era" title="Эпоха развития">🕰<span class="lbl"> ЭПОХА</span></button>
           <button id="btnTech" class="btn-ghost small" title="Дерево технологий">🔬<span class="lbl"> ТЕХ</span></button>
           <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵<span class="lbl"> галактика</span></button>
         </div>
@@ -82,6 +88,11 @@
   <div id="techModal" class="modal"></div>
   <div id="diploModal" class="modal"></div>
   <div id="flightModal" class="modal"></div>
+  <div id="rouletteModal" class="modal"></div>
+  <div id="promoModal" class="modal"></div>
+  <div id="menuModal" class="modal"></div>
+  <div id="factionModal" class="modal"></div>
+  <div id="eraModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
