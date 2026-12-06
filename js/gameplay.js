@@ -191,7 +191,9 @@
     game.unit = null;
     game.selected = tile;
     SF.render3d.setSelection(st, tile);
-    if (shipTile) SF.ui.showShipPanel(st);
+    const op = SF.state.outpostAt(st, tile.col, tile.row);
+    if (op) SF.ui.showOutpostPanel(st, op);
+    else if (shipTile) SF.ui.showShipPanel(st);
     else SF.ui.showTilePanel(st, tile);
     audio.click();
   }
@@ -231,6 +233,7 @@
     const res = SF.state.diplomacy(st, factionId, kind);
     if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
     audio.action();
+    if (res.message) SF.ui.toast(res.message, 'ok');
     SF.ui.showDiplomacy(st);
     SF.ui.syncMission(st);
     SF.state.save(st);
@@ -377,8 +380,42 @@
     SF.render3d.burstAt(u.col, u.row, 0x2fd0a0, 30);
     game.unit = null;
     SF.render3d.syncUnits(st);
-    SF.render3d.setSelection(st, null);
-    SF.ui.hidePanels();
+    SF.render3d.syncOutposts && SF.render3d.syncOutposts(st);
+    SF.ui.syncMission(st);
+    const op = SF.state.outpostAt(st, u.col, u.row);
+    if (op) {
+      game.selected = SF.state.tileAt(st, u.col, u.row);
+      SF.render3d.setSelection(st, game.selected);
+      SF.ui.showOutpostPanel(st, op);
+    } else {
+      SF.render3d.setSelection(st, null);
+      SF.ui.hidePanels();
+    }
+    SF.state.save(st);
+  }
+
+  /** Нанять юнита у конкретного поселения. */
+  function hireUnitAt(outpost, type) {
+    const st = game.state;
+    if (!outpost) return;
+    const res = SF.state.spawnUnit(st, type, outpost);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.render3d.syncUnits(st);
+    SF.render3d.burstAt(res.unit.col, res.unit.row, 0x9ff0ff, 16);
+    SF.ui.showOutpostPanel(st, outpost);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Специализация поселения: рудник / ферма / лаборатория. */
+  function setOutpostFocus(outpost, focus) {
+    const st = game.state;
+    if (!outpost) return;
+    const res = SF.state.setOutpostFocus(st, outpost, focus);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.showOutpostPanel(st, outpost);
     SF.ui.syncMission(st);
     SF.state.save(st);
   }
@@ -539,7 +576,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
     audio,

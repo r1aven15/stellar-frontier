@@ -59,6 +59,7 @@
     SETTLEMENT_START_POP: 1,
     SETTLEMENT_BASE_FOOD: 2,
     SETTLEMENT_POP_FOOD_COST: 5,
+    SETTLEMENT_MAX_POP: 6,
     AI_START_TURN: 3,
     AI_READY_DELAY: 2,
 
@@ -226,6 +227,11 @@
     techCost: { sci: 45 },
     techGain: 15,
     warPenalty: 55,
+    trade: {
+      metal_bio: { from: 'metal', amount: 20, to: 'bio', rate: 0.55 },
+      bio_metal: { from: 'bio', amount: 20, to: 'metal', rate: 0.65 },
+      sci_gem: { from: 'sci', amount: 12, to: 'crystals', rate: 0.35 }
+    },
     raidRelation: 25,
     raidEvery: 4,
     raidDamage: 9

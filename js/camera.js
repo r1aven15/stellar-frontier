@@ -153,6 +153,8 @@
     const pointers = new Map();
     let drag = null;
     let pinch = 0;
+    let pinchAngle = 0;
+    let multi = false;   // жест двумя пальцами — тап по нему не срабатывает
     let mode = 'pan';
 
     canvasEl.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -162,7 +164,10 @@
       if (pointers.size === 1) {
         mode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
         drag = { x: e.clientX, y: e.clientY, moved: 0, button: e.button };
+        multi = false;
         stopInertia();
+      } else {
+        multi = true;
       }
       try { canvasEl.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     });
@@ -173,11 +178,21 @@
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (pointers.size >= 2) {
+        multi = true;
         const ids = Array.from(pointers.keys());
         const a = pointers.get(ids[0]), b = pointers.get(ids[1]);
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) zoomBy(pinch / d);
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        if (pinch) {
+          zoomBy(pinch / d);
+          // Два пальца ещё и крутят карту — угол между ними задаёт поворот.
+          let da = ang - pinchAngle;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          if (Math.abs(da) < 0.6) dst.yaw += da;
+        }
         pinch = d;
+        pinchAngle = ang;
         return;
       }
       if (!drag) return;
@@ -197,11 +212,11 @@
       // Палец/мышь остановились перед отпусканием — инерции не нужно.
       if (e.type === 'pointercancel' || performance.now() - panAt > 110) stopInertia();
       else { panVel.x *= 0.3; panVel.z *= 0.3; }
-      if (pointers.size < 2) pinch = 0;
-      if (drag && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
+      if (pointers.size < 2) { pinch = 0; pinchAngle = 0; }
+      if (drag && !multi && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
         if (onTap) onTap(e.clientX, e.clientY);
       }
-      if (pointers.size === 0) drag = null;
+      if (pointers.size === 0) { drag = null; multi = false; }
     }
     canvasEl.addEventListener('pointerup', up);
     canvasEl.addEventListener('pointercancel', up);

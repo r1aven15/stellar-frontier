@@ -224,14 +224,14 @@
    * Нанять юнита в колонии.
    * @param {'worker'|'settler'} type
    */
-  function spawnUnit(state, type) {
+  function spawnUnit(state, type, at) {
     const U = SF.UNITS[type];
     if (!U) return { ok: false, message: 'Неизвестный юнит' };
     if (!state.colony) return { ok: false, message: 'Нужна колония' };
     for (const k in U.cost) {
       if ((state.res[k] || 0) < U.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
     }
-    const spot = freeSpawnTile(state, state.colony.col, state.colony.row);
+    const spot = freeSpawnTile(state, at ? at.col : state.colony.col, at ? at.row : state.colony.row);
     if (!spot) return { ok: false, message: 'Нет свободного гекса рядом' };
     for (const k in U.cost) state.res[k] -= U.cost[k];
     const hpBonus = type === 'trooper' && hasTech(state, 'armor') ? 6 : 0;
@@ -321,6 +321,45 @@
     killUnit(state, unit);
     log(state, '🏘 Основано новое поселение!');
     updateFog(state);
+    return { ok: true };
+  }
+
+  function outpostAt(state, col, row) {
+    return (state.outposts || []).find((o) => o.col === col && o.row === row) || null;
+  }
+
+  const OUTPOST_FOCUS = {
+    metal: { icon: '⛏', name: 'Рудник', res: 'metal' },
+    bio: { icon: '🌾', name: 'Ферма', res: 'bio' },
+    sci: { icon: '🔬', name: 'Лаборатория', res: 'sci' }
+  };
+
+  /** Что даёт поселение и сколько еды до следующего жителя. */
+  function outpostInfo(state, o) {
+    const focus = o.focus || 'metal';
+    const F = OUTPOST_FOCUS[focus];
+    const base = 1 + Math.floor((o.pop || 1) / 2);
+    const out = focus === 'sci' ? Math.max(1, Math.round(base * 0.6)) : base;
+    const cap = CONFIG.SETTLEMENT_MAX_POP;
+    return {
+      focus, focusName: F.name, focusIcon: F.icon, res: F.res,
+      output: out,
+      cap,
+      food: o.food || 0,
+      need: CONFIG.SETTLEMENT_POP_FOOD_COST,
+      foodPerTurn: outpostFood(o),
+      maxed: (o.pop || 1) >= cap
+    };
+  }
+
+  function outpostFood(o) {
+    return Math.max(1, CONFIG.SETTLEMENT_BASE_FOOD + 2 - Math.floor((o.pop || 1) / 2));
+  }
+
+  function setOutpostFocus(state, o, focus) {
+    if (!o || !OUTPOST_FOCUS[focus]) return { ok: false, message: 'Неизвестная специализация' };
+    o.focus = focus;
+    log(state, `🏘 Поселение ${o.col},${o.row}: ${OUTPOST_FOCUS[focus].name}`);
     return { ok: true };
   }
 
@@ -442,6 +481,19 @@
    * Дипломатическое действие.
    * @param {'pact'|'gift'|'tech'|'war'} kind
    */
+  /** Курс сделки с фракцией: чем лучше отношения, тем выгоднее. */
+  function tradeInfo(state, f, key) {
+    const T = (CONFIG.DIPLOMACY.trade || {})[key];
+    if (!T) return null;
+    const rel = Math.min(100, Math.max(0, f.relation || 40));
+    const bonus = 0.85 + rel / 200;
+    const gain = Math.max(1, Math.round(T.amount * T.rate * bonus));
+    return {
+      key, from: T.from, to: T.to, amount: T.amount, gain,
+      can: !f.hostile && (state.res[T.from] || 0) >= T.amount && (T.to !== 'crystals' || !!state.galaxy)
+    };
+  }
+
   function diplomacy(state, factionId, kind) {
     const D = CONFIG.DIPLOMACY;
     const f = state.factions.find((x) => x.id === factionId);
@@ -486,6 +538,22 @@
       f.pact = false;
       log(state, `⚔️ Война объявлена «${f.short}»`);
       return { ok: true };
+    }
+    if (kind.indexOf('trade_') === 0) {
+      const info = tradeInfo(state, f, kind.slice(6));
+      if (!info) return { ok: false, message: 'Неизвестная сделка' };
+      if (f.hostile) return { ok: false, message: 'Фракция враждебна — торговли нет' };
+      if ((state.res[info.from] || 0) < info.amount) return { ok: false, message: 'Не хватает ресурсов для сделки' };
+      state.res[info.from] -= info.amount;
+      if (info.to === 'crystals') {
+        if (!state.galaxy) return { ok: false, message: 'Нет связи с флотом' };
+        state.galaxy.crystals = (state.galaxy.crystals || 0) + info.gain;
+      } else {
+        state.res[info.to] = (state.res[info.to] || 0) + info.gain;
+      }
+      f.relation = Math.min(100, (f.relation || 40) + 2);
+      log(state, `💱 Сделка с «${f.short}»: −${info.amount} ${info.from} → +${info.gain} ${info.to}`);
+      return { ok: true, message: `Сделка: +${info.gain} ${info.to}` };
     }
     return { ok: false, message: 'Неизвестное действие' };
   }
@@ -721,16 +789,20 @@
       if (y.energy) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + y.energy);
     });
 
-    // 1d. Аванпосты растут.
+    // 1d. Поселения растут и работают по специализации.
     (state.outposts || []).forEach((o) => {
-      const food = CONFIG.SETTLEMENT_BASE_FOOD - o.pop;
-      o.food += food;
-      if (o.food >= CONFIG.SETTLEMENT_POP_FOOD_COST) {
-        o.food -= CONFIG.SETTLEMENT_POP_FOOD_COST;
-        o.pop++;
-        log(state, `🏘 Поселение выросло: ${o.pop}`);
+      if ((o.pop || 1) < CONFIG.SETTLEMENT_MAX_POP) {
+        o.food = (o.food || 0) + outpostFood(o);
+        if (o.food >= CONFIG.SETTLEMENT_POP_FOOD_COST) {
+          o.food -= CONFIG.SETTLEMENT_POP_FOOD_COST;
+          o.pop = (o.pop || 1) + 1;
+          log(state, `🏘 Поселение выросло: ${o.pop} чел.`);
+        }
+      } else {
+        o.food = 0;
       }
-      state.res.metal += 1;
+      const info = outpostInfo(state, o);
+      state.res[info.res] = (state.res[info.res] || 0) + info.output;
     });
 
     // 1e. Юниты восстанавливают очки движения.
@@ -945,6 +1017,7 @@
     buildImprovement, foundOutpost, killUnit,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
+    outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
     save, load
   };
 })(window);

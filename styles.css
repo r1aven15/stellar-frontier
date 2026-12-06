@@ -719,3 +719,29 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 /* карточка брифинга: кнопки в столбик */
 .fly-card.brief .btn-primary { width: 100%; }
 .fly-card.brief .btn-ghost { width: 100%; margin-top: 8px; }
+
+/* ---------- панель поселения ---------- */
+.op-stats { display: flex; gap: 8px; margin-bottom: 10px; }
+.op-stats > div {
+  flex: 1; padding: 8px 10px; border-radius: 12px; text-align: center;
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08);
+}
+.op-stats b { display: block; font-size: 17px; color: var(--text); }
+.op-stats span { font-size: 10.5px; color: var(--text-dim); }
+.op-grow { margin-bottom: 12px; }
+.op-grow-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
+.op-bar { height: 6px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.op-bar i { display: block; height: 100%; background: linear-gradient(90deg, #7dff9a, #59e0ff); box-shadow: 0 0 10px rgba(125, 255, 154, .5); }
+.op-focus .act.on { border-color: rgba(89, 224, 255, .6); background: rgba(89, 224, 255, .16); color: var(--cyan); }
+
+/* ---------- торговля в дипломатии ---------- */
+.diplo-trade { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.diplo-trade button {
+  flex: 1 1 30%; min-width: 92px; padding: 8px 6px; border-radius: 10px; cursor: pointer;
+  font-size: 11.5px; font-family: inherit; color: var(--text);
+  background: rgba(125, 255, 154, .1); border: 1px solid rgba(125, 255, 154, .35);
+}
+.diplo-trade button:hover { background: rgba(125, 255, 154, .2); }
+.diplo-trade button:disabled { opacity: .4; cursor: default; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .1); }
+.diplo-trade b { color: #9dffb8; }
+.diplo-trade-title { font-size: 10.5px; letter-spacing: .8px; color: var(--text-dim); margin-top: 10px; }

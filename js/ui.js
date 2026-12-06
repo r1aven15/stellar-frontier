@@ -444,6 +444,61 @@
   }
 
   /** Панель выбранного юнита: движение, постройки, основание поселения. */
+  /** Панель поселения, основанного колонистом. */
+  function showOutpostPanel(state, o) {
+    const rp = $('tilePanel');
+    if (!rp || !o) return;
+    const info = SF.state.outpostInfo(state, o);
+    const tile = SF.state.tileAt(state, o.col, o.row);
+    const W = SF.UNITS.worker;
+    const canHire = Object.keys(W.cost).every((r) => (state.res[r] || 0) >= W.cost[r]);
+    const pct = info.maxed ? 100 : Math.min(100, Math.round((info.food / info.need) * 100));
+    const resName = info.res === 'metal' ? 'металл' : info.res === 'bio' ? 'биомасса' : 'наука';
+
+    rp.innerHTML = `
+      <div class="tp-head"><span>🏘</span>
+        <div><b>Поселение</b><small>гекс ${o.col}, ${o.row}${tile ? ' · ' + SF.TILES[tile.type].name : ''}</small></div>
+        ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
+      <div class="tp-body">
+        <div class="op-stats">
+          <div><b>${o.pop || 1}</b><span>жителей</span></div>
+          <div><b>${info.focusIcon} +${info.output}</b><span>${resName} / ход</span></div>
+        </div>
+        <div class="op-grow">
+          <div class="op-grow-top">
+            <span>${info.maxed ? 'Население на максимуме' : 'Рост: ' + info.food + ' / ' + info.need + ' (+' + info.foodPerTurn + '/ход)'}</span>
+            <small>${info.maxed ? info.cap + '/' + info.cap : (o.pop || 1) + '/' + info.cap}</small>
+          </div>
+          <div class="op-bar"><i style="width:${pct}%"></i></div>
+        </div>
+        <div class="tp-sec">СПЕЦИАЛИЗАЦИЯ</div>
+        <div class="acts op-focus">${Object.keys(SF.state.OUTPOST_FOCUS).map((k) => {
+          const F = SF.state.OUTPOST_FOCUS[k];
+          return `<button class="act ${k === info.focus ? 'on' : ''}" data-focus="${k}">
+            <span class="act-i">${F.icon}</span><span class="act-n">${F.name}</span></button>`;
+        }).join('')}</div>
+        <div class="tp-sec">НАСЕЛЕНИЕ</div>
+        <button class="act ${canHire ? '' : 'off'}" data-op-hire="worker">
+          <span class="act-i">${W.icon}</span><span class="act-n">${W.name}</span>
+          <span class="act-c">${costText(W.cost)}</span></button>
+        <div class="tp-hint">Поселение растит жителей само и даёт ресурсы каждый ход. Рабочий выходит на соседний свободный гекс.</div>
+      </div>`;
+    rp.classList.add('on');
+    tileMini = false;   // панель управления поселением всегда раскрыта
+    bindPanelToggle(rp);
+
+    $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
+    rp.querySelectorAll('[data-focus]').forEach((el) => {
+      el.onclick = () => SF.game.setOutpostFocus(o, el.getAttribute('data-focus'));
+    });
+    rp.querySelectorAll('[data-op-hire]').forEach((el) => {
+      el.onclick = () => {
+        if (el.classList.contains('off')) { SF.ui.toast('Не хватает ресурсов', 'warn'); SF.game.audio.error(); return; }
+        SF.game.hireUnitAt(o, el.getAttribute('data-op-hire'));
+      };
+    });
+  }
+
   function showUnitPanel(state, unit) {
     let canFound = false;
     let foundWhy = '';
@@ -607,6 +662,16 @@
           <button data-dip="gift" data-fid="${f.id}">🎁 Подарок <small>25 🌿</small></button>
           <button data-dip="tech" data-fid="${f.id}">📡 Обмен <small>45 🔬</small></button>
           <button data-dip="war" data-fid="${f.id}" class="danger">⚔️ Война</button>
+        </div>
+        <div class="diplo-trade-title">ТОРГОВЛЯ${f.hostile ? ' · недоступна: война' : ''}</div>
+        <div class="diplo-trade">
+          ${['metal_bio', 'bio_metal', 'sci_gem'].map((k) => {
+            const t = SF.state.tradeInfo(state, f, k);
+            if (!t) return '';
+            const ic = { metal: '⛓', bio: '🌿', sci: '🔬', crystals: '💎' };
+            return `<button data-dip="trade_${k}" data-fid="${f.id}" ${t.can ? '' : 'disabled'}>
+              ${ic[t.from]}${t.amount} → ${ic[t.to]}<b>${t.gain}</b></button>`;
+          }).join('')}
         </div>`}
       </div>`;
     }).join('');
@@ -704,6 +769,7 @@
   }
 
   SF.ui = {
+    showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
