@@ -196,7 +196,7 @@
       pointers.delete(e.pointerId);
       // Палец/мышь остановились перед отпусканием — инерции не нужно.
       if (e.type === 'pointercancel' || performance.now() - panAt > 110) stopInertia();
-      else { panVel.x *= 0.5; panVel.z *= 0.5; }
+      else { panVel.x *= 0.3; panVel.z *= 0.3; }
       if (pointers.size < 2) pinch = 0;
       if (drag && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
         if (onTap) onTap(e.clientX, e.clientY);

@@ -22,7 +22,7 @@
     CAM_PITCH_MAX: 72 * Math.PI / 180,
     CAM_PITCH_START: 52 * Math.PI / 180,
     CAM_LERP: 0.3,
-    PAN_SPEED: 1.6,   // множитель к «1:1»: 1 — карта идёт точно за пальцем
+    PAN_SPEED: 0.7,   // множитель к «1:1»: 1 — карта идёт точно за пальцем
 
     /* корабль */
     SHIP_ENERGY_MAX: 100,

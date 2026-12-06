@@ -53,7 +53,14 @@
     },
     launch() {
       [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045), i * 110));
-    }
+    },
+    pickup(gem) { blip(gem ? 1180 : 880, 0.09, 'triangle', 0.03); },
+    crash() {
+      blip(95, 0.24, 'sawtooth', 0.055);
+      setTimeout(() => blip(58, 0.22, 'square', 0.045), 45);
+    },
+    arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05), i * 105)); },
+    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); }
   };
 
   /* ================= запуск ================= */
@@ -74,9 +81,9 @@
     SF.render3d.showGalaxy();
   }
 
-  function startMission(planetId) {
+  function startMission(planetId, reserve) {
     const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
-    const st = SF.state.createMission(planetId, galaxy.reserve);
+    const st = SF.state.createMission(planetId, reserve || galaxy.reserve);
     st.galaxy = galaxy;
     game.state = st;
     game.selected = null;
@@ -238,26 +245,40 @@
     if (!info.built) { SF.ui.toast('Сначала постройте космодром', 'warn'); audio.error(); return; }
 
     const reserve = SF.state.leavePlanet(st);
-    const galaxy = st.galaxy || SF.state.createGalaxy();
-    const next = SF.state.createMission(planetId, reserve);
-    next.galaxy = galaxy;
-    game.state = next;
-    game.unit = null;
-
     SF.ui.closeFlight();
     audio.launch();
-    SF.render3d.buildScene(next);
-    SF.render3d.showMission(next);
-    SF.render3d.syncUnits(next);
-    SF.ui.showScreen('mission');
-    SF.ui.hidePanels();
-    SF.ui.syncMission(next);
-    SF.ui.toast(`🚀 Перелёт на ${next.planet.name}`, 'ok');
-    const done = Object.keys(galaxy.planets || {}).filter((k) => galaxy.planets[k].colonized).length;
-    if (done >= SF.PLANETS.length) {
-      setTimeout(() => SF.ui.toast('🌟 Вся звёздная система освоена!', 'ok'), 900);
-    }
-    SF.state.save(next);
+    startFlight(planetId, { reserve });
+  }
+
+  /** Полёт к планете: мини-игра, потом высадка. */
+  function startFlight(planetId, opts) {
+    const g = (game.state && game.state.galaxy) || SF.state.createGalaxy();
+    if (!g.ship) g.ship = { engine: 0, magnet: 0, cargo: 0, shield: 0 };
+    game.state = { screen: 'flight', galaxy: g, flight: { planetId, opts: opts || {} } };
+    game.selected = null;
+    game.unit = null;
+    SF.render3d.showGalaxy();
+    SF.ui.showScreen('flight');
+    SF.flight.open(planetId, opts || {});
+    SF.state.save(game.state);
+  }
+
+  /** Высадка после перелёта: груз идёт в стартовые ресурсы. */
+  function landFromFlight(planetId, cargo, opts) {
+    const g = (game.state && game.state.galaxy) || SF.state.createGalaxy();
+    if (!g.ship) g.ship = { engine: 0, magnet: 0, cargo: 0, shield: 0 };
+    const base = (opts && opts.reserve) || g.reserve || {};
+    const reserve = {
+      metal: (base.metal || 0) + (cargo.metal || 0),
+      bio: (base.bio || 0) + (cargo.bio || 0),
+      sci: (base.sci || 0) + (cargo.sci || 0),
+      techs: (base.techs || []).slice()
+    };
+    g.crystals = (g.crystals || 0) + (cargo.crystals || 0);
+    g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
+    game.state = { screen: 'galaxy', galaxy: g };
+    startMission(planetId, reserve);
+    SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
   }
 
   /** Вернуться к игре после «все соперники повержены». */
@@ -519,6 +540,7 @@
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
     selectUnit, hireUnit, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    startFlight, landFromFlight,
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },

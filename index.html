@@ -23,12 +23,13 @@
           <p class="tagline">Земля-Прайм задыхается. Выбери мир, который станет домом для человечества — но помни: к планете уже летят конкуренты.</p>
           <div class="galaxy-meta">
             <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
+            <span id="galaxyShip" class="progress-pill ship">💎 0 · 🚀 ур. 0</span>
             <span id="galaxyReserve" class="progress-pill reserve" style="display:none"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
           </div>
         </header>
         <div id="planetList" class="planet-list"></div>
-        <footer class="galaxy-foot">Клик по планете — начать миссию. Драг — камера, колесо — зум, Q/E — поворот, пробел — ход.</footer>
+        <footer class="galaxy-foot">Клик по планете — полететь (сбор груза в пути). Игра бесконечная: проиграть нельзя.</footer>
       </div>
     </section>
 
@@ -71,7 +72,10 @@
       </div>
     </section>
 
-    <!-- ============ ЭКРАН 3: РЕЗУЛЬТАТ ============ -->
+    <!-- ============ ЭКРАН 3: ПЕРЕЛЁТ (мини-игра) ============ -->
+    <section id="screen-flight" class="screen"></section>
+
+    <!-- ============ ЭКРАН 4: РЕЗУЛЬТАТ ============ -->
     <section id="screen-result" class="screen"></section>
   </div>
 
@@ -97,6 +101,7 @@
 <script src="js/render3d.js"></script>
 <script src="js/fog.js"></script>
 <script src="js/ai.js"></script>
+<script src="js/flight.js"></script>
 <script src="js/gameplay.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

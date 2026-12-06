@@ -45,7 +45,12 @@
   function createGalaxy() {
     const planets = {};
     PLANETS.forEach((p) => { planets[p.id] = { colonized: false, bestPop: 0, visited: false, rival: null }; });
-    return { planets, reserve: { metal: 0, bio: 0, sci: 0, techs: [] } };
+    return {
+      planets,
+      reserve: { metal: 0, bio: 0, sci: 0, techs: [] },
+      crystals: 40,
+      ship: { engine: 0, magnet: 0, cargo: 0, shield: 0 }
+    };
   }
 
   /* ================= генерация планеты ================= */
@@ -825,23 +830,14 @@
   }
 
   function checkEnd(state) {
-    if (state.result) return state.result;
-
+    // Свободная игра: проиграть нельзя. Соперники — только вызов, не таймер.
     checkFactionDefeat(state);
     const alive = state.factions.filter((f) => !f.defeated);
     if (state.factions.length && alive.length === 0 && !state.victoryShown) {
       state.victoryShown = true;
-      state.result = { win: true, endless: true, reason: 'Все соперники повержены. Планета полностью ваша.' };
-      state.screen = 'result';
-      return state.result;
-    }
-
-    const noSettlements = !state.colony && !(state.outposts || []).length;
-    const noUnits = !(state.units || []).length;
-    if (noSettlements && noUnits && state.turn > 4) {
-      state.result = { win: false, reason: 'Все поселения уничтожены, юнитов не осталось' };
-      state.screen = 'result';
-      return state.result;
+      const g = state.galaxy;
+      if (g) g.crystals = (g.crystals || 0) + 40;
+      log(state, '🌟 Соперники повержены! +40 💎 на корабль');
     }
     return null;
   }
@@ -876,7 +872,10 @@
     }
     for (const k in cost) state.res[k] -= cost[k];
     state.colony.buildings.spaceport = 1;
-    log(state, '🚀 Космодром построен! Можно лететь к другой планете');
+    const g = state.galaxy;
+    if (g && g.planets) g.planets[state.planetId] = planetSummary(state);
+    if (g) g.crystals = (g.crystals || 0) + 60;
+    log(state, '🚀 Космодром построен! Планета освоена, +60 💎 на корабль');
     return { ok: true };
   }
 
@@ -920,7 +919,7 @@
         v: 2,
         galaxy: state.galaxy,
         mission: state.screen === 'mission' ? state : (state.pendingMission || null),
-        screen: state.screen === 'result' ? 'galaxy' : state.screen
+        screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
       };
       root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(data));
     } catch (e) { /* приватный режим */ }

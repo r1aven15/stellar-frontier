@@ -28,7 +28,7 @@
 
   function showScreen(name) {
     currentScreen = name;
-    ['galaxy', 'mission', 'result'].forEach((s) => {
+    ['galaxy', 'mission', 'flight', 'result'].forEach((s) => {
       const el = $('screen-' + s);
       if (el) el.classList.toggle('active', s === name);
     });
@@ -90,19 +90,29 @@
           <div class="pc-res">
             <span>🌿 ${p.res.bio}</span><span>⛓ ${p.res.metal}</span><span>💎 ${p.res.rare}</span>
           </div>
-          <div class="pc-go">${st.colonized ? `Вернуться · ${st.score || 0} очков` : 'Начать миссию'} →</div>
+          <div class="pc-go">${st.colonized ? `Вернуться · ${st.score || 0} очков` : '🚀 Лететь на планету'} →</div>
         </button>`;
     }).join('');
 
     list.querySelectorAll('[data-planet]').forEach((el) => {
       el.addEventListener('click', () => {
         SF.game.audio.click();
-        SF.game.startMission(el.getAttribute('data-planet'));
+        const id = el.getAttribute('data-planet');
+        const pend = SF.game.state && SF.game.state.pendingMission;
+        if (pend && pend.planetId === id) { SF.game.continueMission(); return; }
+        SF.game.startFlight(id);
       });
     });
 
     const prog = $('galaxyProgress');
     if (prog) prog.innerHTML = '<b>' + done + '</b> / ' + SF.PLANETS.length + ' планет колонизировано';
+
+    const ship = $('galaxyShip');
+    if (ship) {
+      const sh = g.ship || { engine: 0, magnet: 0, cargo: 0, shield: 0 };
+      const lvls = (sh.engine || 0) + (sh.magnet || 0) + (sh.cargo || 0) + (sh.shield || 0);
+      ship.innerHTML = '💎 ' + (g.crystals || 0) + ' · 🚀 ур. ' + lvls + '/24';
+    }
 
     const res = $('galaxyReserve');
     if (res) {
