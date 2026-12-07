@@ -961,7 +961,7 @@
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.4.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.5.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');

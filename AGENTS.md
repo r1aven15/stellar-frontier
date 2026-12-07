@@ -18,7 +18,9 @@
 - `TEAM.player` (синий `0x2f7fd6`, кольцо `0x36b8f0`) и `TEAM.rival` (красный `0xc2402f`, кольцо `0xff5a3d`) в `js/render3d.js`.
 - `makeUnitMesh(type, color, accent, ringColor)` — единственная точка входа; цвет берётся из `u.owner` (`syncPlayerUnits`).
 - Хелперы: `roundSlab(w,d,h,r,mat)` (скруглённая плита на `ExtrudeGeometry`), `ballMesh`, `tubeMesh`, `ringMesh`, `teamRing`, `wheelSet`.
-- Никаких `BoxGeometry` в юнитах — только скруглённые формы.
+- Никаких `BoxGeometry` в юнитах — только скруглённые формы (`roundSlab` с малым радиусом даёт гранёный low-poly).
+- Стиль по референс-паку (13 PNG, лежат в `/workspace/project/units_ref/`): матовые материалы (`unitMat`, roughness .85, flatShading), тёмный графит `PAL.dark` + светлые корпуса `PAL.light` + цветные панели `panelMat` (amber/red/teal/white/green/orange).
+- `UNIT_SCALE = 2.4` — юнит занимает ~55% гекса; меньше 2.2 читается плохо на телефоне.
 - Ориентир по весу: 4 юнита ≈ 80 мешей / 13k треугольников.
 
 ## Качество и «выцветание» карты

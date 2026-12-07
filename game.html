@@ -1941,7 +1941,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     COLS: 14,
     ROWS: 12,
     HEX: 1.0,                 // радиус описанной окружности гекса
-    UNIT_SCALE: 2.0,          // юниты крупнее, чтобы их не прятали постройки
+    UNIT_SCALE: 2.4,          // юниты крупнее, чтобы их не прятали постройки
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
@@ -5277,12 +5277,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ---------- модели юнитов ---------- */
 
   const TEAM = {
-    player: { body: 0x2f7fd6, accent: 0x5fc8ef, ring: 0x36b8f0 },
-    rival:  { body: 0xc2402f, accent: 0xffa07a, ring: 0xff5a3d }
+    player: { body: 0x35618f, accent: 0x7fd8e8, ring: 0x3fb6e8 },
+    rival:  { body: 0x8f3a2c, accent: 0xff9f7a, ring: 0xff5a3d }
   };
 
+  const PAL = {
+    dark: 0x2b3038, mid: 0x39414c, light: 0x8d97a5, steel: 0x6a7482,
+    amber: 0xf5c15a, red: 0xff6b6b, teal: 0x7fd8e8, green: 0x6fbf5a,
+    orange: 0xd08a3c, white: 0xe8eef5, brown: 0x7a5a3a
+  };
+
+  /** Матовый материал «как на концепте»: почти без блеска, гранёный. */
   function unitMat(color, opts) {
-    return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.42, metalness: 0.55 }, opts || {}));
+    return new THREE.MeshStandardMaterial(Object.assign({
+      color, roughness: 0.85, metalness: 0.12, flatShading: true
+    }, opts || {}));
+  }
+
+  /** Светящаяся панель (окно, визор, лампа). */
+  function panelMat(color) {
+    return new THREE.MeshBasicMaterial({ color });
   }
 
   /** Скруглённая плита: прямоугольник со скруглениями, выдавленный вверх. */
@@ -5309,25 +5323,25 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function ballMesh(r, material, sx, sy, sz) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10), material);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 9), material);
     if (sx !== undefined) m.scale.set(sx, sy, sz);
     m.castShadow = true;
     return m;
   }
 
   function tubeMesh(rTop, rBot, h, material, seg) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg || 16), material);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg || 12), material);
     m.castShadow = true;
     return m;
   }
 
   function ringMesh(r, t, material) {
-    const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 8, 26), material);
+    const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 6, 20), material);
     m.castShadow = true;
     return m;
   }
 
-  /** Цветное кольцо команды под юнитом: сразу видно, чей это отряд. */
+  /** Кольцо команды под юнитом: сразу видно, чей это отряд. */
   function teamRing(color) {
     const m = new THREE.Mesh(
       new THREE.RingGeometry(0.27, 0.33, 32),
@@ -5341,7 +5355,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   function wheelSet(g, radius, width, xs, zs, material) {
     const wheels = [];
     xs.forEach((x) => zs.forEach((z) => {
-      const w = tubeMesh(radius, radius, width, material, 18);
+      const w = tubeMesh(radius, radius, width, material, 14);
       w.rotation.z = Math.PI / 2;
       w.position.set(x, radius, z);
       g.add(w);
@@ -5350,291 +5364,394 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     g.userData.wheels = wheels;
   }
 
-  /** Рабочий и инженер: гусеничный ровер с кабиной-куполом. */
+  /** Мелкие «гриблсы» сверху корпуса — та самая низкополигональная детализация. */
+  function greebles(g, list, material) {
+    list.forEach((b) => {
+      const m = roundSlab(b[2], b[3], b[4], 0.006, material);
+      m.position.set(b[0], b[1], b[5] || 0);
+      g.add(m);
+    });
+  }
+
+  /** Рабочий: серо-синий погрузчик с янтарным окном, на ногах. */
   function makeWorkerMesh(color, accent, type) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.38, metalness: 0.6 });
-    const dark = unitMat(0x252b34, { roughness: 0.75, metalness: 0.35 });
-    const glow = new THREE.MeshBasicMaterial({ color: accent });
-    const glass = unitMat(0x9fd8ff, { roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.55 });
-
-    const base = roundSlab(0.28, 0.34, 0.1, 0.06, body);
-    base.position.y = 0.085; g.add(base);
-    const deck = roundSlab(0.22, 0.26, 0.08, 0.045, body);
-    deck.position.y = 0.18; g.add(deck);
-    const cabin = ballMesh(0.07, glass, 1.2, 0.7, 1.15);
-    cabin.position.set(0, 0.26, -0.02); g.add(cabin);
-    const visor = roundSlab(0.095, 0.02, 0.024, 0.008, glow);
-    visor.position.set(0, 0.255, 0.095); g.add(visor);
-    // рейлинг на крыше — читается сверху
-    [-1, 1].forEach((sx) => {
-      const rail = tubeMesh(0.008, 0.008, 0.24, dark, 6);
-      rail.rotation.x = Math.PI / 2;
-      rail.position.set(sx * 0.085, 0.27, -0.04); g.add(rail);
-    });
-
-    wheelSet(g, 0.07, 0.05, [-0.145, 0.145], [-0.11, 0.11], dark);
+    const hull = unitMat(color, { roughness: 0.8 });
+    const light = unitMat(PAL.light, { roughness: 0.75, metalness: 0.2 });
+    const dark = unitMat(PAL.dark);
 
     [-1, 1].forEach((sx) => {
-      const arm = tubeMesh(0.014, 0.018, 0.13, dark, 10);
-      arm.rotation.x = Math.PI / 2.7;
-      arm.position.set(sx * 0.125, 0.21, 0.15);
-      g.add(arm);
-      const joint = ballMesh(0.026, body);
-      joint.position.set(sx * 0.125, 0.17, 0.2); g.add(joint);
+      const leg = tubeMesh(0.028, 0.034, 0.15, dark, 8);
+      leg.position.set(sx * 0.062, 0.075, 0); g.add(leg);
+      const foot = roundSlab(0.075, 0.11, 0.04, 0.012, dark);
+      foot.position.set(sx * 0.062, 0, 0.015); g.add(foot);
     });
+
+    const body = roundSlab(0.24, 0.2, 0.2, 0.015, light);
+    body.position.y = 0.15; g.add(body);
+    const back = roundSlab(0.24, 0.05, 0.2, 0.012, hull);
+    back.position.set(0, 0.15, -0.085); g.add(back);
+
+    const win = roundSlab(0.145, 0.02, 0.1, 0.008, panelMat(PAL.amber));
+    win.position.set(0, 0.245, 0.098); g.add(win);
+
+    const head = roundSlab(0.17, 0.14, 0.09, 0.014, light);
+    head.position.y = 0.35; g.add(head);
+    const visor = roundSlab(0.1, 0.02, 0.04, 0.006, panelMat(PAL.white));
+    visor.position.set(0, 0.375, 0.068); g.add(visor);
+
+    [-1, 1].forEach((sx) => {
+      const pad = roundSlab(0.05, 0.12, 0.05, 0.01, hull);
+      pad.position.set(sx * 0.13, 0.2, 0.01); g.add(pad);
+    });
+
+    const sensor = ringMesh(0.045, 0.012, unitMat(PAL.steel));
+    sensor.rotation.y = Math.PI / 2;
+    sensor.position.set(0.13, 0.16, 0.05); g.add(sensor);
+    const dot = ballMesh(0.016, panelMat(accent));
+    dot.position.set(0.13, 0.16, 0.05); g.add(dot);
+
     if (type === 'engineer') {
-      const tool = roundSlab(0.09, 0.1, 0.06, 0.02, unitMat(0xffc35a, { metalness: 0.75, roughness: 0.3 }));
-      tool.position.set(0, 0.13, -0.19); g.add(tool);
+      const hat = ballMesh(0.075, unitMat(PAL.brown, { roughness: 0.95 }), 1.1, 0.55, 1.1);
+      hat.position.y = 0.41; g.add(hat);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 8), unitMat(PAL.orange));
+      cone.position.set(0.11, 0.11, 0.11); cone.castShadow = true; g.add(cone);
     }
-    const mast = tubeMesh(0.005, 0.005, 0.13, dark, 6);
-    mast.position.set(0.075, 0.33, -0.05); g.add(mast);
-    const dot = ballMesh(0.015, glow);
-    dot.position.set(0.075, 0.4, -0.05); g.add(dot);
     return g;
   }
 
-  /** Колонист: ровер с куполом и флагом. */
+  /** Колонист: гусеничная платформа, стеклянный купол, ящик. */
   function makeSettlerMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.45, metalness: 0.45 });
-    const dark = unitMat(0x252b34, { roughness: 0.75, metalness: 0.35 });
+    const hull = unitMat(color, { roughness: 0.8 });
+    const dark = unitMat(PAL.dark);
 
-    const hull = roundSlab(0.3, 0.4, 0.15, 0.08, body);
-    hull.position.y = 0.09; g.add(hull);
-    const rack = roundSlab(0.24, 0.2, 0.03, 0.02, unitMat(0x3a4450, { roughness: 0.8, metalness: 0.3 }));
-    rack.position.set(0, 0.24, 0.02); g.add(rack);
-    const dome = ballMesh(0.085, unitMat(0x9fd8ff, { roughness: 0.16, metalness: 0.2, transparent: true, opacity: 0.55 }), 1.1, 0.75, 1.2);
-    dome.position.set(0, 0.24, -0.09); g.add(dome);
-    wheelSet(g, 0.07, 0.05, [-0.15, 0.15], [-0.13, 0.13], dark);
+    const base = roundSlab(0.34, 0.4, 0.11, 0.02, dark);
+    base.position.y = 0.035; g.add(base);
+    [-1, 1].forEach((sx) => {
+      const track = roundSlab(0.07, 0.42, 0.1, 0.02, unitMat(PAL.mid));
+      track.position.set(sx * 0.175, 0.005, 0); g.add(track);
+    });
+    const deck = roundSlab(0.26, 0.3, 0.05, 0.015, hull);
+    deck.position.y = 0.145; g.add(deck);
 
-    const pole = tubeMesh(0.007, 0.007, 0.28, dark, 6);
-    pole.position.set(0.12, 0.32, -0.14); g.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.08),
-      new THREE.MeshBasicMaterial({ color: accent, side: THREE.DoubleSide }));
-    flag.position.set(0.19, 0.42, -0.14); g.add(flag);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.115, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      unitMat(PAL.teal, { roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.55, flatShading: true })
+    );
+    dome.position.y = 0.19; g.add(dome);
+    const core = ballMesh(0.035, panelMat(0xbfefff));
+    core.position.set(0, 0.24, 0); g.add(core);
+
+    const crate = roundSlab(0.1, 0.1, 0.1, 0.01, unitMat(PAL.brown, { roughness: 0.95 }));
+    crate.position.set(0.13, 0.19, -0.06); g.add(crate);
+
+    const strip = roundSlab(0.13, 0.02, 0.035, 0.006, panelMat(PAL.green));
+    strip.position.set(-0.02, 0.16, 0.152); g.add(strip);
     return g;
   }
 
-  /** Боевой мех: гуманоидная платформа с наплечниками и пушками. */
+  /** Штурмовик: двуногий мех с розовым визором и белым щитом. */
   function makeTrooperMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(color);
-    const dark = unitMat(0x2a303a, { roughness: 0.7, metalness: 0.45 });
-    const glow = new THREE.MeshBasicMaterial({ color: accent });
+    const hull = unitMat(color, { roughness: 0.8 });
+    const dark = unitMat(PAL.dark);
+    const light = unitMat(PAL.light, { roughness: 0.7, metalness: 0.25 });
 
-    const pelvis = ballMesh(0.08, dark, 1.3, 0.8, 1);
-    pelvis.position.y = 0.19; g.add(pelvis);
     [-1, 1].forEach((sx) => {
-      const leg = tubeMesh(0.04, 0.048, 0.16, dark, 12);
-      leg.position.set(sx * 0.075, 0.09, 0); g.add(leg);
-      const foot = roundSlab(0.09, 0.13, 0.05, 0.02, dark);
-      foot.position.set(sx * 0.075, 0.0, 0.015); g.add(foot);
+      const leg = roundSlab(0.09, 0.11, 0.19, 0.014, dark);
+      leg.position.set(sx * 0.075, 0.02, 0); g.add(leg);
+      const knee = roundSlab(0.1, 0.08, 0.05, 0.012, hull);
+      knee.position.set(sx * 0.075, 0.11, 0.01); g.add(knee);
     });
-    const torso = roundSlab(0.2, 0.17, 0.22, 0.06, body);
-    torso.position.y = 0.21; g.add(torso);
-    const pack = roundSlab(0.15, 0.07, 0.11, 0.03, dark);
-    pack.position.set(0, 0.25, -0.125); g.add(pack);
-    const head = ballMesh(0.062, body, 1, 0.9, 1);
-    head.position.y = 0.465; g.add(head);
-    const visor = roundSlab(0.08, 0.018, 0.022, 0.008, glow);
-    visor.position.set(0, 0.47, 0.05); g.add(visor);
-    [-1, 1].forEach((sx) => {
-      const pad = ballMesh(0.058, body, 1, 0.9, 1);
-      pad.position.set(sx * 0.14, 0.365, 0); g.add(pad);
-      const barrel = tubeMesh(0.022, 0.024, 0.16, dark, 12);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(sx * 0.15, 0.305, 0.12); g.add(barrel);
-      const muzzle = ringMesh(0.028, 0.007, glow);
-      muzzle.position.set(sx * 0.15, 0.305, 0.2); g.add(muzzle);
-    });
+    const hips = roundSlab(0.2, 0.13, 0.06, 0.015, dark);
+    hips.position.y = 0.2; g.add(hips);
+
+    const torso = roundSlab(0.24, 0.17, 0.2, 0.02, hull);
+    torso.position.y = 0.24; g.add(torso);
+    const chest = roundSlab(0.11, 0.02, 0.09, 0.008, panelMat(PAL.red));
+    chest.position.set(0.02, 0.32, 0.09); g.add(chest);
+
+    const head = roundSlab(0.15, 0.12, 0.08, 0.012, dark);
+    head.position.set(0, 0.45, -0.01); g.add(head);
+    const eye = roundSlab(0.09, 0.02, 0.03, 0.005, panelMat(PAL.red));
+    eye.position.set(0, 0.465, 0.06); g.add(eye);
+
+    const shield = roundSlab(0.05, 0.13, 0.16, 0.012, light);
+    shield.position.set(-0.16, 0.31, 0.01); g.add(shield);
+    const gun = tubeMesh(0.018, 0.022, 0.16, dark, 8);
+    gun.rotation.x = Math.PI / 2;
+    gun.position.set(0.16, 0.3, 0.09); g.add(gun);
     return g;
   }
 
-  /** Мех на гусеницах: мех, экскаватор, рейдер. */
+  /** Тяжёлый мех: массивный корпус, янтарный визор, руки. */
   function makeMechMesh(color, accent, type) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.4, metalness: 0.6 });
-    const dark = unitMat(0x262c36, { roughness: 0.8, metalness: 0.3 });
-    const glow = new THREE.MeshBasicMaterial({ color: accent });
+    const hull = unitMat(color, { roughness: 0.8 });
+    const dark = unitMat(PAL.dark);
+    const steel = unitMat(PAL.steel, { roughness: 0.7, metalness: 0.3 });
 
-    const hull = roundSlab(0.3, 0.38, 0.14, 0.06, body);
-    hull.position.y = 0.1; g.add(hull);
-    const hatch = ballMesh(0.05, body, 1.2, 0.55, 1.2);
-    hatch.position.set(-0.08, 0.24, -0.1); g.add(hatch);
     [-1, 1].forEach((sx) => {
-      const track = roundSlab(0.08, 0.44, 0.11, 0.05, dark);
-      track.position.set(sx * 0.17, 0.005, 0); g.add(track);
+      const leg = roundSlab(0.11, 0.13, 0.2, 0.015, dark);
+      leg.position.set(sx * 0.09, 0.02, 0); g.add(leg);
     });
-    wheelSet(g, 0.045, 0.022, [-0.212, 0.212], [-0.14, 0, 0.14], unitMat(0x1c2129, { roughness: 0.9, metalness: 0.2 }));
+    const torso = roundSlab(0.3, 0.22, 0.26, 0.02, hull);
+    torso.position.y = 0.21; g.add(torso);
 
-    const turret = ballMesh(0.09, body, 1.25, 0.55, 1.15);
-    turret.position.y = 0.25; g.add(turret);
-    const mantlet = roundSlab(0.12, 0.09, 0.09, 0.025, dark);
-    mantlet.position.set(0, 0.23, 0.1); g.add(mantlet);
-    const barrel = tubeMesh(0.022, 0.028, 0.34, dark, 14);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.26, 0.22); g.add(barrel);
-    const muzzle = ringMesh(0.03, 0.007, glow);
-    muzzle.position.set(0, 0.26, 0.39); g.add(muzzle);
+    const visor = roundSlab(0.16, 0.02, 0.11, 0.01, panelMat(PAL.amber));
+    visor.position.set(-0.02, 0.32, 0.11); g.add(visor);
+    const brow = roundSlab(0.3, 0.06, 0.05, 0.012, dark);
+    brow.position.set(0, 0.38, 0.02); g.add(brow);
 
-    if (type === 'excavator') {
-      const arm1 = tubeMesh(0.018, 0.022, 0.17, dark, 10);
-      arm1.rotation.x = Math.PI / 3.4;
-      arm1.position.set(0.02, 0.33, 0.14); g.add(arm1);
-      const arm2 = tubeMesh(0.014, 0.016, 0.14, dark, 10);
-      arm2.rotation.x = -Math.PI / 4;
-      arm2.position.set(0.02, 0.26, 0.27); g.add(arm2);
-      const scoop = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.09, 14),
-        unitMat(0xffc35a, { metalness: 0.8, roughness: 0.28 }));
-      scoop.rotation.x = Math.PI;
-      scoop.position.set(0.02, 0.2, 0.33);
-      scoop.castShadow = true; g.add(scoop);
-    } else if (type === 'raider') {
+    [-1, 1].forEach((sx) => {
+      const shoulder = roundSlab(0.09, 0.14, 0.1, 0.015, steel);
+      shoulder.position.set(sx * 0.19, 0.34, 0); g.add(shoulder);
+      const arm = roundSlab(0.07, 0.09, 0.16, 0.012, dark);
+      arm.position.set(sx * 0.19, 0.17, 0.03); g.add(arm);
+    });
+    const pod = roundSlab(0.08, 0.12, 0.09, 0.012, dark);
+    pod.position.set(-0.14, 0.3, -0.11); g.add(pod);
+
+    if (type === 'raider') {
       [-1, 1].forEach((sx) => {
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.12, 10), dark);
-        spike.rotation.z = sx * Math.PI / 2.4;
-        spike.position.set(sx * 0.19, 0.24, -0.04);
-        spike.castShadow = true; g.add(spike);
+        const blade = roundSlab(0.14, 0.03, 0.03, 0.008, steel);
+        blade.position.set(sx * 0.2, 0.42, 0.02);
+        blade.rotation.z = sx * 0.5;
+        g.add(blade);
       });
-      const ember = ballMesh(0.032, new THREE.MeshBasicMaterial({ color: 0xff5a3d }));
-      ember.position.set(0, 0.35, -0.05); g.add(ember);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.11, 6), steel);
+      spike.position.set(0, 0.5, -0.05); spike.castShadow = true; g.add(spike);
+      const ember = ballMesh(0.022, panelMat(PAL.red));
+      ember.position.set(0.1, 0.34, 0.11); g.add(ember);
     }
     return g;
   }
 
-  /** Титан: тяжёлая двуногая платформа с ядром. */
+  /** Экскаватор: оранжевая кабина, стрела с белым ковшом, гусеницы. */
+  function makeExcavatorMesh(color, accent) {
+    const g = new THREE.Group();
+    const dark = unitMat(PAL.dark);
+    const orange = unitMat(PAL.orange, { roughness: 0.8 });
+
+    const base = roundSlab(0.32, 0.36, 0.1, 0.02, dark);
+    base.position.y = 0.03; g.add(base);
+    [-1, 1].forEach((sx) => {
+      const track = roundSlab(0.07, 0.38, 0.1, 0.02, unitMat(PAL.mid));
+      track.position.set(sx * 0.165, 0.0, 0); g.add(track);
+    });
+
+    const cabin = roundSlab(0.2, 0.2, 0.17, 0.02, orange);
+    cabin.position.set(-0.03, 0.13, -0.02); g.add(cabin);
+    const win = roundSlab(0.11, 0.02, 0.09, 0.008, panelMat(PAL.amber));
+    win.position.set(-0.03, 0.22, 0.08); g.add(win);
+
+    const boom = roundSlab(0.06, 0.22, 0.06, 0.01, orange);
+    boom.position.set(0.08, 0.24, 0.06);
+    boom.rotation.x = 0.55; g.add(boom);
+    const stick = roundSlab(0.05, 0.18, 0.05, 0.01, orange);
+    stick.position.set(0.08, 0.17, 0.2);
+    stick.rotation.x = -0.85; g.add(stick);
+
+    const bucket = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.1, 8), unitMat(PAL.white, { roughness: 0.6 }));
+    bucket.rotation.x = Math.PI;
+    bucket.position.set(0.08, 0.07, 0.27);
+    bucket.castShadow = true; g.add(bucket);
+
+    const lamp = ballMesh(0.018, panelMat(PAL.amber));
+    lamp.position.set(-0.1, 0.3, 0.02); g.add(lamp);
+    return g;
+  }
+
+  /** Титан: тяжёлая башня с зубцами и шипами. */
   function makeTitanMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.38, metalness: 0.65 });
-    const dark = unitMat(0x272d36, { roughness: 0.75, metalness: 0.4 });
-    const glow = new THREE.MeshBasicMaterial({ color: accent });
+    const dark = unitMat(PAL.dark, { roughness: 0.9 });
+    const mid = unitMat(PAL.mid, { roughness: 0.85 });
 
     [-1, 1].forEach((sx) => {
-      const leg = tubeMesh(0.07, 0.08, 0.28, dark, 14);
-      leg.position.set(sx * 0.13, 0.14, 0); g.add(leg);
-      const foot = roundSlab(0.14, 0.2, 0.07, 0.03, dark);
-      foot.position.set(sx * 0.13, 0.0, 0.02); g.add(foot);
+      const leg = roundSlab(0.13, 0.16, 0.24, 0.02, dark);
+      leg.position.set(sx * 0.11, 0.02, 0); g.add(leg);
     });
-    const hips = ballMesh(0.12, dark, 1.5, 0.7, 1);
-    hips.position.y = 0.29; g.add(hips);
-    const torso = roundSlab(0.4, 0.28, 0.28, 0.1, body);
-    torso.position.y = 0.32; g.add(torso);
-    const core = ballMesh(0.06, glow);
-    core.position.set(0, 0.46, 0.13); g.add(core);
-    const coreRing = ringMesh(0.075, 0.012, glow);
-    coreRing.position.set(0, 0.46, 0.13); g.add(coreRing);
-    const head = ballMesh(0.07, dark, 1.1, 0.85, 1);
-    head.position.y = 0.62; g.add(head);
-    const visor = roundSlab(0.085, 0.02, 0.024, 0.008, glow);
-    visor.position.set(0, 0.625, 0.062); g.add(visor);
-    [-1, 1].forEach((sx) => {
-      const shoulder = ballMesh(0.1, body, 1, 0.95, 1);
-      shoulder.position.set(sx * 0.235, 0.53, 0); g.add(shoulder);
-      const cannon = tubeMesh(0.042, 0.048, 0.28, dark, 14);
-      cannon.rotation.x = Math.PI / 2;
-      cannon.position.set(sx * 0.245, 0.5, 0.13); g.add(cannon);
-      const muzzle = ringMesh(0.05, 0.01, glow);
-      muzzle.position.set(sx * 0.245, 0.5, 0.27); g.add(muzzle);
+
+    const tower = roundSlab(0.36, 0.3, 0.42, 0.02, dark);
+    tower.position.y = 0.22; g.add(tower);
+    const belt = roundSlab(0.38, 0.32, 0.06, 0.015, mid);
+    belt.position.y = 0.34; g.add(belt);
+    const crown = roundSlab(0.34, 0.28, 0.12, 0.015, dark);
+    crown.position.y = 0.62; g.add(crown);
+
+    // зубцы по периметру
+    [[-0.14, 0.12], [0.14, 0.12], [-0.14, -0.12], [0.14, -0.12]].forEach((p) => {
+      const tooth = roundSlab(0.07, 0.07, 0.08, 0.008, dark);
+      tooth.position.set(p[0], 0.74, p[1]); g.add(tooth);
     });
+    // шипы
+    [[-0.15, 0.1], [0.15, 0.1], [-0.15, -0.1], [0.15, -0.1]].forEach((p) => {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 6), mid);
+      spike.position.set(p[0], 0.86, p[1]);
+      spike.castShadow = true; g.add(spike);
+    });
+
+    const light = roundSlab(0.08, 0.02, 0.07, 0.006, panelMat(PAL.white));
+    light.position.set(0, 0.52, 0.152); g.add(light);
+    const core = roundSlab(0.12, 0.02, 0.04, 0.006, panelMat(accent));
+    core.position.set(0, 0.28, 0.152); g.add(core);
+    const glow = ballMesh(0.028, panelMat(accent));
+    glow.position.set(0, 0.62, 0.15); g.add(glow);
     return g;
   }
 
-  /** Разведчик и савант: гладкий скутер с антенной. */
+  /** Разведчик: лёгкий корпус на тонких лапах, антенна. */
   function makeScoutMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.28, metalness: 0.68 });
-    const dark = unitMat(0x2a303a, { roughness: 0.7, metalness: 0.45 });
-    const glow = new THREE.MeshBasicMaterial({ color: accent });
+    const hull = unitMat(color, { roughness: 0.8 });
+    const dark = unitMat(PAL.dark);
+    const light = unitMat(PAL.light, { roughness: 0.7, metalness: 0.25 });
 
-    const hull = ballMesh(0.115, body, 1, 0.78, 2.15);
-    hull.position.y = 0.2; g.add(hull);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.1, 18), body);
-    nose.rotation.x = Math.PI / 2;
-    nose.position.set(0, 0.2, 0.26);
-    nose.castShadow = true; g.add(nose);
-    const canopy = ballMesh(0.05, unitMat(0x9fd8ff, { roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.6 }), 1, 0.75, 1.1);
-    canopy.position.set(0, 0.255, 0.05); g.add(canopy);
-    [-1, 1].forEach((sx) => {
-      const wing = roundSlab(0.13, 0.09, 0.012, 0.006, body);
-      wing.position.set(sx * 0.11, 0.19, -0.02);
-      wing.rotation.z = sx * 0.12;
-      g.add(wing);
+    const body = roundSlab(0.14, 0.16, 0.1, 0.015, hull);
+    body.position.y = 0.2; g.add(body);
+    const head = ballMesh(0.065, light, 1, 0.85, 1);
+    head.position.y = 0.3; g.add(head);
+    const eye = roundSlab(0.05, 0.02, 0.022, 0.004, panelMat(PAL.white));
+    eye.position.set(0, 0.31, 0.055); g.add(eye);
+
+    [0, 1, 2, 3].forEach((i) => {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const leg = tubeMesh(0.012, 0.016, 0.2, dark, 6);
+      leg.position.set(Math.cos(a) * 0.09, 0.1, Math.sin(a) * 0.09);
+      leg.rotation.z = Math.cos(a) * 0.45;
+      leg.rotation.x = -Math.sin(a) * 0.45;
+      g.add(leg);
+      const foot = roundSlab(0.05, 0.05, 0.02, 0.006, dark);
+      foot.position.set(Math.cos(a) * 0.15, 0.01, Math.sin(a) * 0.15);
+      g.add(foot);
     });
-    [-1, 1].forEach((sx) => {
-      const fin = roundSlab(0.018, 0.11, 0.085, 0.008, body);
-      fin.position.set(sx * 0.1, 0.15, -0.09);
-      fin.rotation.z = sx * 0.32;
-      g.add(fin);
-    });
-    const mast = tubeMesh(0.005, 0.005, 0.11, dark, 6);
-    mast.position.set(0, 0.33, -0.05); g.add(mast);
-    const dot = ballMesh(0.016, glow);
-    dot.position.set(0, 0.39, -0.05); g.add(dot);
+
+    const mast = tubeMesh(0.005, 0.005, 0.22, unitMat(PAL.steel), 5);
+    mast.position.set(0.03, 0.44, -0.03); g.add(mast);
+    const tip = ballMesh(0.014, panelMat(PAL.white));
+    tip.position.set(0.03, 0.56, -0.03); g.add(tip);
+    const lamp = ballMesh(0.016, panelMat(accent));
+    lamp.position.set(-0.05, 0.24, 0.03); g.add(lamp);
     return g;
   }
 
-  /** Медик: фургон с крестом и маячком. */
+  /** Медик: светлый фургон с голограммой и крестом. */
   function makeMedicMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(0xeef4fa, { roughness: 0.5, metalness: 0.25 });
-    const dark = unitMat(0x252b34, { roughness: 0.75, metalness: 0.35 });
-    const red = new THREE.MeshBasicMaterial({ color: 0xff2f45 });
+    const shell = unitMat(PAL.white, { roughness: 0.7, metalness: 0.15 });
+    const dark = unitMat(PAL.dark);
 
-    const hull = roundSlab(0.27, 0.34, 0.18, 0.07, body);
-    hull.position.y = 0.09; g.add(hull);
-    const dome = ballMesh(0.09, unitMat(color, { roughness: 0.3, metalness: 0.5 }), 1, 0.8, 1.1);
-    dome.position.set(0, 0.23, -0.06); g.add(dome);
-    const c1 = roundSlab(0.14, 0.045, 0.02, 0.006, red);
-    c1.position.set(0, 0.265, 0.03); g.add(c1);
-    const c2 = roundSlab(0.045, 0.14, 0.02, 0.006, red);
-    c2.position.set(0, 0.265, 0.03); g.add(c2);
-    const beacon = ballMesh(0.022, new THREE.MeshBasicMaterial({ color: 0xff5566 }));
-    beacon.position.set(0, 0.3, -0.12); g.add(beacon);
-    wheelSet(g, 0.065, 0.045, [-0.14, 0.14], [-0.11, 0.11], dark);
+    const body = roundSlab(0.28, 0.34, 0.2, 0.02, shell);
+    body.position.y = 0.08; g.add(body);
+    const roof = roundSlab(0.24, 0.28, 0.03, 0.015, unitMat(PAL.light, { roughness: 0.6 }));
+    roof.position.y = 0.28; g.add(roof);
+
+    const holo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      unitMat(PAL.teal, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.5, flatShading: true })
+    );
+    holo.position.set(0, 0.29, 0.02); g.add(holo);
+    const core = ballMesh(0.025, panelMat(0x9fe6ff));
+    core.position.set(0, 0.33, 0.02); g.add(core);
+
+    const c1 = roundSlab(0.11, 0.035, 0.02, 0.005, panelMat(PAL.red));
+    c1.position.set(0, 0.11, 0.172); g.add(c1);
+    const c2 = roundSlab(0.035, 0.11, 0.02, 0.005, panelMat(PAL.red));
+    c2.position.set(0, 0.11, 0.172); g.add(c2);
+
+    const base = ringMesh(0.15, 0.012, panelMat(accent));
+    base.rotation.x = Math.PI / 2;
+    base.position.y = 0.02; g.add(base);
+    wheelSet(g, 0.055, 0.04, [-0.14, 0.14], [-0.1, 0.1], dark);
     return g;
   }
 
-  /** Садовник: ровер с баком биомассы. */
-  function makeGardenerMesh(color, accent) {
-    const g = makeSettlerMesh(color, accent);
-    const tank = ballMesh(0.09, unitMat(0x6dffa0, { emissive: 0x1f7a45, emissiveIntensity: 0.8, roughness: 0.35 }));
-    tank.position.set(-0.1, 0.2, 0.06); g.add(tank);
-    return g;
-  }
-
-  /** Дрон: гладкий диск с кольцом и винтами. */
+  /** Дрон: кольцо с линзой, без корпуса. */
   function makeDroneMesh(color, accent) {
     const g = new THREE.Group();
-    const body = unitMat(color, { roughness: 0.3, metalness: 0.75 });
-    const dark = unitMat(0x2a303a, { roughness: 0.7, metalness: 0.5 });
+    const steel = unitMat(PAL.steel, { roughness: 0.6, metalness: 0.35 });
+    const dark = unitMat(PAL.dark);
 
-    const disc = tubeMesh(0.13, 0.1, 0.06, body, 24);
-    disc.position.y = 0.4; g.add(disc);
-    const dome = ballMesh(0.07, body, 1, 0.7, 1);
-    dome.position.y = 0.45; g.add(dome);
-    const ring = ringMesh(0.16, 0.014, new THREE.MeshBasicMaterial({ color: accent }));
+    const ring = ringMesh(0.17, 0.045, steel);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.4; g.add(ring);
+    ring.position.y = 0.42; g.add(ring);
+    const disc = tubeMesh(0.14, 0.14, 0.02, dark, 20);
+    disc.position.y = 0.42; g.add(disc);
+    const lens = ballMesh(0.045, panelMat(accent));
+    lens.scale.set(1, 0.5, 1);
+    lens.position.y = 0.44; g.add(lens);
+    const rim = ringMesh(0.1, 0.008, panelMat(PAL.teal));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.435; g.add(rim);
 
-    const rotors = [];
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const arm = tubeMesh(0.008, 0.008, 0.14, dark, 6);
-      arm.rotation.z = Math.PI / 2;
-      arm.rotation.y = -a;
-      arm.position.set(Math.cos(a) * 0.1, 0.4, Math.sin(a) * 0.1);
-      g.add(arm);
-      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.006, 14), dark);
-      rotor.position.set(Math.cos(a) * 0.18, 0.41, Math.sin(a) * 0.18);
-      g.add(rotor);
-      rotors.push(rotor);
-    }
-    g.userData.rotors = rotors;
+    [-1, 1].forEach((sx) => {
+      const fin = roundSlab(0.05, 0.1, 0.02, 0.006, steel);
+      fin.position.set(sx * 0.2, 0.42, 0);
+      fin.rotation.z = sx * 0.3; g.add(fin);
+    });
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+    beam.position.y = 0.3; beam.rotation.x = Math.PI; g.add(beam);
+    return g;
+  }
 
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 14, 1, true),
-      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
-    beam.position.y = 0.26; beam.rotation.x = Math.PI; g.add(beam);
+  /** Савант: монолит-цилиндр на кольце, антенна. */
+  function makeSavantMesh(color, accent) {
+    const g = new THREE.Group();
+    const steel = unitMat(PAL.steel, { roughness: 0.65, metalness: 0.3 });
+    const dark = unitMat(PAL.dark);
+
+    const base = ringMesh(0.15, 0.035, steel);
+    base.rotation.x = Math.PI / 2;
+    base.position.y = 0.04; g.add(base);
+    const plinth = tubeMesh(0.13, 0.14, 0.05, dark, 14);
+    plinth.position.y = 0.055; g.add(plinth);
+
+    const column = tubeMesh(0.095, 0.1, 0.36, unitMat(PAL.teal, { roughness: 0.3, metalness: 0.25 }), 14);
+    column.position.y = 0.26; g.add(column);
+    const cap = tubeMesh(0.1, 0.1, 0.03, steel, 14);
+    cap.position.y = 0.45; g.add(cap);
+
+    const band = ringMesh(0.1, 0.008, panelMat(accent));
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.3; g.add(band);
+    const core = ballMesh(0.03, panelMat(accent));
+    core.position.y = 0.47; g.add(core);
+
+    const mast = tubeMesh(0.005, 0.005, 0.16, steel, 5);
+    mast.position.set(0.02, 0.55, 0); g.add(mast);
+    const tip = ballMesh(0.014, panelMat(PAL.white));
+    tip.position.set(0.02, 0.64, 0); g.add(tip);
+    return g;
+  }
+
+  /** Садовник: зелёный корпус с листьями и белой полосой. */
+  function makeGardenerMesh(color, accent) {
+    const g = new THREE.Group();
+    const green = unitMat(PAL.green, { roughness: 0.85 });
+    const dark = unitMat(PAL.dark);
+
+    [-1, 1].forEach((sx) => {
+      const boot = roundSlab(0.07, 0.09, 0.12, 0.012, unitMat(PAL.brown, { roughness: 0.95 }));
+      boot.position.set(sx * 0.06, 0.01, 0); g.add(boot);
+    });
+    const body = ballMesh(0.14, green, 1.05, 1.1, 1);
+    body.position.y = 0.22; g.add(body);
+    const visor = roundSlab(0.1, 0.02, 0.03, 0.006, panelMat(PAL.white));
+    visor.position.set(0, 0.25, 0.12); g.add(visor);
+
+    [[-0.06, 0.36, 0.02, 0.5], [0.07, 0.37, -0.02, -0.6], [0, 0.38, 0.06, 0.1]].forEach((p) => {
+      const leaf = roundSlab(0.11, 0.07, 0.012, 0.005, unitMat(0x3f7a35, { roughness: 0.9 }));
+      leaf.position.set(p[0], p[1], p[2]);
+      leaf.rotation.z = p[3];
+      g.add(leaf);
+    });
+    const pack = roundSlab(0.08, 0.09, 0.1, 0.012, unitMat(PAL.brown, { roughness: 0.95 }));
+    pack.position.set(0.1, 0.2, -0.08); g.add(pack);
+    const lamp = ballMesh(0.016, panelMat(accent));
+    lamp.position.set(-0.09, 0.3, 0.05); g.add(lamp);
     return g;
   }
 
@@ -5644,11 +5761,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (type === 'worker' || type === 'engineer') g = makeWorkerMesh(color, accent, type);
     else if (type === 'settler') g = makeSettlerMesh(color, accent);
     else if (type === 'trooper') g = makeTrooperMesh(color, accent);
-    else if (type === 'mech' || type === 'excavator' || type === 'raider') g = makeMechMesh(color, accent, type);
+    else if (type === 'mech' || type === 'raider') g = makeMechMesh(color, accent, type);
+    else if (type === 'excavator') g = makeExcavatorMesh(color, accent);
     else if (type === 'titan') g = makeTitanMesh(color, accent);
     else if (type === 'drone') g = makeDroneMesh(color, accent);
     else if (type === 'medic') g = makeMedicMesh(color, accent);
-    else if (type === 'scout' || type === 'savant') g = makeScoutMesh(color, accent);
+    else if (type === 'scout') g = makeScoutMesh(color, accent);
+    else if (type === 'savant') g = makeSavantMesh(color, accent);
     else if (type === 'gardener') g = makeGardenerMesh(color, accent);
     else g = makeSettlerMesh(color, accent);
     if (ringColor !== undefined && ringColor !== null) g.add(teamRing(ringColor));
@@ -5765,7 +5884,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (!mesh) {
         const team = (!u.owner || u.owner === 'player') ? TEAM.player : TEAM.rival;
         mesh = makeUnitMesh(u.type, team.body, team.accent, team.ring);
-        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2);
+        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.4);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
         const w0 = H.worldPos(u.col, u.row);
@@ -9111,7 +9230,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.4.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.5.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
