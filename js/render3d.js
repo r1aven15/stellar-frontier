@@ -15,7 +15,7 @@
   const TRIS_PER_TILE = 18;    // 6 верх + 12 боковых
   const BASE_Y = -1.7;
   const WATER_Y = 0.15;
-  const FOG_COLOR = new THREE.Color(0x070d1a);
+  const FOG_COLOR = new THREE.Color(0x101d33);
 
   let scene = null;
   let renderer = null;
@@ -158,7 +158,7 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputEncoding = THREE.sRGBEncoding;
 
     scene = new THREE.Scene();
@@ -169,7 +169,7 @@
 
     // Свет
     scene.add(new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 1.08);
+    const sun = new THREE.DirectionalLight(0xfff2d8, 1.0);
     sun.position.set(16, 26, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -235,7 +235,7 @@
 
     if (THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
-        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.42, 0.72, 0.86
+        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.16, 0.45, 0.95
       );
       composer.addPass(bloomPass);
     }
@@ -475,7 +475,7 @@
     fogAmt = new Float32Array(N);
     fogTarget = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.55 : 0.96);
+      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
       fogTarget[i] = fogAmt[i];
       writeTileColor(state, i);
     }
@@ -491,6 +491,7 @@
     const colAttr = terrainGeo.attributes.color;
     const v = i * VERTS_PER_TILE;
     const base = baseOf(state, t);
+    base.offsetHSL(0, 0.13, -0.035);   // больше цвета и чуть глубже — карта не выглядит выцветшей
     const nb = neighborColor(state, t);
     const fog = fogAmt[i];
     const tmp = new THREE.Color();
@@ -721,7 +722,7 @@
     const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
       if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
-      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.55 : 0.96);
+      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
     }
     const hash = state.fog.join('');
     if (hash !== lastFogHash) {
@@ -1263,6 +1264,7 @@
       let mesh = unitMeshes[u.id];
       if (!mesh) {
         mesh = makeUnitMesh(u.type, 0xd8ecf8);
+        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.2);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
         const w0 = H.worldPos(u.col, u.row);
@@ -1326,6 +1328,7 @@
         new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
       glow.position.y = 0.26; g.add(glow);
       g.userData.glow = glow;
+      g.scale.setScalar(1.4);
       g.position.set(w.x, tileTopY(tile), w.z);
       turretGroup.add(g);
     });
@@ -1336,7 +1339,8 @@
 
   function syncImprovements(state) {
     const list = state.tiles.filter((t) => t.improve);
-    const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':' + (t.improve.done ? 1 : 0)).join('|');
+    const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':'
+      + (t.improve.done ? 1 : 0) + ':' + (t.improve.lvl || 1) + ':' + (t.improve.upgrading ? 1 : 0)).join('|');
     if (hash === improveHash) return;
     improveHash = hash;
 
@@ -1353,6 +1357,7 @@
       const y = tileTopY(t);
       const g = new THREE.Group();
       const key = t.improve.key;
+      const lvl = t.improve.lvl || 1;
 
       if (key === 'farm') {
         const pad = new THREE.Mesh(
@@ -1407,10 +1412,73 @@
         g.add(panel);
       }
 
-      if (!t.improve.done) {
+      // Уровень 2: дополнительный модуль, уровень 3: ещё один + свечение.
+      if (lvl >= 2) {
+        if (key === 'farm') {
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: 0x9ef2c0, transparent: true, opacity: 0.5,
+              roughness: 0.15, metalness: 0.1, emissive: 0x2f9a6a, emissiveIntensity: 0.45 })
+          );
+          dome.scale.y = 0.6;
+          dome.position.set(0.02, 0.03, -0.06);
+          g.add(dome);
+        } else if (key === 'mine') {
+          const d2 = new THREE.Mesh(
+            new THREE.ConeGeometry(0.18, 0.36, 4, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0xc9a25a, roughness: 0.5, metalness: 0.6,
+              flatShading: true, side: THREE.DoubleSide })
+          );
+          d2.position.set(0.24, 0.2, 0.06);
+          d2.castShadow = true;
+          g.add(d2);
+        } else {
+          const panel2 = new THREE.Mesh(
+            new THREE.BoxGeometry(0.44, 0.02, 0.3),
+            new THREE.MeshStandardMaterial({ color: 0x3f74c4, roughness: 0.2, metalness: 0.65,
+              emissive: 0x2557a8, emissiveIntensity: 0.9 })
+          );
+          panel2.position.set(0.05, 0.34, 0.28);
+          panel2.rotation.x = 0.45;
+          g.add(panel2);
+        }
+      }
+      if (lvl >= 3) {
+        const crown = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.1, 0),
+          new THREE.MeshBasicMaterial({ color: key === 'farm' ? 0x9dff6a : key === 'mine' ? 0xffc35a : 0x7fe8ff })
+        );
+        crown.position.y = key === 'mine' ? 0.66 : 0.52;
+        crown.userData.spin = true;
+        g.add(crown);
+        const glowRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.44, 0.5, 6),
+          new THREE.MeshBasicMaterial({ color: 0x9dff6a, transparent: true, opacity: 0.45,
+            side: THREE.DoubleSide, depthWrite: false })
+        );
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.rotation.z = Math.PI / 6;
+        glowRing.position.y = 0.05;
+        g.add(glowRing);
+      }
+
+      // Бейдж уровня: светящиеся точки по краю гекса.
+      if (lvl > 1) {
+        for (let i = 0; i < lvl; i++) {
+          const dot = new THREE.Mesh(
+            new THREE.BoxGeometry(0.07, 0.05, 0.07),
+            new THREE.MeshBasicMaterial({ color: lvl === 2 ? 0xffd166 : 0x7fe8ff })
+          );
+          dot.position.set(-0.16 + i * 0.16, 0.05, 0.62);
+          g.add(dot);
+        }
+      }
+
+      if (!t.improve.done || t.improve.upgrading) {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.5, 0.6, 6),
-          new THREE.MeshBasicMaterial({ color: 0xffc35a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color: t.improve.upgrading ? 0x7fe8ff : 0xffc35a,
+            transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
         );
         ring.rotation.x = -Math.PI / 2;
         ring.rotation.z = Math.PI / 6;
@@ -1623,11 +1691,15 @@
       });
     }
 
-    // Кольца строящихся объектов
+    // Кольца строящихся объектов + вращение «короны» улучшенных построек
     improveGroup.children.forEach((g, i) => {
       g.children.forEach((c) => {
         if (c.userData && c.userData.working) {
           c.material.opacity = 0.35 + Math.sin(time * 4 + i) * 0.3;
+        }
+        if (c.userData && c.userData.spin) {
+          c.rotation.y += dt * 1.4;
+          c.position.y += Math.sin(time * 2 + i) * 0.0007;
         }
       });
     });

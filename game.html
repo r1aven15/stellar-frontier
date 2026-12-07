@@ -1941,6 +1941,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     COLS: 14,
     ROWS: 12,
     HEX: 1.0,                 // радиус описанной окружности гекса
+    UNIT_SCALE: 2.0,          // юниты крупнее, чтобы их не прятали постройки
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
@@ -2090,10 +2091,34 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Улучшения гексов (строятся рабочими). */
   const IMPROVEMENTS = {
-    farm:  { name: 'Ферма',    icon: '🌾', cost: { metal: 6 },  turns: 2, on: ['desert', 'biome', 'toxic'], yield: { food: 3 }, desc: '+3 еды каждый ход' },
-    mine:  { name: 'Шахта',    icon: '⛏️', cost: { metal: 8 },  turns: 2, on: ['rock', 'vein', 'crater'],  yield: { metal: 3 }, desc: '+3 металла каждый ход' },
-    solar: { name: 'Генератор', icon: '🔆', cost: { metal: 10 }, turns: 3, on: '*',                           yield: { sci: 1, energy: 2 }, desc: '+1 наука, +2 энергии' }
+    farm: {
+      name: 'Ферма', icon: '🌾', cost: { metal: 6 }, turns: 2, on: ['desert', 'biome', 'toxic'],
+      yield: { food: 3 }, desc: '+3 еды каждый ход',
+      up: [
+        { name: 'Гидропоника', icon: '🌱', cost: { metal: 16, bio: 8 }, turns: 2, yield: { food: 7 }, desc: '+7 еды каждый ход' },
+        { name: 'Агрокомплекс', icon: '🏭', cost: { metal: 30, sci: 8 }, turns: 3, yield: { food: 12 }, desc: '+12 еды каждый ход' }
+      ]
+    },
+    mine: {
+      name: 'Шахта', icon: '⛏️', cost: { metal: 8 }, turns: 2, on: ['rock', 'vein', 'crater'],
+      yield: { metal: 3 }, desc: '+3 металла каждый ход',
+      up: [
+        { name: 'Буровая', icon: '🛢️', cost: { metal: 18 }, turns: 2, yield: { metal: 7 }, desc: '+7 металла каждый ход' },
+        { name: 'Глубинный карьер', icon: '🏗️', cost: { metal: 34, sci: 6 }, turns: 3, yield: { metal: 12 }, desc: '+12 металла каждый ход' }
+      ]
+    },
+    solar: {
+      name: 'Генератор', icon: '🔆', cost: { metal: 10 }, turns: 3, on: '*',
+      yield: { sci: 1, energy: 2 }, desc: '+1 наука, +2 энергии',
+      up: [
+        { name: 'Реактор', icon: '⚡', cost: { metal: 20, sci: 6 }, turns: 2, yield: { sci: 2, energy: 5 }, desc: '+2 науки, +5 энергии' },
+        { name: 'Сингулярный реактор', icon: '🌀', cost: { metal: 40, sci: 14 }, turns: 3, yield: { sci: 4, energy: 9 }, desc: '+4 науки, +9 энергии' }
+      ]
+    }
   };
+
+  /** Общая шкала уровней построек. */
+  const IMPROVE_MAX_LEVEL = 3;
 
   const BUILDINGS = {
     farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход' },
@@ -2365,6 +2390,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   SF.UNITS = UNITS;
   SF.IMPROVEMENTS = IMPROVEMENTS;
+  SF.IMPROVE_MAX_LEVEL = IMPROVE_MAX_LEVEL;
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.COLONY_LEVELS = COLONY_LEVELS;
@@ -2982,12 +3008,65 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return { ok: true };
   }
 
+  /** Что сейчас стоит на гексе: имя, уровень, доход. */
+  function improveSpec(tile) {
+    const im = tile && tile.improve;
+    if (!im) return null;
+    const I = SF.IMPROVEMENTS[im.key];
+    if (!I) return null;
+    const lvl = im.lvl || 1;
+    const ups = I.up || [];
+    if (lvl <= 1) {
+      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: I.yield || {}, desc: I.desc || '' };
+    }
+    const u = ups[Math.min(lvl - 2, ups.length - 1)];
+    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: u.yield || {}, desc: u.desc || '' };
+  }
+
+  /** Следующий уровень постройки или null, если максимум. */
+  function improveNext(tile) {
+    const im = tile && tile.improve;
+    if (!im) return null;
+    const I = SF.IMPROVEMENTS[im.key];
+    const lvl = im.lvl || 1;
+    const ups = (I && I.up) || [];
+    if (lvl - 1 >= ups.length) return null;
+    const u = ups[lvl - 1];
+    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: u.yield || {}, desc: u.desc || '' };
+  }
+
+  /** Улучшение постройки на гексе юнита. */
+  function upgradeImprovement(state, unit) {
+    if (!unit) return { ok: false, message: 'Нет юнита' };
+    const canBuild = ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('improve') >= 0;
+    if (!canBuild) return { ok: false, message: 'Нужен рабочий или инженер' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал' };
+    const t = tileAt(state, unit.col, unit.row);
+    if (!t || !t.improve) return { ok: false, message: 'Здесь нет постройки' };
+    if (!t.improve.done) return { ok: false, message: 'Сначала достройте' };
+    if (t.improve.upgrading) return { ok: false, message: 'Уже улучшается' };
+    const next = improveNext(t);
+    if (!next) return { ok: false, message: 'Максимальный уровень' };
+    if (!state.admin) {
+      for (const k in next.cost) if ((state.res[k] || 0) < next.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+      for (const k in next.cost) state.res[k] -= next.cost[k];
+    }
+    const turns = unit.type === 'engineer' ? Math.max(1, next.turns - 1) : next.turns;
+    t.improve.upgrading = true;
+    t.improve.left = turns;
+    t.improve.total = turns;
+    unit.moves = 0;
+    log(state, `⬆ ${next.name}: улучшение (${turns} х.)`);
+    return { ok: true, message: `⬆ ${next.name}: ${turns} х.` };
+  }
+
   /** Строительство улучшения рабочим на его гексе. */
   function buildImprovement(state, unit, key) {
     const I = SF.IMPROVEMENTS[key];
     if (!I) return { ok: false, message: 'Неизвестное улучшение' };
-    if (!unit || unit.type !== 'worker') return { ok: false, message: 'Нужен рабочий' };
-    if (unit.moves <= 0) return { ok: false, message: 'Рабочий уже действовал' };
+    const canBuild = unit && ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('improve') >= 0;
+    if (!canBuild) return { ok: false, message: 'Нужен рабочий или инженер' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал' };
     const t = tileAt(state, unit.col, unit.row);
     if (!t) return { ok: false, message: 'Нет гекса' };
     if (t.improve) return { ok: false, message: 'Здесь уже есть постройка' };
@@ -2997,9 +3076,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if ((state.res[k] || 0) < I.cost[k]) return { ok: false, message: 'Нужно ' + I.cost[k] + ' ⛓' };
     }
     for (const k in I.cost) state.res[k] -= I.cost[k];
-    t.improve = { key, left: I.turns, total: I.turns };
+    const turns = unit.type === 'engineer' ? Math.max(1, I.turns - 1) : I.turns;
+    t.improve = { key, lvl: 1, left: turns, total: turns };
     unit.moves = 0;
-    log(state, `${I.icon} ${I.name}: строительство (${I.turns} х.)`);
+    log(state, `${I.icon} ${I.name}: строительство (${turns} х.)`);
     return { ok: true };
   }
 
@@ -3080,7 +3160,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     (state.outposts || []).forEach((o) => { n += 8 + o.pop * 2; });
     n += (state.techs || []).length * 6;
-    n += state.tiles.filter((t) => t.improve && t.improve.done).length * 3;
+    n += state.tiles.filter((t) => t.improve && t.improve.done).reduce((a, t) => a + 3 + ((t.improve.lvl || 1) - 1) * 2, 0);
     n += state.tiles.filter((t) => t.type === 'biome' || t.type === 'ocean').length;
     return n;
   }
@@ -3658,11 +3738,24 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     // 1b. Рабочие: улучшения гексов.
     state.tiles.forEach((t) => {
-      if (!t.improve || t.improve.done) return;
-      t.improve.left--;
-      if (t.improve.left <= 0) {
-        t.improve.done = true;
-        log(state, `${SF.IMPROVEMENTS[t.improve.key].icon} ${SF.IMPROVEMENTS[t.improve.key].name} построена`);
+      const im = t.improve;
+      if (!im) return;
+      if (im.upgrading) {
+        im.left--;
+        if (im.left <= 0) {
+          im.upgrading = false;
+          im.lvl = (im.lvl || 1) + 1;
+          const sp = improveSpec(t);
+          log(state, `⬆ ${sp.icon} ${sp.name} (ур. ${sp.lvl}) готова`);
+        }
+        return;
+      }
+      if (im.done) return;
+      im.left--;
+      if (im.left <= 0) {
+        im.done = true;
+        const sp = improveSpec(t);
+        log(state, `${sp.icon} ${sp.name} построена`);
       }
     });
 
@@ -3670,7 +3763,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     state.tiles.forEach((t) => {
       if (!t.improve || !t.improve.done) return;
       if (t.improve.owner && t.improve.owner !== 'player') return;
-      const y = SF.IMPROVEMENTS[t.improve.key].yield || {};
+      const y = (improveSpec(t) || {}).yield || {};
       const M = ecoMul(state);
       if (y.food) state.res.bio += Math.round(y.food * 0.5 * M.bio);
       if (y.metal) state.res.metal += Math.round(y.metal * M.metal);
@@ -3934,6 +4027,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    improveSpec, improveNext, upgradeImprovement,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
@@ -4233,7 +4327,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const TRIS_PER_TILE = 18;    // 6 верх + 12 боковых
   const BASE_Y = -1.7;
   const WATER_Y = 0.15;
-  const FOG_COLOR = new THREE.Color(0x070d1a);
+  const FOG_COLOR = new THREE.Color(0x101d33);
 
   let scene = null;
   let renderer = null;
@@ -4376,7 +4470,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputEncoding = THREE.sRGBEncoding;
 
     scene = new THREE.Scene();
@@ -4387,7 +4481,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     // Свет
     scene.add(new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 1.08);
+    const sun = new THREE.DirectionalLight(0xfff2d8, 1.0);
     sun.position.set(16, 26, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -4453,7 +4547,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     if (THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
-        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.42, 0.72, 0.86
+        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.16, 0.45, 0.95
       );
       composer.addPass(bloomPass);
     }
@@ -4693,7 +4787,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     fogAmt = new Float32Array(N);
     fogTarget = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.55 : 0.96);
+      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
       fogTarget[i] = fogAmt[i];
       writeTileColor(state, i);
     }
@@ -4709,6 +4803,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const colAttr = terrainGeo.attributes.color;
     const v = i * VERTS_PER_TILE;
     const base = baseOf(state, t);
+    base.offsetHSL(0, 0.13, -0.035);   // больше цвета и чуть глубже — карта не выглядит выцветшей
     const nb = neighborColor(state, t);
     const fog = fogAmt[i];
     const tmp = new THREE.Color();
@@ -4939,7 +5034,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
       if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
-      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.55 : 0.96);
+      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
     }
     const hash = state.fog.join('');
     if (hash !== lastFogHash) {
@@ -5481,6 +5576,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       let mesh = unitMeshes[u.id];
       if (!mesh) {
         mesh = makeUnitMesh(u.type, 0xd8ecf8);
+        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.2);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
         const w0 = H.worldPos(u.col, u.row);
@@ -5544,6 +5640,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
       glow.position.y = 0.26; g.add(glow);
       g.userData.glow = glow;
+      g.scale.setScalar(1.4);
       g.position.set(w.x, tileTopY(tile), w.z);
       turretGroup.add(g);
     });
@@ -5554,7 +5651,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function syncImprovements(state) {
     const list = state.tiles.filter((t) => t.improve);
-    const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':' + (t.improve.done ? 1 : 0)).join('|');
+    const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':'
+      + (t.improve.done ? 1 : 0) + ':' + (t.improve.lvl || 1) + ':' + (t.improve.upgrading ? 1 : 0)).join('|');
     if (hash === improveHash) return;
     improveHash = hash;
 
@@ -5571,6 +5669,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const y = tileTopY(t);
       const g = new THREE.Group();
       const key = t.improve.key;
+      const lvl = t.improve.lvl || 1;
 
       if (key === 'farm') {
         const pad = new THREE.Mesh(
@@ -5625,10 +5724,73 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         g.add(panel);
       }
 
-      if (!t.improve.done) {
+      // Уровень 2: дополнительный модуль, уровень 3: ещё один + свечение.
+      if (lvl >= 2) {
+        if (key === 'farm') {
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: 0x9ef2c0, transparent: true, opacity: 0.5,
+              roughness: 0.15, metalness: 0.1, emissive: 0x2f9a6a, emissiveIntensity: 0.45 })
+          );
+          dome.scale.y = 0.6;
+          dome.position.set(0.02, 0.03, -0.06);
+          g.add(dome);
+        } else if (key === 'mine') {
+          const d2 = new THREE.Mesh(
+            new THREE.ConeGeometry(0.18, 0.36, 4, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0xc9a25a, roughness: 0.5, metalness: 0.6,
+              flatShading: true, side: THREE.DoubleSide })
+          );
+          d2.position.set(0.24, 0.2, 0.06);
+          d2.castShadow = true;
+          g.add(d2);
+        } else {
+          const panel2 = new THREE.Mesh(
+            new THREE.BoxGeometry(0.44, 0.02, 0.3),
+            new THREE.MeshStandardMaterial({ color: 0x3f74c4, roughness: 0.2, metalness: 0.65,
+              emissive: 0x2557a8, emissiveIntensity: 0.9 })
+          );
+          panel2.position.set(0.05, 0.34, 0.28);
+          panel2.rotation.x = 0.45;
+          g.add(panel2);
+        }
+      }
+      if (lvl >= 3) {
+        const crown = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.1, 0),
+          new THREE.MeshBasicMaterial({ color: key === 'farm' ? 0x9dff6a : key === 'mine' ? 0xffc35a : 0x7fe8ff })
+        );
+        crown.position.y = key === 'mine' ? 0.66 : 0.52;
+        crown.userData.spin = true;
+        g.add(crown);
+        const glowRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.44, 0.5, 6),
+          new THREE.MeshBasicMaterial({ color: 0x9dff6a, transparent: true, opacity: 0.45,
+            side: THREE.DoubleSide, depthWrite: false })
+        );
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.rotation.z = Math.PI / 6;
+        glowRing.position.y = 0.05;
+        g.add(glowRing);
+      }
+
+      // Бейдж уровня: светящиеся точки по краю гекса.
+      if (lvl > 1) {
+        for (let i = 0; i < lvl; i++) {
+          const dot = new THREE.Mesh(
+            new THREE.BoxGeometry(0.07, 0.05, 0.07),
+            new THREE.MeshBasicMaterial({ color: lvl === 2 ? 0xffd166 : 0x7fe8ff })
+          );
+          dot.position.set(-0.16 + i * 0.16, 0.05, 0.62);
+          g.add(dot);
+        }
+      }
+
+      if (!t.improve.done || t.improve.upgrading) {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.5, 0.6, 6),
-          new THREE.MeshBasicMaterial({ color: 0xffc35a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color: t.improve.upgrading ? 0x7fe8ff : 0xffc35a,
+            transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
         );
         ring.rotation.x = -Math.PI / 2;
         ring.rotation.z = Math.PI / 6;
@@ -5841,11 +6003,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
     }
 
-    // Кольца строящихся объектов
+    // Кольца строящихся объектов + вращение «короны» улучшенных построек
     improveGroup.children.forEach((g, i) => {
       g.children.forEach((c) => {
         if (c.userData && c.userData.working) {
           c.material.opacity = 0.35 + Math.sin(time * 4 + i) * 0.3;
+        }
+        if (c.userData && c.userData.spin) {
+          c.rotation.y += dt * 1.4;
+          c.position.y += Math.sin(time * 2 + i) * 0.0007;
         }
       });
     });
@@ -7511,6 +7677,21 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Колонист основывает новое поселение. */
+  /** Улучшение уже построенной фермы/шахты/генератора. */
+  function upgradeImprove() {
+    const st = game.state;
+    if (!st || !game.unit) return;
+    const res = SF.state.upgradeImprovement(st, game.unit);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.syncImprovements(st);
+    SF.render3d.burstAt(game.unit.col, game.unit.row, 0xffc35a, 16);
+    selectUnit(game.unit);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
   /** Ролевое действие юнита (турель, ремонт, добыча, разведка, лечение...). */
   function useAbility(key) {
     const st = game.state;
@@ -7740,7 +7921,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
@@ -8086,6 +8267,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>`;
     }
 
+    let improveHtml = '';
+    if (tile.improve) {
+      const sp = SF.state.improveSpec(tile);
+      const st = tile.improve.upgrading ? 'улучшается' : (tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.');
+      improveHtml = `<div class="tp-work">${sp.icon} <b>${sp.name}</b> · ур. ${sp.lvl}/${sp.max} — ${st}</div>`;
+    }
+
     let actionsHtml = '';
     Object.keys(ACTIONS).forEach((key) => {
       const A = ACTIONS[key];
@@ -8125,6 +8313,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
+      ${improveHtml}
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
@@ -8303,25 +8492,44 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     let body = '';
 
     if (has('improve')) {
-      const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
-        const I = SF.IMPROVEMENTS[k];
-        return I.on === '*' || I.on.indexOf(tile.type) >= 0;
-      });
-      body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
-        <div class="acts">${options.map((k) => {
-          const I = SF.IMPROVEMENTS[k];
-          const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
-          const busy = !!tile.improve;
-          const off = busy || unit.moves <= 0 || !afford;
-          return `<button class="act ${off ? 'off' : ''}" data-improve="${k}" title="${I.desc}">
-            <span class="act-i">${I.icon}</span><span class="act-n">${I.name}</span>
-            <span class="act-c">${costText(I.cost)} · ${I.turns}х</span></button>`;
-        }).join('')}</div>`;
-      if (tile.improve) {
-        const I = SF.IMPROVEMENTS[tile.improve.key];
-        body += `<div class="tp-work">${I.icon} ${I.name}: ${tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.'}</div>`;
+      const im = tile.improve;
+      if (im) {
+        const sp = SF.state.improveSpec(tile);
+        const next = SF.state.improveNext(tile);
+        body += `<div class="tp-sec">ПОСТРОЙКА НА ГЕКСЕ</div>
+          <div class="tp-work">${sp.icon} <b>${sp.name}</b> · ур. ${sp.lvl}/${sp.max}<br>
+          <small>${sp.desc}</small></div>`;
+        if (im.upgrading) {
+          body += `<div class="tp-work">⏳ Улучшение: осталось ${im.left} х.</div>`;
+        } else if (!im.done) {
+          body += `<div class="tp-work">🏗 Строится: осталось ${im.left} х.</div>`;
+        } else if (next) {
+          const afford = Object.keys(next.cost).every((r) => (state.res[r] || 0) >= next.cost[r]);
+          const off = unit.moves <= 0 || !afford;
+          const turns = unit.type === 'engineer' ? Math.max(1, next.turns - 1) : next.turns;
+          body += `<div class="acts"><button class="act ${off ? 'off' : ''}" data-upgrade="1" title="${next.desc}">
+            <span class="act-i">⬆</span><span class="act-n">Улучшить: ${next.name}</span>
+            <span class="act-c">${costText(next.cost)} · ${turns}х</span></button></div>
+            <div class="tp-hint">${next.desc}</div>`;
+        } else {
+          body += `<div class="tp-work">🏆 Максимальный уровень</div>`;
+        }
       } else {
-        body += `<div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
+        const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
+          const I = SF.IMPROVEMENTS[k];
+          return I.on === '*' || I.on.indexOf(tile.type) >= 0;
+        });
+        body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+          <div class="acts">${options.map((k) => {
+            const I = SF.IMPROVEMENTS[k];
+            const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
+            const off = unit.moves <= 0 || !afford;
+            const turns = unit.type === 'engineer' ? Math.max(1, I.turns - 1) : I.turns;
+            return `<button class="act ${off ? 'off' : ''}" data-improve="${k}" title="${I.desc}">
+              <span class="act-i">${I.icon}</span><span class="act-n">${I.name}</span>
+              <span class="act-c">${costText(I.cost)} · ${turns}х</span></button>`;
+          }).join('')}</div>
+          <div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
       }
     }
 
@@ -8384,6 +8592,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     };
     rp.querySelectorAll('[data-improve]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.buildImprove(el.getAttribute('data-improve')); };
+    });
+    rp.querySelectorAll('[data-upgrade]').forEach((el) => {
+      el.onclick = () => { if (!el.classList.contains('off')) SF.game.upgradeImprove(); };
     });
     rp.querySelectorAll('[data-atk]').forEach((el) => {
       el.onclick = () => {
@@ -8685,7 +8896,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.2.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.3.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -8717,6 +8928,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <p><b>4. Крути рулетку.</b> На карте 8 аномалий — наступи любым юнитом или кораблём и получи бонус: ресурсы, кристаллы, технологию или юнита.</p>
           <p><b>5. Строй космодром</b> (эпоха Индустрия + технология «Орбитальная верфь») и лети к следующей планете с резервом.</p>
           <p><b>6. Коды:</b> 🎁 в меню — промокоды. <code>ADMIN</code> — админ-режим для тестов: ресурсы, кристаллы, бесплатные покупки.</p>
+        </div>
+        <div class="help-list">
+          <p><b>Постройки качаются.</b> Ферма, шахта и генератор имеют 3 уровня: встань юнитом-строителем на готовую постройку и нажми «⬆ Улучшить». Ферма: Ферма → Гидропоника → Агрокомплекс. Шахта: Шахта → Буровая → Глубинный карьер. Генератор: Генератор → Реактор → Сингулярный реактор. Инженер строит и улучшает на 1 ход быстрее.</p>
         </div>
         <div class="help-list">
           <p><b>Кто что умеет</b> (выбери юнита — кнопки появятся в панели справа/снизу):</p>

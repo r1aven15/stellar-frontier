@@ -418,6 +418,21 @@
   }
 
   /** Колонист основывает новое поселение. */
+  /** Улучшение уже построенной фермы/шахты/генератора. */
+  function upgradeImprove() {
+    const st = game.state;
+    if (!st || !game.unit) return;
+    const res = SF.state.upgradeImprovement(st, game.unit);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.syncImprovements(st);
+    SF.render3d.burstAt(game.unit.col, game.unit.row, 0xffc35a, 16);
+    selectUnit(game.unit);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
   /** Ролевое действие юнита (турель, ремонт, добыча, разведка, лечение...). */
   function useAbility(key) {
     const st = game.state;
@@ -647,7 +662,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },

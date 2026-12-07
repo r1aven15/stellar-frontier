@@ -332,6 +332,13 @@
         ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>`;
     }
 
+    let improveHtml = '';
+    if (tile.improve) {
+      const sp = SF.state.improveSpec(tile);
+      const st = tile.improve.upgrading ? 'улучшается' : (tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.');
+      improveHtml = `<div class="tp-work">${sp.icon} <b>${sp.name}</b> · ур. ${sp.lvl}/${sp.max} — ${st}</div>`;
+    }
+
     let actionsHtml = '';
     Object.keys(ACTIONS).forEach((key) => {
       const A = ACTIONS[key];
@@ -371,6 +378,7 @@
       <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
+      ${improveHtml}
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
@@ -549,25 +557,44 @@
     let body = '';
 
     if (has('improve')) {
-      const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
-        const I = SF.IMPROVEMENTS[k];
-        return I.on === '*' || I.on.indexOf(tile.type) >= 0;
-      });
-      body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
-        <div class="acts">${options.map((k) => {
-          const I = SF.IMPROVEMENTS[k];
-          const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
-          const busy = !!tile.improve;
-          const off = busy || unit.moves <= 0 || !afford;
-          return `<button class="act ${off ? 'off' : ''}" data-improve="${k}" title="${I.desc}">
-            <span class="act-i">${I.icon}</span><span class="act-n">${I.name}</span>
-            <span class="act-c">${costText(I.cost)} · ${I.turns}х</span></button>`;
-        }).join('')}</div>`;
-      if (tile.improve) {
-        const I = SF.IMPROVEMENTS[tile.improve.key];
-        body += `<div class="tp-work">${I.icon} ${I.name}: ${tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.'}</div>`;
+      const im = tile.improve;
+      if (im) {
+        const sp = SF.state.improveSpec(tile);
+        const next = SF.state.improveNext(tile);
+        body += `<div class="tp-sec">ПОСТРОЙКА НА ГЕКСЕ</div>
+          <div class="tp-work">${sp.icon} <b>${sp.name}</b> · ур. ${sp.lvl}/${sp.max}<br>
+          <small>${sp.desc}</small></div>`;
+        if (im.upgrading) {
+          body += `<div class="tp-work">⏳ Улучшение: осталось ${im.left} х.</div>`;
+        } else if (!im.done) {
+          body += `<div class="tp-work">🏗 Строится: осталось ${im.left} х.</div>`;
+        } else if (next) {
+          const afford = Object.keys(next.cost).every((r) => (state.res[r] || 0) >= next.cost[r]);
+          const off = unit.moves <= 0 || !afford;
+          const turns = unit.type === 'engineer' ? Math.max(1, next.turns - 1) : next.turns;
+          body += `<div class="acts"><button class="act ${off ? 'off' : ''}" data-upgrade="1" title="${next.desc}">
+            <span class="act-i">⬆</span><span class="act-n">Улучшить: ${next.name}</span>
+            <span class="act-c">${costText(next.cost)} · ${turns}х</span></button></div>
+            <div class="tp-hint">${next.desc}</div>`;
+        } else {
+          body += `<div class="tp-work">🏆 Максимальный уровень</div>`;
+        }
       } else {
-        body += `<div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
+        const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
+          const I = SF.IMPROVEMENTS[k];
+          return I.on === '*' || I.on.indexOf(tile.type) >= 0;
+        });
+        body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+          <div class="acts">${options.map((k) => {
+            const I = SF.IMPROVEMENTS[k];
+            const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
+            const off = unit.moves <= 0 || !afford;
+            const turns = unit.type === 'engineer' ? Math.max(1, I.turns - 1) : I.turns;
+            return `<button class="act ${off ? 'off' : ''}" data-improve="${k}" title="${I.desc}">
+              <span class="act-i">${I.icon}</span><span class="act-n">${I.name}</span>
+              <span class="act-c">${costText(I.cost)} · ${turns}х</span></button>`;
+          }).join('')}</div>
+          <div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
       }
     }
 
@@ -630,6 +657,9 @@
     };
     rp.querySelectorAll('[data-improve]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.buildImprove(el.getAttribute('data-improve')); };
+    });
+    rp.querySelectorAll('[data-upgrade]').forEach((el) => {
+      el.onclick = () => { if (!el.classList.contains('off')) SF.game.upgradeImprove(); };
     });
     rp.querySelectorAll('[data-atk]').forEach((el) => {
       el.onclick = () => {
@@ -931,7 +961,7 @@
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.2.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.3.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -963,6 +993,9 @@
           <p><b>4. Крути рулетку.</b> На карте 8 аномалий — наступи любым юнитом или кораблём и получи бонус: ресурсы, кристаллы, технологию или юнита.</p>
           <p><b>5. Строй космодром</b> (эпоха Индустрия + технология «Орбитальная верфь») и лети к следующей планете с резервом.</p>
           <p><b>6. Коды:</b> 🎁 в меню — промокоды. <code>ADMIN</code> — админ-режим для тестов: ресурсы, кристаллы, бесплатные покупки.</p>
+        </div>
+        <div class="help-list">
+          <p><b>Постройки качаются.</b> Ферма, шахта и генератор имеют 3 уровня: встань юнитом-строителем на готовую постройку и нажми «⬆ Улучшить». Ферма: Ферма → Гидропоника → Агрокомплекс. Шахта: Шахта → Буровая → Глубинный карьер. Генератор: Генератор → Реактор → Сингулярный реактор. Инженер строит и улучшает на 1 ход быстрее.</p>
         </div>
         <div class="help-list">
           <p><b>Кто что умеет</b> (выбери юнита — кнопки появятся в панели справа/снизу):</p>

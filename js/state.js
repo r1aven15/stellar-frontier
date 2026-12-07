@@ -507,12 +507,65 @@
     return { ok: true };
   }
 
+  /** Что сейчас стоит на гексе: имя, уровень, доход. */
+  function improveSpec(tile) {
+    const im = tile && tile.improve;
+    if (!im) return null;
+    const I = SF.IMPROVEMENTS[im.key];
+    if (!I) return null;
+    const lvl = im.lvl || 1;
+    const ups = I.up || [];
+    if (lvl <= 1) {
+      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: I.yield || {}, desc: I.desc || '' };
+    }
+    const u = ups[Math.min(lvl - 2, ups.length - 1)];
+    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: u.yield || {}, desc: u.desc || '' };
+  }
+
+  /** Следующий уровень постройки или null, если максимум. */
+  function improveNext(tile) {
+    const im = tile && tile.improve;
+    if (!im) return null;
+    const I = SF.IMPROVEMENTS[im.key];
+    const lvl = im.lvl || 1;
+    const ups = (I && I.up) || [];
+    if (lvl - 1 >= ups.length) return null;
+    const u = ups[lvl - 1];
+    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: u.yield || {}, desc: u.desc || '' };
+  }
+
+  /** Улучшение постройки на гексе юнита. */
+  function upgradeImprovement(state, unit) {
+    if (!unit) return { ok: false, message: 'Нет юнита' };
+    const canBuild = ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('improve') >= 0;
+    if (!canBuild) return { ok: false, message: 'Нужен рабочий или инженер' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал' };
+    const t = tileAt(state, unit.col, unit.row);
+    if (!t || !t.improve) return { ok: false, message: 'Здесь нет постройки' };
+    if (!t.improve.done) return { ok: false, message: 'Сначала достройте' };
+    if (t.improve.upgrading) return { ok: false, message: 'Уже улучшается' };
+    const next = improveNext(t);
+    if (!next) return { ok: false, message: 'Максимальный уровень' };
+    if (!state.admin) {
+      for (const k in next.cost) if ((state.res[k] || 0) < next.cost[k]) return { ok: false, message: 'Не хватает ресурсов' };
+      for (const k in next.cost) state.res[k] -= next.cost[k];
+    }
+    const turns = unit.type === 'engineer' ? Math.max(1, next.turns - 1) : next.turns;
+    t.improve.upgrading = true;
+    t.improve.left = turns;
+    t.improve.total = turns;
+    unit.moves = 0;
+    log(state, `⬆ ${next.name}: улучшение (${turns} х.)`);
+    return { ok: true, message: `⬆ ${next.name}: ${turns} х.` };
+  }
+
   /** Строительство улучшения рабочим на его гексе. */
   function buildImprovement(state, unit, key) {
     const I = SF.IMPROVEMENTS[key];
     if (!I) return { ok: false, message: 'Неизвестное улучшение' };
-    if (!unit || unit.type !== 'worker') return { ok: false, message: 'Нужен рабочий' };
-    if (unit.moves <= 0) return { ok: false, message: 'Рабочий уже действовал' };
+    const canBuild = unit && ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('improve') >= 0;
+    if (!canBuild) return { ok: false, message: 'Нужен рабочий или инженер' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал' };
     const t = tileAt(state, unit.col, unit.row);
     if (!t) return { ok: false, message: 'Нет гекса' };
     if (t.improve) return { ok: false, message: 'Здесь уже есть постройка' };
@@ -522,9 +575,10 @@
       if ((state.res[k] || 0) < I.cost[k]) return { ok: false, message: 'Нужно ' + I.cost[k] + ' ⛓' };
     }
     for (const k in I.cost) state.res[k] -= I.cost[k];
-    t.improve = { key, left: I.turns, total: I.turns };
+    const turns = unit.type === 'engineer' ? Math.max(1, I.turns - 1) : I.turns;
+    t.improve = { key, lvl: 1, left: turns, total: turns };
     unit.moves = 0;
-    log(state, `${I.icon} ${I.name}: строительство (${I.turns} х.)`);
+    log(state, `${I.icon} ${I.name}: строительство (${turns} х.)`);
     return { ok: true };
   }
 
@@ -605,7 +659,7 @@
     }
     (state.outposts || []).forEach((o) => { n += 8 + o.pop * 2; });
     n += (state.techs || []).length * 6;
-    n += state.tiles.filter((t) => t.improve && t.improve.done).length * 3;
+    n += state.tiles.filter((t) => t.improve && t.improve.done).reduce((a, t) => a + 3 + ((t.improve.lvl || 1) - 1) * 2, 0);
     n += state.tiles.filter((t) => t.type === 'biome' || t.type === 'ocean').length;
     return n;
   }
@@ -1183,11 +1237,24 @@
 
     // 1b. Рабочие: улучшения гексов.
     state.tiles.forEach((t) => {
-      if (!t.improve || t.improve.done) return;
-      t.improve.left--;
-      if (t.improve.left <= 0) {
-        t.improve.done = true;
-        log(state, `${SF.IMPROVEMENTS[t.improve.key].icon} ${SF.IMPROVEMENTS[t.improve.key].name} построена`);
+      const im = t.improve;
+      if (!im) return;
+      if (im.upgrading) {
+        im.left--;
+        if (im.left <= 0) {
+          im.upgrading = false;
+          im.lvl = (im.lvl || 1) + 1;
+          const sp = improveSpec(t);
+          log(state, `⬆ ${sp.icon} ${sp.name} (ур. ${sp.lvl}) готова`);
+        }
+        return;
+      }
+      if (im.done) return;
+      im.left--;
+      if (im.left <= 0) {
+        im.done = true;
+        const sp = improveSpec(t);
+        log(state, `${sp.icon} ${sp.name} построена`);
       }
     });
 
@@ -1195,7 +1262,7 @@
     state.tiles.forEach((t) => {
       if (!t.improve || !t.improve.done) return;
       if (t.improve.owner && t.improve.owner !== 'player') return;
-      const y = SF.IMPROVEMENTS[t.improve.key].yield || {};
+      const y = (improveSpec(t) || {}).yield || {};
       const M = ecoMul(state);
       if (y.food) state.res.bio += Math.round(y.food * 0.5 * M.bio);
       if (y.metal) state.res.metal += Math.round(y.metal * M.metal);
@@ -1459,6 +1526,7 @@
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    improveSpec, improveNext, upgradeImprovement,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,

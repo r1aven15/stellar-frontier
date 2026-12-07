@@ -12,6 +12,7 @@
     COLS: 14,
     ROWS: 12,
     HEX: 1.0,                 // радиус описанной окружности гекса
+    UNIT_SCALE: 2.0,          // юниты крупнее, чтобы их не прятали постройки
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
@@ -161,10 +162,34 @@
 
   /** Улучшения гексов (строятся рабочими). */
   const IMPROVEMENTS = {
-    farm:  { name: 'Ферма',    icon: '🌾', cost: { metal: 6 },  turns: 2, on: ['desert', 'biome', 'toxic'], yield: { food: 3 }, desc: '+3 еды каждый ход' },
-    mine:  { name: 'Шахта',    icon: '⛏️', cost: { metal: 8 },  turns: 2, on: ['rock', 'vein', 'crater'],  yield: { metal: 3 }, desc: '+3 металла каждый ход' },
-    solar: { name: 'Генератор', icon: '🔆', cost: { metal: 10 }, turns: 3, on: '*',                           yield: { sci: 1, energy: 2 }, desc: '+1 наука, +2 энергии' }
+    farm: {
+      name: 'Ферма', icon: '🌾', cost: { metal: 6 }, turns: 2, on: ['desert', 'biome', 'toxic'],
+      yield: { food: 3 }, desc: '+3 еды каждый ход',
+      up: [
+        { name: 'Гидропоника', icon: '🌱', cost: { metal: 16, bio: 8 }, turns: 2, yield: { food: 7 }, desc: '+7 еды каждый ход' },
+        { name: 'Агрокомплекс', icon: '🏭', cost: { metal: 30, sci: 8 }, turns: 3, yield: { food: 12 }, desc: '+12 еды каждый ход' }
+      ]
+    },
+    mine: {
+      name: 'Шахта', icon: '⛏️', cost: { metal: 8 }, turns: 2, on: ['rock', 'vein', 'crater'],
+      yield: { metal: 3 }, desc: '+3 металла каждый ход',
+      up: [
+        { name: 'Буровая', icon: '🛢️', cost: { metal: 18 }, turns: 2, yield: { metal: 7 }, desc: '+7 металла каждый ход' },
+        { name: 'Глубинный карьер', icon: '🏗️', cost: { metal: 34, sci: 6 }, turns: 3, yield: { metal: 12 }, desc: '+12 металла каждый ход' }
+      ]
+    },
+    solar: {
+      name: 'Генератор', icon: '🔆', cost: { metal: 10 }, turns: 3, on: '*',
+      yield: { sci: 1, energy: 2 }, desc: '+1 наука, +2 энергии',
+      up: [
+        { name: 'Реактор', icon: '⚡', cost: { metal: 20, sci: 6 }, turns: 2, yield: { sci: 2, energy: 5 }, desc: '+2 науки, +5 энергии' },
+        { name: 'Сингулярный реактор', icon: '🌀', cost: { metal: 40, sci: 14 }, turns: 3, yield: { sci: 4, energy: 9 }, desc: '+4 науки, +9 энергии' }
+      ]
+    }
   };
+
+  /** Общая шкала уровней построек. */
+  const IMPROVE_MAX_LEVEL = 3;
 
   const BUILDINGS = {
     farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход' },
@@ -436,6 +461,7 @@
 
   SF.UNITS = UNITS;
   SF.IMPROVEMENTS = IMPROVEMENTS;
+  SF.IMPROVE_MAX_LEVEL = IMPROVE_MAX_LEVEL;
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.COLONY_LEVELS = COLONY_LEVELS;
