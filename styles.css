@@ -1168,3 +1168,6 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   from { background-position: 130% 0; }
   to { background-position: -30% 0; }
 }
+
+.codex-card-art img { opacity: 0; transition: opacity 0.2s ease; }
+.codex-card-art img[src^="data:"] { opacity: 1; }

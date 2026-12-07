@@ -95,6 +95,7 @@
           id: 'i:' + key + ':' + lvl,
           group: 'builds',
           kind: 'improvement',
+          flat: true,
           name,
           icon: lvl === 1 ? imp.icon : step.icon,
           desc: yieldText,
@@ -163,13 +164,15 @@
   }
 
   /** Кадрирование: чуть ниже и ближе — плоские постройки читаются сбоку. */
-  function frame(cam, model, tight) {
+  function frame(cam, model, tight, low) {
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(size.x, size.y, size.z) * 0.5 || 0.5;
     const dist = radius / Math.tan((34 * Math.PI / 180) / 2) * (tight || 1.12);
-    cam.position.set(dist * 0.58, dist * 0.34 + center.y * 1.05, dist * 0.62);
+    const rise = low ? 0.26 : 0.34;
+    const depth = low ? 0.78 : 0.62;
+    cam.position.set(dist * 0.58, dist * rise + center.y * 1.05, dist * depth);
     cam.lookAt(center);
     return center;
   }
@@ -200,7 +203,7 @@
     setupThumbScene();
     const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
     const model = entry.build();
-    frame(cam, model, 1.2);
+    frame(cam, model, entry.flat ? 1.05 : 1.2, entry.flat);
     thumbScene.add(model);
     thumbRenderer.render(thumbScene, cam);
     const url = thumbRenderer.domElement.toDataURL('image/png');
@@ -248,7 +251,7 @@
     previewModel = entry.build();
     previewScene.add(previewModel);
 
-    frame(previewCam, previewModel, 1.52);
+    frame(previewCam, previewModel, entry.flat ? 1.32 : 1.52, entry.flat);
     previewYaw = 0.6;
   }
 
@@ -346,7 +349,7 @@
     // миниатюры генерим порциями: модалка открывается мгновенно даже на телефоне
     const step = () => {
       if (!open) return;
-      jobs.splice(0, 3).forEach((job) => { try { job(); } catch (e) { /* пропускаем битую модель */ } });
+      jobs.splice(0, 4).forEach((job) => { try { job(); } catch (e) { /* пропускаем битую модель */ } });
       if (jobs.length) root.requestAnimationFrame(step);
     };
     root.requestAnimationFrame(step);
