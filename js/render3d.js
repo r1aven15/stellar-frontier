@@ -986,7 +986,7 @@
     const bevel = Math.min(rr * 0.5, h * 0.3);
     const geo = new THREE.ExtrudeGeometry(s, {
       depth: Math.max(0.002, h - bevel * 2), bevelEnabled: true,
-      bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 6
+      bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 4
     });
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, bevel, 0);
@@ -997,7 +997,7 @@
   }
 
   function ballMesh(r, material, sx, sy, sz) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), material);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10), material);
     if (sx !== undefined) m.scale.set(sx, sy, sz);
     m.castShadow = true;
     return m;
