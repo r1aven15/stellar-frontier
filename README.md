@@ -111,8 +111,8 @@
 ## 🚀 Запуск
 
 **Вариант 1 — просто открыть файл.** Двойной клик по `index.html`.
-Скрипты подключены как обычные `<script>`, сборка не нужна. Нужен интернет —
-Three.js и пост-обработка грузятся с CDN.
+Скрипты подключены как обычные `<script>`, сборка не нужна. Three.js лежит
+локально в `vendor/` — интернет и CDN не нужны.
 
 **Вариант 2 — локальный сервер** (рекомендуется, если браузер блокирует CDN на `file://`):
 
@@ -134,7 +134,7 @@ python3 build_single.py     # index.html + styles.css + js/* + vendor/* -> game.
 
 ## 📱 APK для Android
 
-[**⬇ StellarFrontier-2.0.apk**](https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.apk) (~260 КБ) — офлайн-обёртка на WebView (minSdk 21,
+[**⬇ StellarFrontier-2.0.1.apk**](https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.1.apk) (~260 КБ) — офлайн-обёртка на WebView (minSdk 21,
 targetSdk 34). Внутри `assets/game.html`, при первом запуске копируется в
 `filesDir`, поэтому прогресс (localStorage) переживает обновления.
 

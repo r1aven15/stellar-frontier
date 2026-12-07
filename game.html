@@ -8556,5 +8556,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 })(window);
 
 </script>
+<script>
+window.addEventListener('load', function () {
+  if (typeof THREE === 'undefined') {
+    document.body.innerHTML = '<div style="padding:40px;font:16px/1.6 system-ui,sans-serif;color:#9fd8ff;background:#05080f;height:100vh">'
+      + '<h2 style="color:#59e0ff">Не загрузился движок 3D</h2>'
+      + '<p>Файлы <code>vendor/three.min.js</code> не найдены рядом с index.html.</p>'
+      + '<p>Скачайте полный архив игры или откройте <b>game.html</b> — там всё внутри одного файла.</p></div>';
+  }
+});
+</script>
 </body>
 </html>

@@ -97,13 +97,13 @@
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://unpkg.com/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/CopyShader.js"></script>
+<script src="vendor/LuminosityHighPassShader.js"></script>
+<script src="vendor/EffectComposer.js"></script>
+<script src="vendor/RenderPass.js"></script>
+<script src="vendor/ShaderPass.js"></script>
+<script src="vendor/UnrealBloomPass.js"></script>
 
 <script src="js/config.js"></script>
 <script src="js/hex.js"></script>
@@ -116,5 +116,15 @@
 <script src="js/gameplay.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
+<script>
+window.addEventListener('load', function () {
+  if (typeof THREE === 'undefined') {
+    document.body.innerHTML = '<div style="padding:40px;font:16px/1.6 system-ui,sans-serif;color:#9fd8ff;background:#05080f;height:100vh">'
+      + '<h2 style="color:#59e0ff">Не загрузился движок 3D</h2>'
+      + '<p>Файлы <code>vendor/three.min.js</code> не найдены рядом с index.html.</p>'
+      + '<p>Скачайте полный архив игры или откройте <b>game.html</b> — там всё внутри одного файла.</p></div>';
+  }
+});
+</script>
 </body>
 </html>
