@@ -8557,6 +8557,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
 </script>
 <script>
+function __sfFail(title, html) {
+  document.body.innerHTML = '<div style="padding:28px;font:16px/1.6 system-ui,sans-serif;color:#9fd8ff;background:#05080f;min-height:100vh">'
+    + '<h2 style="color:#59e0ff">' + title + '</h2>' + html + '</div>';
+}
+// Если скрипты не выполнились (старый WebView без ES6) — объясняем, что делать.
+setTimeout(function () {
+  if (typeof window.SF === 'undefined' && typeof THREE !== 'undefined') {
+    __sfFail('Браузер не поддерживает игру',
+      '<p>Движок загрузился, но игровые скрипты не запустились. Скорее всего, у вас старый Android System WebView.</p>'
+      + '<p>Обновите <b>Android System WebView</b> и <b>Chrome</b> в Play Маркете и откройте игру снова.</p>'
+      + '<p style="opacity:.6;font-size:12px">UA: ' + navigator.userAgent + '</p>');
+  }
+}, 4000);
 window.addEventListener('load', function () {
   if (typeof THREE === 'undefined') {
     document.body.innerHTML = '<div style="padding:40px;font:16px/1.6 system-ui,sans-serif;color:#9fd8ff;background:#05080f;height:100vh">'
