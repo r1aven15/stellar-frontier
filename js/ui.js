@@ -961,7 +961,7 @@
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.6.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.7.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -1098,6 +1098,10 @@
     $('camL').onclick = () => SF.camera.rotate(-1);
     $('camR').onclick = () => SF.camera.rotate(1);
     $('btnTech').onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
+    const codexBtn = $('btnCodex');
+    if (codexBtn) codexBtn.onclick = () => { SF.game.audio.click(); SF.codex.show('units'); };
+    const codexBtnM = $('btnCodexM');
+    if (codexBtnM) codexBtnM.onclick = () => { SF.game.audio.click(); SF.codex.show('units'); };
     const diploBtn = $('btnDiplo');
     if (diploBtn) diploBtn.onclick = () => { SF.game.audio.click(); showDiplomacy(SF.game.state); };
     $('btnBack').onclick = () => { SF.game.audio.click(); SF.game.backToGalaxy(); };
@@ -1127,6 +1131,12 @@
     });
 
     root.addEventListener('keydown', (e) => {
+      // кодек перехватывает Esc и не даёт пробелу закончить ход
+      if (SF.codex && SF.codex.isOpen()) {
+        if (e.key === 'Escape') { SF.codex.close(); e.preventDefault(); }
+        if (e.code === 'Space' || e.key === 'Enter') e.preventDefault();
+        return;
+      }
       if (e.code === 'Space' || e.key === 'Enter') {
         if (SF.game.state && SF.game.state.screen === 'mission') {
           e.preventDefault();

@@ -110,3 +110,15 @@ EOF
 - Мигание панелей — умножение базового цвета (`color.copy(base).multiplyScalar(k)`),
   НЕ `setRGB`: иначе красный визор становится серым.
 - Корабль: `makeShip(color, accent, withDrones)` + `animateShip(ship, seed)` (маяк, пламя, эскорт).
+
+### 3D-кодек (`js/codex.js`)
+- Модели берутся из `SF.render3d.builders` (`unit`, `improvement`, `ship`, `colony`) —
+  не дублируем геометрию, атлас всегда совпадает с игрой.
+- Миниатюры: отдельный `WebGLRenderer` 210×210 с `preserveDrawingBuffer`, один кадр
+  на модель + `toDataURL`. Генерим порциями по 3 за кадр (иначе фриз на телефоне).
+- Предпросмотр: второй рендерер на `<canvas id="codexCanvas">` с rAF-циклом;
+  при закрытии оба контекста диспозим (`dispose` + `forceContextLoss`).
+- Свет: `studioScene()` — ambient 0.3 + key 1.0 + rim + лаймовый fill, ACES-тонмаппинг
+  и градиентный `scene.environment`. Без env-карты металл выглядит «пластилином».
+- `frame()` кадрирует модель по bbox; `tight` больше — модель мельче (предпросмотр 1.52).
+- Esc закрывает атлас, Space не заканчивает ход, пока атлас открыт (см. `ui.js`).

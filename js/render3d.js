@@ -1762,6 +1762,127 @@
   /** Постройки на гексах (фермы, шахты, генераторы). */
   let improveHash = '';
 
+  /** Модель улучшения гекса (ферма/шахта/генератор) с учётом уровня. */
+  function makeImprovementMesh(key, lvl) {
+    const g = new THREE.Group();
+  if (key === 'farm') {
+    const pad = new THREE.Mesh(
+      new THREE.CircleGeometry(0.62, 6),
+      new THREE.MeshStandardMaterial({ color: 0x4f9a34, roughness: 0.9, metalness: 0.05 })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.rotation.z = Math.PI / 6;
+    pad.position.y = 0.02;
+    pad.receiveShadow = true;
+    g.add(pad);
+    for (let i = -1; i <= 1; i++) {
+      const row = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.05, 0.1),
+        new THREE.MeshStandardMaterial({ color: 0x9fd84a, roughness: 0.8, emissive: 0x1a3a08, emissiveIntensity: 0.3 })
+      );
+      row.position.set(0, 0.05, i * 0.18);
+      row.castShadow = true;
+      g.add(row);
+    }
+  } else if (key === 'mine') {
+    const pad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.46, 0.08, 6),
+      new THREE.MeshStandardMaterial({ color: 0x4a4640, roughness: 1 })
+    );
+    pad.position.y = 0.04;
+    g.add(pad);
+    const derrick = new THREE.Mesh(
+      new THREE.ConeGeometry(0.26, 0.52, 4, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0xb08a4a, roughness: 0.6, metalness: 0.5, flatShading: true, side: THREE.DoubleSide })
+    );
+    derrick.position.y = 0.3;
+    derrick.castShadow = true;
+    g.add(derrick);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffc35a }));
+    lamp.position.y = 0.58;
+    g.add(lamp);
+  } else {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.04, 0.4, 5),
+      new THREE.MeshStandardMaterial({ color: 0x8a97a8, roughness: 0.5, metalness: 0.7 })
+    );
+    pole.position.y = 0.2;
+    pole.castShadow = true;
+    g.add(pole);
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.02, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x2f5a9a, roughness: 0.25, metalness: 0.6, emissive: 0x1a3a6a, emissiveIntensity: 0.7 })
+    );
+    panel.position.y = 0.42;
+    panel.rotation.x = -0.5;
+    g.add(panel);
+  }
+
+  // Уровень 2: дополнительный модуль, уровень 3: ещё один + свечение.
+  if (lvl >= 2) {
+    if (key === 'farm') {
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x9ef2c0, transparent: true, opacity: 0.5,
+          roughness: 0.15, metalness: 0.1, emissive: 0x2f9a6a, emissiveIntensity: 0.45 })
+      );
+      dome.scale.y = 0.6;
+      dome.position.set(0.02, 0.03, -0.06);
+      g.add(dome);
+    } else if (key === 'mine') {
+      const d2 = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18, 0.36, 4, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0xc9a25a, roughness: 0.5, metalness: 0.6,
+          flatShading: true, side: THREE.DoubleSide })
+      );
+      d2.position.set(0.24, 0.2, 0.06);
+      d2.castShadow = true;
+      g.add(d2);
+    } else {
+      const panel2 = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 0.02, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x3f74c4, roughness: 0.2, metalness: 0.65,
+          emissive: 0x2557a8, emissiveIntensity: 0.9 })
+      );
+      panel2.position.set(0.05, 0.34, 0.28);
+      panel2.rotation.x = 0.45;
+      g.add(panel2);
+    }
+  }
+  if (lvl >= 3) {
+    const crown = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.1, 0),
+      new THREE.MeshBasicMaterial({ color: key === 'farm' ? 0x9dff6a : key === 'mine' ? 0xffc35a : 0x7fe8ff })
+    );
+    crown.position.y = key === 'mine' ? 0.66 : 0.52;
+    crown.userData.spin = true;
+    g.add(crown);
+    const glowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.44, 0.5, 6),
+      new THREE.MeshBasicMaterial({ color: 0x9dff6a, transparent: true, opacity: 0.45,
+        side: THREE.DoubleSide, depthWrite: false })
+    );
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.rotation.z = Math.PI / 6;
+    glowRing.position.y = 0.05;
+    g.add(glowRing);
+  }
+
+  // Бейдж уровня: светящиеся точки по краю гекса.
+  if (lvl > 1) {
+    for (let i = 0; i < lvl; i++) {
+      const dot = new THREE.Mesh(
+        new THREE.BoxGeometry(0.07, 0.05, 0.07),
+        new THREE.MeshBasicMaterial({ color: lvl === 2 ? 0xffd166 : 0x7fe8ff })
+      );
+      dot.position.set(-0.16 + i * 0.16, 0.05, 0.62);
+      g.add(dot);
+    }
+  }
+
+    return g;
+  }
+
   function syncImprovements(state) {
     const list = state.tiles.filter((t) => t.improve);
     const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':'
@@ -1780,124 +1901,9 @@
     list.forEach((t) => {
       const w = H.worldPos(t.col, t.row);
       const y = tileTopY(t);
-      const g = new THREE.Group();
       const key = t.improve.key;
       const lvl = t.improve.lvl || 1;
-
-      if (key === 'farm') {
-        const pad = new THREE.Mesh(
-          new THREE.CircleGeometry(0.62, 6),
-          new THREE.MeshStandardMaterial({ color: 0x4f9a34, roughness: 0.9, metalness: 0.05 })
-        );
-        pad.rotation.x = -Math.PI / 2;
-        pad.rotation.z = Math.PI / 6;
-        pad.position.y = 0.02;
-        pad.receiveShadow = true;
-        g.add(pad);
-        for (let i = -1; i <= 1; i++) {
-          const row = new THREE.Mesh(
-            new THREE.BoxGeometry(0.62, 0.05, 0.1),
-            new THREE.MeshStandardMaterial({ color: 0x9fd84a, roughness: 0.8, emissive: 0x1a3a08, emissiveIntensity: 0.3 })
-          );
-          row.position.set(0, 0.05, i * 0.18);
-          row.castShadow = true;
-          g.add(row);
-        }
-      } else if (key === 'mine') {
-        const pad = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.42, 0.46, 0.08, 6),
-          new THREE.MeshStandardMaterial({ color: 0x4a4640, roughness: 1 })
-        );
-        pad.position.y = 0.04;
-        g.add(pad);
-        const derrick = new THREE.Mesh(
-          new THREE.ConeGeometry(0.26, 0.52, 4, 1, true),
-          new THREE.MeshStandardMaterial({ color: 0xb08a4a, roughness: 0.6, metalness: 0.5, flatShading: true, side: THREE.DoubleSide })
-        );
-        derrick.position.y = 0.3;
-        derrick.castShadow = true;
-        g.add(derrick);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffc35a }));
-        lamp.position.y = 0.58;
-        g.add(lamp);
-      } else {
-        const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.03, 0.04, 0.4, 5),
-          new THREE.MeshStandardMaterial({ color: 0x8a97a8, roughness: 0.5, metalness: 0.7 })
-        );
-        pole.position.y = 0.2;
-        pole.castShadow = true;
-        g.add(pole);
-        const panel = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.02, 0.34),
-          new THREE.MeshStandardMaterial({ color: 0x2f5a9a, roughness: 0.25, metalness: 0.6, emissive: 0x1a3a6a, emissiveIntensity: 0.7 })
-        );
-        panel.position.y = 0.42;
-        panel.rotation.x = -0.5;
-        g.add(panel);
-      }
-
-      // Уровень 2: дополнительный модуль, уровень 3: ещё один + свечение.
-      if (lvl >= 2) {
-        if (key === 'farm') {
-          const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-            new THREE.MeshStandardMaterial({ color: 0x9ef2c0, transparent: true, opacity: 0.5,
-              roughness: 0.15, metalness: 0.1, emissive: 0x2f9a6a, emissiveIntensity: 0.45 })
-          );
-          dome.scale.y = 0.6;
-          dome.position.set(0.02, 0.03, -0.06);
-          g.add(dome);
-        } else if (key === 'mine') {
-          const d2 = new THREE.Mesh(
-            new THREE.ConeGeometry(0.18, 0.36, 4, 1, true),
-            new THREE.MeshStandardMaterial({ color: 0xc9a25a, roughness: 0.5, metalness: 0.6,
-              flatShading: true, side: THREE.DoubleSide })
-          );
-          d2.position.set(0.24, 0.2, 0.06);
-          d2.castShadow = true;
-          g.add(d2);
-        } else {
-          const panel2 = new THREE.Mesh(
-            new THREE.BoxGeometry(0.44, 0.02, 0.3),
-            new THREE.MeshStandardMaterial({ color: 0x3f74c4, roughness: 0.2, metalness: 0.65,
-              emissive: 0x2557a8, emissiveIntensity: 0.9 })
-          );
-          panel2.position.set(0.05, 0.34, 0.28);
-          panel2.rotation.x = 0.45;
-          g.add(panel2);
-        }
-      }
-      if (lvl >= 3) {
-        const crown = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.1, 0),
-          new THREE.MeshBasicMaterial({ color: key === 'farm' ? 0x9dff6a : key === 'mine' ? 0xffc35a : 0x7fe8ff })
-        );
-        crown.position.y = key === 'mine' ? 0.66 : 0.52;
-        crown.userData.spin = true;
-        g.add(crown);
-        const glowRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.44, 0.5, 6),
-          new THREE.MeshBasicMaterial({ color: 0x9dff6a, transparent: true, opacity: 0.45,
-            side: THREE.DoubleSide, depthWrite: false })
-        );
-        glowRing.rotation.x = -Math.PI / 2;
-        glowRing.rotation.z = Math.PI / 6;
-        glowRing.position.y = 0.05;
-        g.add(glowRing);
-      }
-
-      // Бейдж уровня: светящиеся точки по краю гекса.
-      if (lvl > 1) {
-        for (let i = 0; i < lvl; i++) {
-          const dot = new THREE.Mesh(
-            new THREE.BoxGeometry(0.07, 0.05, 0.07),
-            new THREE.MeshBasicMaterial({ color: lvl === 2 ? 0xffd166 : 0x7fe8ff })
-          );
-          dot.position.set(-0.16 + i * 0.16, 0.05, 0.62);
-          g.add(dot);
-        }
-      }
+      const g = makeImprovementMesh(key, lvl);
 
       if (!t.improve.done || t.improve.upgrading) {
         const ring = new THREE.Mesh(
@@ -2281,6 +2287,14 @@
 
   SF.render3d = {
     init, resize, tick,
+    // билдеры моделей — для 3D-кодека
+    builders: {
+      unit: (type, color, accent) => makeUnitMesh(type, color, accent),
+      improvement: (key, lvl) => makeImprovementMesh(key, lvl),
+      ship: (color, accent, drones) => makeShip(color, accent, drones),
+      colony: (color, glow) => makeColony(color, glow)
+    },
+    team: () => TEAM,
     buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards, syncTurrets,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
