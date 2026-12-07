@@ -1,0 +1,82 @@
+## Уровни построек (не ломать)
+
+- `SF.IMPROVEMENTS[key].up` — массив уровней 2..3 (`{name, icon, cost, turns, yield, desc}`); уровень 1 берётся из корня объекта.
+- `t.improve = {key, lvl, left, total, done, upgrading}`; `lvl` по умолчанию 1 (старые сейвы совместимы).
+- `SF.state.improveSpec(tile)` → `{key, lvl, max, name, icon, yield, desc}`, `SF.state.improveNext(tile)` → следующий уровень или `null`, `SF.state.upgradeImprovement(state, unit)` — запускает апгрейд (доход не прерывается).
+- Доход считается по `improveSpec(t).yield` в `endTurn` (шаг 1c), апгрейды тикают в 1b.
+- 3D: `syncImprovements` строит доп. модули по `lvl`, «корону» на 3 ур., метки уровня у края гекса; хэш включает `lvl` и `upgrading`.
+
+## Картинка карты (не ломать)
+
+- `CONFIG.UNIT_SCALE` (2.0) — масштаб мешей юнитов; турели 1.4.
+- Яркость: `toneMappingExposure = 1.0`, bloom `(0.16, 0.45, 0.95)`; сильный bloom даёт «молочную дымку» и выцветание.
+- Туман: `FOG_COLOR 0x101d33`, разведанный-но-невидимый `0.3`, неразведанный `0.9` (два места: `buildTerrain` и `setFogTargets`).
+- Насыщенность тайлов поднимается в `writeTileColor` через `base.offsetHSL(0, 0.13, -0.035)`.
+
+# Stellar Frontier: Exodus — заметки для агентов
+
+## Что это
+Пошаговая 4X-стратегия (ванильный HTML/CSS/JS + Three.js) о колонизации планет.
+Рабочая копия: `/workspace/stellar2/`. Деплой-репозиторий (GitHub Pages): `/workspace/stellar/`
+→ https://r1aven15.github.io/stellar-frontier/
+
+## Команды
+```bash
+# локальный сервер (dev)
+cd /workspace/stellar2 && python3 -m http.server 8312
+
+# одиночный офлайн-билд (инлайнит css/js/three.js из vendor/)
+python3 build_single.py          # -> game.html (~930 КБ)
+
+# APK (нужен JDK 17 + Android SDK build-tools 34)
+/workspace/android/build_apk.sh  # -> /workspace/stellar2/StellarFrontier-2.0.apk
+
+# деплой
+cd /workspace/stellar && cp ../stellar2/{index.html,styles.css,game.html,*.apk} . && cp ../stellar2/js/*.js js/ \
+  && git add -A && git commit -m "..." && git push
+```
+
+## Тесты (Playwright)
+```bash
+cd /workspace && PYTHONPATH=/workspace/.pylib python3 - <<'EOF'
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/chromium",
+        args=["--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader","--no-sandbox"])
+    pg = b.new_context(viewport={"width":412,"height":915}, is_mobile=True, has_touch=True).new_page()
+    pg.on("pageerror", lambda e: print("ERR", e))
+    pg.goto("http://localhost:8312/game.html"); pg.wait_for_timeout(3000)
+    print(pg.evaluate("() => Object.keys(SF).join(',')"))
+    b.close()
+EOF
+```
+
+## Роли юнитов (не ломать)
+- `SF.UNIT_ACTIONS` (config.js) — какие способности у каждого типа; `SF.ABILITIES` — их метаданные.
+- `SF.state.unitAbilities(state, unit)` → кнопки с `off/why`; `SF.state.doAbility(state, unit, key)` — исполнение.
+- `SF.game.useAbility(key)` — обёртка для UI (тост, эффекты, обновление тумана/3D).
+- Панель: `SF.ui.showUnitPanel` — блоки `improve` / `attack` / `found` + общий список `data-ability`.
+- «Основать поселение» только у `settler` — не возвращать универсальную кнопку всем типам.
+- Турели: `tile.turret` → `SF.render3d.syncTurrets` (группа `turretGroup`) + защита в набегах (`endTurn`).
+- Анимация: `userData.wheels` / `userData.rotors` / `userData.baseY` / `userData.face` в `render3d.tick`.
+
+## Ключевые точки кода
+- `js/config.js` — CONFIG, UNITS (с `era`/`faction`), BUILDINGS (с `era`), ERAS,
+  PLAYER_FACTIONS, DIFFICULTY, PROMO, ROULETTE, COLONY_REWARD.
+- `js/state.js` — `eraInfo`, `factionMods`, `diffOf`, `ecoMul`, `unitCost`,
+  `unitAvailable`, `spawnAnomalies`, `roulettePick`, `applyRoulette`, `applyPromo`,
+  `buildBuilding` (гейт эпохи), `spawnUnit` (эпоха + скидка фракции), `endTurn` (эпоха/админ).
+- `js/gameplay.js` — `checkAnomaly` (рулетка при наступании), `applyPromo`,
+  `chooseFaction`, `chooseDifficulty`.
+- `js/ui.js` — `showRoulette`, `showPromo`, `showMenu`, `showHelp`,
+  `showFactionPick`, `showEra`; эпоха-пилюля в `syncMission`.
+- `js/render3d.js` — `syncRewards` (маркеры аномалий), модели юнитов.
+- `game.html` — генерируется `build_single.py`, НЕ править вручную.
+
+## Ловушки
+- `log()` теперь терпит состояние без `state.log` (галактика) — не ломать.
+- `SF.ui.syncMission` нельзя вызывать для состояния галактики (нет `state.planet`).
+- `createMission(planetId, reserve, opts)` — фракция/сложность/админ передаются 3-м аргументом.
+- APK грузит `game.html` из `filesDir`; обновление — `⚙ Меню → Обновить игру`
+  (качает `https://r1aven15.github.io/stellar-frontier/game.html`).
+- WebView требует `WebChromeClient`, иначе `confirm()`/`alert()` молчат.
