@@ -430,6 +430,36 @@
   }
 
   /** Гекс занят поселением? */
+  /** Радиус, в котором колония разрешает стройку. Растёт с эпохой. */
+  function colonyRadius(state) {
+    const era = eraInfo(state).index;
+    return 2 + (era >= 2 ? 1 : 0) + (era >= 4 ? 1 : 0);
+  }
+
+  /** Ближайшее поселение игрока и расстояние до него. */
+  function nearestSettlement(state, t) {
+    let best = null;
+    settlements(state).forEach((s) => {
+      const d = H.distance(s, t);
+      if (!best || d < best.dist) best = { dist: d, at: s };
+    });
+    return best;
+  }
+
+  /** Гексы в радиусе застройки — для подсветки зоны работ. */
+  function buildableZone(state) {
+    const R = colonyRadius(state);
+    const out = new Set();
+    const centers = settlements(state);
+    if (!centers.length) return out;
+    state.tiles.forEach((t) => {
+      for (let i = 0; i < centers.length; i++) {
+        if (H.distance(centers[i], t) <= R) { out.add(idx(t.col, t.row)); return; }
+      }
+    });
+    return out;
+  }
+
   function isSettlementTile(state, t) {
     if (!t) return false;
     if (state.colony && state.colony.col === t.col && state.colony.row === t.row) return true;
@@ -483,6 +513,8 @@
           const t = tileAt(state, p.col, p.row);
           if (!t || !TILES[t.type].walk) return;
           if (unitsAt(state, p.col, p.row, 'player').length) return;
+          // на гекс с чужим юнитом не встаём — по нему бьём
+          if (unitsAt(state, p.col, p.row).some((u) => u.owner && u.owner !== 'player')) return;
           out.set(k, step);
           next.push(p);
         });
@@ -571,14 +603,26 @@
     if (t.improve) return { ok: false, message: 'Здесь уже есть постройка' };
     if (isSettlementTile(state, t)) return { ok: false, message: 'На гексе поселения строить нельзя' };
     if (I.on !== '*' && I.on.indexOf(t.type) < 0) return { ok: false, message: 'Нельзя строить здесь' };
+    const near = nearestSettlement(state, t);
+    const R = colonyRadius(state);
+    const remote = !near || near.dist > R;
+    if (remote && unit.type !== 'engineer') {
+      return { ok: false, message: `Вне зоны колонии (радиус ${R}). Автономно строит только инженер` };
+    }
     for (const k in I.cost) {
       if ((state.res[k] || 0) < I.cost[k]) return { ok: false, message: 'Нужно ' + I.cost[k] + ' ⛓' };
     }
     for (const k in I.cost) state.res[k] -= I.cost[k];
     const turns = unit.type === 'engineer' ? Math.max(1, I.turns - 1) : I.turns;
-    t.improve = { key, lvl: 1, left: turns, total: turns };
+    t.improve = { key, lvl: 1, left: turns, total: turns, owner: 'player' };
+    if (remote) {
+      t.improve.remote = true;
+      t.improve.left = Math.max(1, turns - 1);
+    }
     unit.moves = 0;
-    log(state, `${I.icon} ${I.name}: строительство (${turns} х.)`);
+    log(state, remote
+      ? `🛰 ${I.icon} ${I.name}: автономная стройка инженера (${t.improve.left} х.)`
+      : `${I.icon} ${I.name}: строительство (${turns} х.)`);
     return { ok: true };
   }
 
@@ -860,6 +904,13 @@
     H.neighbors(unit.col, unit.row).forEach((p) => {
       const t = tileAt(state, p.col, p.row);
       if (!t) return;
+      // чужие юниты (рейдеры соперников)
+      state.units.forEach((u) => {
+        if (u.alive === false || !u.owner || u.owner === 'player') return;
+        if (u.col !== t.col || u.row !== t.row) return;
+        const f = state.factions.find((x) => x.id === u.owner);
+        out.push({ kind: 'unit', unit: u, faction: f || { short: '?', relation: 40 }, col: t.col, row: t.row });
+      });
       state.factions.forEach((f) => {
         if (f.defeated) return;
         if (f.colony && f.colony.col === t.col && f.colony.row === t.row && (f.colony.hp || 0) > 0) {
@@ -884,7 +935,16 @@
     // Рейдер бьёт и отходит: тратит только один ход из запаса.
     unit.moves = unit.type === 'raider' ? Math.max(0, unit.moves - 1) : 0;
 
-    if (target.kind === 'colony') {
+    if (target.kind === 'unit') {
+      const u = target.unit;
+      u.hp = (u.hp || 10) - dmg;
+      if (u.hp <= 0) {
+        killUnit(state, u);
+        log(state, `💀 Рейдер уничтожен (${unit.type})`);
+      } else {
+        log(state, `⚔️ Рейдер ранен: −${dmg} (осталось ${u.hp})`);
+      }
+    } else if (target.kind === 'colony') {
       f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
       if (f.colony.hp <= 0) {
         log(state, `💥 Колония «${f.short}» уничтожена!`);
@@ -919,6 +979,7 @@
       if (!hasColony && !hasShip) {
         f.defeated = true;
         f.hostile = false;
+        f.truceTurn = state.turn;
         log(state, `🏳️ ${f.name} выведена из игры`);
       }
     });
@@ -967,6 +1028,7 @@
       f.relation = Math.min(100, (f.relation || 0) + D.pactGain);
       f.pact = true;
       f.hostile = false;
+      f.truceTurn = state.turn;
       log(state, `🤝 Торговый пакт с «${f.short}»: +${D.pactIncome} ⛓/ход`);
       return { ok: true };
     }
@@ -974,6 +1036,7 @@
       if (!pay(D.giftCost)) return { ok: false, message: 'Нужно 25 🌿' };
       f.relation = Math.min(100, (f.relation || 0) + D.giftGain);
       f.hostile = false;
+      f.truceTurn = state.turn;
       log(state, `🎁 Подарок «${f.short}»: отношения улучшились`);
       return { ok: true };
     }
@@ -986,6 +1049,7 @@
       state.techs.push(t.id);
       f.relation = Math.min(100, (f.relation || 0) + D.techGain);
       f.hostile = false;
+      f.truceTurn = state.turn;
       log(state, `📡 Обмен с «${f.short}»: получена «${t.name}»`);
       return { ok: true };
     }
@@ -1527,6 +1591,7 @@
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
     improveSpec, improveNext, upgradeImprovement,
+    colonyRadius, nearestSettlement, buildableZone,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,

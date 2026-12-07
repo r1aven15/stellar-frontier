@@ -122,3 +122,17 @@ EOF
   и градиентный `scene.environment`. Без env-карты металл выглядит «пластилином».
 - `frame()` кадрирует модель по bbox; `tight` больше — модель мельче (предпросмотр 1.52).
 - Esc закрывает атлас, Space не заканчивает ход, пока атлас открыт (см. `ui.js`).
+
+### Движение, радиус застройки, ИИ
+- `SF.state.reachableTiles` — BFS по оставшимся ходам; на гекс с чужим юнитом не встаём.
+- `clickTile`: порядок — атака → движение → корабль → выбор своего юнита → панель гекса.
+- `SF.render3d.setMoveRange(state, unit, buildSet)` — заливка + кромка, цвет по дистанции,
+  пульсация в `tick`. `buildSet` — `SF.state.buildableZone(state)` (жёлтая зона).
+- `SF.game.nextReadyUnit()` / `readyUnits()` + кнопка `#btnNextUnit` + Tab; счётчик в `syncNextUnit`.
+- Маркер готовности: октаэдр-ребёнок меша юнита, высота считается по `Box3` модели
+  (иначе маркер тонет в голове юнита).
+- Радиус: `SF.state.colonyRadius` (2 + эпоха), проверка в `buildImprovement`,
+  инженер строит вне радиуса (`improve.remote`).
+- ИИ: `SF.ai.planActions` возвращает до 4 действий, `apply` умеет `raider`, `raidMove`,
+  `raidColony`, `raidUnit`, `improve`; `economyTick` растит `f.aggro`, объявляет вражду
+  (с учётом `f.truceTurn` после дипломатии) и сбрасывает ходы рейдеров.

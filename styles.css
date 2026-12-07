@@ -1171,3 +1171,30 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
 .codex-card-art img { opacity: 0; transition: opacity 0.2s ease; }
 .codex-card-art img[src^="data:"] { opacity: 1; }
+
+/* Кнопка «Следующий юнит» */
+.btn-ghost.next-unit { position: relative; }
+.btn-ghost.next-unit.has-ready {
+  color: #0b1117;
+  background: linear-gradient(180deg, #b8ff5c, #8ed83a);
+  border-color: #b8ff5c;
+  box-shadow: 0 0 14px rgba(150, 230, 60, 0.35);
+  animation: nuPulse 1.8s ease-in-out infinite;
+}
+.btn-ghost.next-unit.has-ready .lbl { color: #0b1117; }
+@keyframes nuPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(150, 230, 60, 0.25); }
+  50% { box-shadow: 0 0 20px rgba(150, 230, 60, 0.5); }
+}
+.nu-count {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.btn-ghost.next-unit:not(.has-ready) .nu-count { background: rgba(255, 255, 255, 0.1); }
+@media (max-width: 760px) {
+  .btn-ghost.next-unit.has-ready { animation: none; }
+}

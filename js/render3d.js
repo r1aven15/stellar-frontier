@@ -202,13 +202,13 @@
 
     highlight = makeHexRing(1.06, 1.24, 0x59e0ff);
     scene.add(highlight);
-    for (let i = 0; i < 24; i++) {
-      const q = makeHexDisc(0.9, 0x59e0ff, 0.13);
+    for (let i = 0; i < 72; i++) {
+      const q = makeHexDisc(0.9, 0x59e0ff, 0.2);
       q.visible = false;
       scene.add(q);
       rangePool.push(q);
     }
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 16; i++) {
       const q = makeHexDisc(0.94, 0xff4a3d, 0.34);
       q.visible = false;
       scene.add(q);
@@ -744,16 +744,28 @@
     return m;
   }
 
+  /** Залитый гекс + яркая кромка: подсветку видно даже на светлом песке. */
   function makeHexDisc(radius, color, opacity) {
-    const geoR = new THREE.RingGeometry(radius * 0.86, radius, 6, 1);
-    geoR.rotateX(-Math.PI / 2);
-    geoR.rotateY(Math.PI / 6);
-    const matR = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: Math.min(1, opacity * 2.2), depthWrite: false, side: THREE.DoubleSide });
-    const mR = new THREE.Mesh(geoR, matR);
-    mR.visible = false;
-    mR.renderOrder = 7;
-    mR.userData.outline = true;
-    return mR;
+    const geo = new THREE.CircleGeometry(radius * 0.9, 6);
+    geo.rotateX(-Math.PI / 2);
+    geo.rotateY(Math.PI / 6);
+    const mat = new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: Math.min(0.6, opacity * 1.7),
+      depthWrite: false, side: THREE.DoubleSide
+    });
+    const m = new THREE.Mesh(geo, mat);
+    const edge = new THREE.RingGeometry(radius * 0.85, radius, 6, 1);
+    edge.rotateX(-Math.PI / 2);
+    edge.rotateY(Math.PI / 6);
+    const em = new THREE.Mesh(edge, new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide
+    }));
+    em.renderOrder = 8;
+    m.add(em);
+    m.visible = false;
+    m.renderOrder = 7;
+    m.userData.outline = true;
+    return m;
   }
 
   function setSelection(state, tile) {
@@ -799,8 +811,13 @@
     });
   }
 
-  /** Подсветить гексы, куда может дойти юнит. */
-  function setMoveRange(state, unit) {
+  const MOVE_COLORS = [0x7dff9a, 0x59e0ff, 0xb98cff, 0xffb45c];
+
+  /**
+   * Подсветить гексы, куда может дойти юнит.
+   * buildSet — гексы, где можно строить (жёлтая заливка под ногами строителя).
+   */
+  function setMoveRange(state, unit, buildSet) {
     clearRange();
     if (!unit) return;
     const reach = SF.state.reachableTiles(state, unit);
@@ -813,8 +830,25 @@
       const w = H.worldPos(t.col, t.row);
       q.position.set(w.x, tileTopY(t) + 0.04, w.z);
       q.visible = true;
-      q.material.color.set(steps === 1 ? 0x7dff9a : 0x59e0ff);
+      q.material.color.set(MOVE_COLORS[Math.min(steps - 1, MOVE_COLORS.length - 1)]);
+      q.material.opacity = 0.26;
+      q.userData.pulse = steps;
     });
+    if (buildSet && buildSet.size) {
+      buildSet.forEach((idx) => {
+        if (reach.has(idx)) return;
+        const q = rangePool[i++];
+        if (!q) return;
+        const t = state.tiles[idx];
+        if (!t) return;
+        const w = H.worldPos(t.col, t.row);
+        q.position.set(w.x, tileTopY(t) + 0.03, w.z);
+        q.visible = true;
+        q.material.color.set(0xffd166);
+        q.material.opacity = 0.15;
+        q.userData.pulse = 0;
+      });
+    }
   }
 
   /* ================= юниты ================= */
@@ -1708,6 +1742,25 @@
       tweenTo(mesh, w.x, topY, w.z, 0.45);
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
+
+      // Зелёная точка над юнитом, у которого остались ходы.
+      const mine = !u.owner || u.owner === 'player';
+      if (!mesh.userData.readyDot) {
+        const dot = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.13),
+          new THREE.MeshBasicMaterial({ color: 0xf4ffd6, transparent: true, opacity: 0.96 })
+        );
+        // Ставим маркер ровно над макушкой модели (высоту меряем по bbox).
+        const bb = new THREE.Box3().setFromObject(mesh);
+        const topLocal = mesh.scale.y ? (bb.max.y - mesh.position.y) / mesh.scale.y : 0.7;
+        const dy = Math.max(0.35, topLocal) + 0.12;
+        dot.position.y = dy;
+        dot.userData.isHelper = true;
+        mesh.add(dot);
+        mesh.userData.readyDot = dot;
+        mesh.userData.readyY = dy;
+      }
+      mesh.userData.readyDot.visible = mine && u.moves > 0;
     });
     Object.keys(unitMeshes).forEach((id) => {
       if (!alive.has(id)) {
@@ -2110,6 +2163,27 @@
     if (waterMesh) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
       waterMesh.position.y = Math.sin(time * 0.9) * 0.012;
+    }
+
+    // Подсветка хода: дышит, чтобы её точно заметили
+    for (let i = 0; i < rangePool.length; i++) {
+      const q = rangePool[i];
+      if (!q.visible) continue;
+      const p = q.userData.pulse || 0;
+      const base = p ? 0.24 : 0.13;
+      q.material.opacity = base + Math.sin(time * 2.6 + i * 0.35) * (p ? 0.08 : 0.04);
+    }
+
+    // Маркеры «юнит ещё может ходить»
+    if (unitGroup && unitGroup.visible) {
+      unitGroup.children.forEach((m) => {
+        const dot = m.userData.readyDot;
+        if (!dot || !dot.visible) return;
+        const k = 0.9 + Math.sin(time * 3.4 + (m.userData.idle || 0)) * 0.2;
+        dot.scale.setScalar(k);
+        dot.rotation.y += 0.04;
+        dot.position.y = (m.userData.readyY || 1.02) + Math.sin(time * 2 + (m.userData.idle || 0)) * 0.02;
+      });
     }
 
     // Выделение

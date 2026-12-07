@@ -157,6 +157,23 @@
 
   /* ---------- миссия ---------- */
 
+  /** Счётчик юнитов, которые ещё не ходили. */
+  function syncNextUnit(state) {
+    const btn = $('btnNextUnit');
+    if (!btn) return;
+    const n = (state.units || []).filter((u) => u.alive !== false
+      && (!u.owner || u.owner === 'player') && u.moves > 0).length;
+    btn.classList.toggle('has-ready', n > 0);
+    btn.title = n
+      ? `Следующий юнит (${n} готовы) — Tab`
+      : 'Все юниты уже действовали — жмите «Следующий ход»';
+    const badge = $('nextUnitCount');
+    if (badge) {
+      badge.hidden = n === 0;
+      badge.textContent = n;
+    }
+  }
+
   function syncMission(state) {
     const p = state.planet;
     $('hudEnergy').textContent = Math.round(state.ship.energy);
@@ -164,6 +181,7 @@
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
     $('hudTurn').textContent = state.turn;
+    syncNextUnit(state);
 
     const ratio = SF.fog.exploredRatio(state);
     $('hudFog').style.display = 'flex';
@@ -584,7 +602,13 @@
           const I = SF.IMPROVEMENTS[k];
           return I.on === '*' || I.on.indexOf(tile.type) >= 0;
         });
+        const R = SF.state.colonyRadius(state);
+        const near = SF.state.nearestSettlement(state, tile);
+        const outOfRange = !near || near.dist > R;
         body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+          <div class="tp-hint">Зона стройки: ${R} гекс(а) от поселения${outOfRange
+            ? (unit.type === 'engineer' ? ' · здесь только автономная стройка инженера 🛰' : ' · ⚠ вне зоны колонии')
+            : ''}</div>
           <div class="acts">${options.map((k) => {
             const I = SF.IMPROVEMENTS[k];
             const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
@@ -961,7 +985,7 @@
     $('menuHelp').onclick = () => { close(); showHelp(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.0.8.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.1.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -1098,6 +1122,8 @@
     $('camL').onclick = () => SF.camera.rotate(-1);
     $('camR').onclick = () => SF.camera.rotate(1);
     $('btnTech').onclick = () => { SF.game.audio.click(); openTech(SF.game.state); };
+    const nextBtn = $('btnNextUnit');
+    if (nextBtn) nextBtn.onclick = () => { SF.game.nextReadyUnit(); };
     const codexBtn = $('btnCodex');
     if (codexBtn) codexBtn.onclick = () => { SF.game.audio.click(); SF.codex.show('units'); };
     const codexBtnM = $('btnCodexM');
@@ -1141,6 +1167,12 @@
         if (SF.game.state && SF.game.state.screen === 'mission') {
           e.preventDefault();
           SF.game.endTurn();
+        }
+      }
+      if (e.key === 'Tab') {
+        if (SF.game.state && SF.game.state.screen === 'mission') {
+          e.preventDefault();
+          SF.game.nextReadyUnit();
         }
       }
       if (e.key === 'Escape') { closeTech(); hidePanels(); }

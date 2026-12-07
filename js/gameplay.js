@@ -183,6 +183,13 @@
     const myUnits = SF.state.unitsAt(st, tile.col, tile.row, 'player');
     const idx = SF.state.idx(tile.col, tile.row);
 
+    // 0. Атака: клик по цели рядом (рейдер, корабль, колония) — важнее движения.
+    if (game.unit && ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[game.unit.type]) || []).indexOf('attack') >= 0) {
+      const tg = SF.state.attackTargets(st, game.unit)
+        .find((t) => t.col === tile.col && t.row === tile.row);
+      if (tg) { doAttack(tg); return; }
+    }
+
     // 1. Движение выбранного юнита по подсвеченному гексу.
     if (game.unit) {
       const reach = SF.state.reachableTiles(st, game.unit);
@@ -224,13 +231,6 @@
       audio.error();
     }
 
-    // 2b. Атака: выбран штурмовик и кликнули по цели.
-    if (game.unit && game.unit.type === 'trooper') {
-      const tg = SF.state.attackTargets(st, game.unit)
-        .find((t) => t.col === tile.col && t.row === tile.row);
-      if (tg) { doAttack(tg); return; }
-    }
-
     // 3. Свой юнит на гексе — выбираем его.
     if (myUnits.length) { selectUnit(myUnits[0]); audio.click(); return; }
 
@@ -246,15 +246,45 @@
   }
 
   /** Выбрать юнита и показать его панель + зону движения. */
-  function selectUnit(unit) {
+  function selectUnit(unit, focus) {
     const st = game.state;
     game.unit = unit;
     game.selected = SF.state.tileAt(st, unit.col, unit.row);
     SF.render3d.setSelection(st, game.selected);
-    SF.render3d.setMoveRange(st, unit);
-    const canAttack = ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('attack') >= 0;
-    SF.render3d.setAttackTargets(st, canAttack ? SF.state.attackTargets(st, unit) : []);
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
+    const zone = acts.indexOf('improve') >= 0 ? SF.state.buildableZone(st) : null;
+    SF.render3d.setMoveRange(st, unit, zone);
+    SF.render3d.setAttackTargets(st, acts.indexOf('attack') >= 0 ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
+    if (focus) {
+      const w = H.worldPos(unit.col, unit.row);
+      SF.camera.focusOn(w.x, w.z);
+    }
+  }
+
+  /** Юниты, у которых остались ходы. */
+  function readyUnits() {
+    const st = game.state;
+    if (!st || !st.units) return [];
+    return st.units.filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0);
+  }
+
+  /** Переключиться на следующего юнита, который ещё не ходил. */
+  function nextReadyUnit() {
+    const list = readyUnits();
+    if (!list.length) {
+      SF.ui.toast('Все юниты уже действовали — жмите «Следующий ход»', 'warn');
+      return;
+    }
+    let start = 0;
+    if (game.unit) {
+      const i = list.findIndex((u) => u.id === game.unit.id);
+      if (i >= 0) start = i + 1;
+      else start = 0;
+    }
+    const pick = list[start % list.length];
+    audio.click();
+    selectUnit(pick, true);
   }
 
   /** Удар штурмовика по кораблю или колонии соперника. */
@@ -267,7 +297,9 @@
     SF.render3d.burstAt(tg.col, tg.row, 0xff6a4a, 26);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
-    SF.ui.showDiplomacy(st);
+    // Панель связи — только после удара по колонии или кораблю.
+    if (tg.kind !== 'unit') SF.ui.showDiplomacy(st);
+    else SF.ui.toast(res.message === 'Атака' ? 'Рейдер отброшен' : res.message, 'ok');
     if (game.unit && game.unit.moves > 0) selectUnit(game.unit);
     else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
     SF.state.save(st);
@@ -571,35 +603,49 @@
 
     for (let i = 0; i < st.factions.length; i++) {
       const f = st.factions[i];
-      const act = SF.ai.planTurn(st, f);
+      if (f.defeated) continue;
+      const plan = (SF.ai.planActions ? SF.ai.planActions(st, f) : [SF.ai.planTurn(st, f)]).filter(Boolean);
 
-      // Куда смотреть: место действия (или корабль/колония фракции).
-      const focusTile = act && act.to ? act.to
-        : (act && act.col !== undefined ? { col: act.col, row: act.row } : (f.colony || f.ship));
+      for (let a = 0; a < plan.length; a++) {
+        const act = plan[a];
+        if (!act) continue;
+        const focusTile = act.to ? act.to
+          : (act.unit ? { col: act.unit.col, row: act.unit.row } : null)
+            || (act.col !== undefined ? { col: act.col, row: act.row } : (f.colony || f.ship));
 
-      if (followAI && focusTile) {
-        const w = H.worldPos(focusTile.col, focusTile.row);
-        SF.camera.focusOn(w.x, w.z);
-        peekAround(st, focusTile.col, focusTile.row, 3);
-        SF.ui.setAIBanner(true, f.name);
-        await delay(CONFIG.AI_FOCUS_DELAY);   // даём камере долететь
+        if (followAI && focusTile) {
+          const w = H.worldPos(focusTile.col, focusTile.row);
+          SF.camera.focusOn(w.x, w.z);
+          peekAround(st, focusTile.col, focusTile.row, 3);
+          SF.ui.setAIBanner(true, f.name);
+          await delay(CONFIG.AI_FOCUS_DELAY);
+        }
+
+        const r = SF.ai.apply(st, f, act);
+        if (r.ok && r.text) {
+          SF.state.log(st, r.text);
+          SF.ui.syncMission(st);
+          if (followAI) SF.ui.setAIBanner(true, f.name + ' · ' + r.text.replace(f.short + ': ', ''));
+        }
+        if (r.tile) SF.render3d.burstAt(r.tile.col, r.tile.row, f.color, 20);
+        if (r.colony) {
+          SF.render3d.burstAt(r.colony.col, r.colony.row, f.color, 34);
+          SF.render3d.syncUnits(st);
+        }
+        if (r.strike) {
+          SF.camera.shake && SF.camera.shake(0.6);
+          const c = st.colony || { col: st.ship.col, row: st.ship.row };
+          SF.render3d.burstAt(c.col, c.row, 0xff4a3d, 30);
+          audio.hit();
+        }
+        if (r.unit || r.move) SF.render3d.syncUnits(st);
+        if (act && act.type === 'outpost') SF.render3d.syncUnits(st);
+        if (act && act.type === 'improve') SF.render3d.syncImprovements(st);
+
+        await delay(CONFIG.AI_ACTION_DELAY);
+        clearPeek(st);
+        await delay(90);
       }
-
-      const r = SF.ai.apply(st, f, act);
-      if (r.ok && r.text) {
-        SF.state.log(st, r.text);
-        SF.ui.syncMission(st);
-        if (followAI) SF.ui.setAIBanner(true, f.name + ' · ' + r.text.replace(f.short + ': ', ''));
-      }
-      if (r.tile) SF.render3d.burstAt(r.tile.col, r.tile.row, f.color, 20);
-      if (r.colony) {
-        SF.render3d.burstAt(r.colony.col, r.colony.row, f.color, 34);
-        SF.render3d.syncUnits(st);
-      }
-      if (act && (act.type === 'move' || act.type === 'outpost')) SF.render3d.syncUnits(st);
-
-      await delay(CONFIG.AI_ACTION_DELAY);
-      clearPeek(st);
       await delay(120);
     }
 
@@ -662,7 +708,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
