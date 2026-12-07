@@ -96,3 +96,17 @@ EOF
 - APK грузит `game.html` из `filesDir`; обновление — `⚙ Меню → Обновить игру`
   (качает `https://r1aven15.github.io/stellar-frontier/game.html`).
 - WebView требует `WebChromeClient`, иначе `confirm()`/`alert()` молчат.
+
+### Камера и панорама (важно)
+- `js/camera.js` `panPixels()`: оси экрана — вправо `(sin yaw, -cos yaw)`, «в глубину» `(cos yaw, sin yaw)`.
+  Если перепутать cos/sin, свайп поедет по диагонали — это уже ловили.
+- `limits()` даёт свободный ход `max(mapHalf*0.55, mapHalf - visible*0.5)`. Формула с `0.92`
+  сжимала зону до ~2 юнитов: карта «прилипала» и на краю уезжала вбок.
+- Инерция: `panVel = (worldDelta / dt) * 0.4`, cap 14, затухание `0.0008^dt`.
+
+### Анимации моделей
+- Маркеры на группе юнита: `ud.spinZ[]`, `ud.spinY[]`, `ud.pulse{mat,base,amp}`,
+  `ud.flicker{mesh,dim}`, `ud.sway{obj,base,amp}`, `ud.leaves[]` — обрабатываются в `tick()`.
+- Мигание панелей — умножение базового цвета (`color.copy(base).multiplyScalar(k)`),
+  НЕ `setRGB`: иначе красный визор становится серым.
+- Корабль: `makeShip(color, accent, withDrones)` + `animateShip(ship, seed)` (маяк, пламя, эскорт).

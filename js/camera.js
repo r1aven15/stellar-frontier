@@ -76,7 +76,7 @@
       targetDst.x += panVel.x * dt;
       targetDst.z += panVel.z * dt;
       clampTarget();
-      const decay = Math.pow(0.004, dt);
+      const decay = Math.pow(0.0008, dt);
       panVel.x *= decay;
       panVel.z *= decay;
       if (Math.abs(panVel.x) < 0.15 && Math.abs(panVel.z) < 0.15) stopInertia();
@@ -116,9 +116,12 @@
     const halfH = d * Math.tan((camera.fov * Math.PI) / 360);
     const halfW = halfH * camera.aspect;
     const zScale = 1 / Math.max(0.5, Math.sin(Math.max(0.3, cur.pitch)));
+    // Свободный ход — до края карты. Раньше вычиталась почти вся видимая
+    // область, и на обычном зуме оставалось ~2 юнита: карта «прилипала»
+    // и на краю съезжала вбок вместо того, чтобы идти за пальцем.
     return {
-      x: Math.max(0, mapHalfX - halfW * 0.92),
-      z: Math.max(0, mapHalfZ - halfH * zScale * 0.92)
+      x: Math.max(mapHalfX * 0.55, mapHalfX - halfW * 0.5),
+      z: Math.max(mapHalfZ * 0.55, mapHalfZ - halfH * zScale * 0.5)
     };
   }
 
@@ -131,20 +134,31 @@
   /** Инерция после свайпа: мир продолжает ехать и плавно останавливается. */
   const panVel = { x: 0, z: 0 };
   let panAt = 0;
+  let lastPanAt = 0;
 
   function panPixels(dx, dy) {
     const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
     const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
     // По вертикали плоскость наклонена — чтобы палец «держал» гекс, делим на sin наклона.
-    const kY = 1 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
-    const wx = (dx * cosY + dy * sinY * kY) * wpp;
-    const wz = (-dx * sinY + dy * cosY * kY) * wpp;
+    const kY = 0.74 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
+    // Оси экрана: вправо = (sin yaw, -cos yaw), «в глубину» = (cos yaw, sin yaw).
+    const wx = (dx * sinY + dy * cosY * kY) * wpp;
+    const wz = (-dx * cosY + dy * sinY * kY) * wpp;
     targetDst.x -= wx;
     targetDst.z -= wz;
     clampTarget();
-    panVel.x = -wx * 60;
-    panVel.z = -wz * 60;
-    panAt = performance.now();
+
+    // Инерция — от реальной скорости свайпа, а не «магические 60»:
+    // иначе карта после отпускания уезжала в 2–3 раза дальше пальца.
+    const now = performance.now();
+    const dtMs = Math.min(120, Math.max(10, now - lastPanAt));
+    lastPanAt = now;
+    panVel.x = (-wx / (dtMs / 1000)) * 0.4;
+    panVel.z = (-wz / (dtMs / 1000)) * 0.4;
+    const sp = Math.hypot(panVel.x, panVel.z);
+    const cap = 14;
+    if (sp > cap) { panVel.x *= cap / sp; panVel.z *= cap / sp; }
+    panAt = now;
   }
 
   function stopInertia() { panVel.x = 0; panVel.z = 0; }

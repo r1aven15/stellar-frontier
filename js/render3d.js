@@ -819,29 +819,104 @@
 
   /* ================= юниты ================= */
 
-  function makeShip(color, accent) {
+  /** Корабль-матка: низкополигональный шаттл с куполом, дюзами и эскортом. */
+  function makeShip(color, accent, withDrones) {
     const g = new THREE.Group();
-    const hull = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.7, flatShading: true });
-    const acc = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.3, metalness: 0.85, flatShading: true, emissive: new THREE.Color(accent).multiplyScalar(0.25) });
+    const hull = unitMat(color, { roughness: 0.55, metalness: 0.45 });
+    // Верхний этаж подкрашен цветом команды — корабль читается «свой/чужой».
+    const hullTint = unitMat(new THREE.Color(color).lerp(new THREE.Color(accent), 0.42), { roughness: 0.55, metalness: 0.45 });
+    const dark = unitMat(PAL.dark, { roughness: 0.6, metalness: 0.5 });
+    const steel = unitMat(PAL.steel, { roughness: 0.5, metalness: 0.6 });
+    const acc = unitMat(accent, { roughness: 0.35, metalness: 0.7, emissive: new THREE.Color(accent).multiplyScalar(0.28) });
     const glow = new THREE.MeshBasicMaterial({ color: accent });
 
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.33, 0.46, 8), hull);
-    body.position.y = 0.62; body.castShadow = true; g.add(body);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.34, 8), hull);
-    nose.position.y = 0.99; nose.castShadow = true; g.add(nose);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.05, 6, 14), acc);
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.5; g.add(ring);
-    const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.09, 0.14, 8), glow);
-    engine.position.y = 0.34; g.add(engine);
-
+    // Опоры шасси
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.05), acc);
-      leg.position.set(Math.cos(a) * 0.25, 0.2, Math.sin(a) * 0.25);
-      leg.rotation.z = Math.cos(a) * 0.26;
-      leg.rotation.x = -Math.sin(a) * 0.26;
+      const leg = tubeMesh(0.018, 0.026, 0.3, steel, 6);
+      leg.position.set(Math.cos(a) * 0.22, 0.15, Math.sin(a) * 0.22);
+      leg.rotation.z = Math.cos(a) * 0.2;
+      leg.rotation.x = -Math.sin(a) * 0.2;
       g.add(leg);
+      const foot = roundSlab(0.085, 0.085, 0.025, 0.012, dark);
+      foot.position.set(Math.cos(a) * 0.27, 0.005, Math.sin(a) * 0.27);
+      g.add(foot);
     }
+
+    // Корпус: три гексагональных «этажа»
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(0.345, 0.31, 0.1, 6), acc);
+    deck.position.y = 0.3; deck.castShadow = true; g.add(deck);
+
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.15, 6), hull);
+    lower.position.y = 0.41; lower.rotation.y = Math.PI / 6; lower.castShadow = true; g.add(lower);
+
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.29, 0.14, 6), hullTint);
+    upper.position.y = 0.55; upper.rotation.y = Math.PI / 6; upper.castShadow = true; g.add(upper);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.03, 6), acc);
+    collar.position.y = 0.63; collar.rotation.y = Math.PI / 6; g.add(collar);
+
+    // Рубка: бирюзовое стекло спереди
+    const canopyMat = unitMat(PAL.teal, { roughness: 0.2, metalness: 0.15, transparent: true, opacity: 0.6, flatShading: true });
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), canopyMat);
+    canopy.position.set(0, 0.58, 0.09); canopy.scale.set(1, 0.85, 1); g.add(canopy);
+    const canopyRim = ringMesh(0.1, 0.01, dark);
+    canopyRim.rotation.x = Math.PI / 2;
+    canopyRim.position.set(0, 0.585, 0.09); g.add(canopyRim);
+    const cockpit = ballMesh(0.035, glow);
+    cockpit.position.set(0, 0.62, 0.13); g.add(cockpit);
+
+    // Крылья и законцовки
+    [-1, 1].forEach((sx) => {
+      const wing = roundSlab(0.3, 0.16, 0.045, 0.02, hull);
+      wing.position.set(sx * 0.31, 0.44, -0.02);
+      wing.rotation.z = sx * 0.16;
+      g.add(wing);
+      const tip = roundSlab(0.05, 0.11, 0.07, 0.012, acc);
+      tip.position.set(sx * 0.45, 0.47, -0.02);
+      g.add(tip);
+    });
+
+    // Дюзы с соплами
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const x = Math.cos(a) * 0.24, z = Math.sin(a) * 0.24;
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.26, 8), steel);
+      nacelle.position.set(x, 0.42, z); nacelle.castShadow = true; g.add(nacelle);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.036, 0.05, 8), acc);
+      nozzle.position.set(x, 0.28, z); g.add(nozzle);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 8), glow);
+      flame.rotation.x = Math.PI;
+      flame.position.set(x, 0.24, z); g.add(flame);
+    }
+
+    // Полосы команды по бортам
+    [-1, 1].forEach((sx) => {
+      const stripe = roundSlab(0.02, 0.2, 0.05, 0.008, panelMat(accent));
+      stripe.position.set(sx * 0.285, 0.44, 0.03);
+      stripe.rotation.y = Math.PI / 2;
+      g.add(stripe);
+    });
+
+    // Киль и антенна
+    const fin = roundSlab(0.03, 0.11, 0.15, 0.01, dark);
+    fin.position.set(0, 0.7, -0.17); fin.rotation.x = -0.32; g.add(fin);
+    const rim = ringMesh(0.12, 0.008, steel);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.61; g.add(rim);
+    const mast = tubeMesh(0.005, 0.005, 0.16, steel, 5);
+    mast.position.set(0, 0.72, -0.06); g.add(mast);
+    const beacon = ballMesh(0.016, panelMat(PAL.white));
+    beacon.position.set(0, 0.81, -0.06); g.add(beacon);
+
+    // Свечение под днищем
+    const under = new THREE.Mesh(
+      new THREE.RingGeometry(0.1, 0.24, 24),
+      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })
+    );
+    under.rotation.x = -Math.PI / 2;
+    under.position.y = 0.26;
+    g.add(under);
 
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.4, 0.6, 24),
@@ -851,9 +926,31 @@
     halo.position.y = 0.02;
     g.add(halo);
     g.userData.halo = halo;
+    g.userData.beacon = beacon;
+    g.userData.flames = g.children.filter((c) => c.material === glow && c.geometry.type === 'ConeGeometry');
+
+    if (withDrones) {
+      const drones = [];
+      for (let i = 0; i < 2; i++) {
+        const d = new THREE.Group();
+        const ring = ringMesh(0.045, 0.012, steel);
+        ring.rotation.x = Math.PI / 2; d.add(ring);
+        const eye = ballMesh(0.018, panelMat(accent));
+        eye.scale.set(1, 0.6, 1); d.add(eye);
+        const l1 = ballMesh(0.006, panelMat(PAL.white));
+        l1.position.set(0.05, 0, 0); d.add(l1);
+        d.userData.spinZ = [ring];
+        d.userData.eye = eye;
+        g.add(d);
+        drones.push(d);
+      }
+      g.userData.drones = drones;
+    }
+
     g.scale.setScalar(1.15);
     return g;
   }
+
 
   function makeColony(color, glowColor) {
     const g = new THREE.Group();
@@ -935,7 +1032,7 @@
     aiShips = {};
     aiColonies = {};
 
-    playerShip = makeShip(0xcfdcea, TEAM.player.accent);
+    playerShip = makeShip(0xcfdcea, TEAM.player.accent, true);
     playerShip.add(teamRing(TEAM.player.ring));
     const sw = H.worldPos(state.ship.col, state.ship.row);
     const st = SF.state.tileAt(state, state.ship.col, state.ship.row);
@@ -1096,6 +1193,7 @@
     const sensor = ringMesh(0.045, 0.012, unitMat(PAL.steel));
     sensor.rotation.y = Math.PI / 2;
     sensor.position.set(0.13, 0.16, 0.05); g.add(sensor);
+    g.userData.spinY = [sensor];
     const dot = ballMesh(0.016, panelMat(accent));
     dot.position.set(0.13, 0.16, 0.05); g.add(dot);
 
@@ -1123,10 +1221,12 @@
     const deck = roundSlab(0.26, 0.3, 0.05, 0.015, hull);
     deck.position.y = 0.145; g.add(deck);
 
+    const domeMat = unitMat(PAL.teal, { roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.55, flatShading: true });
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(0.115, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      unitMat(PAL.teal, { roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.55, flatShading: true })
+      domeMat
     );
+    g.userData.pulse = { mat: domeMat, base: 0.45, amp: 0.18 };
     dome.position.y = 0.19; g.add(dome);
     const core = ballMesh(0.035, panelMat(0xbfefff));
     core.position.set(0, 0.24, 0); g.add(core);
@@ -1164,6 +1264,7 @@
     head.position.set(0, 0.45, -0.01); g.add(head);
     const eye = roundSlab(0.09, 0.02, 0.03, 0.005, panelMat(PAL.red));
     eye.position.set(0, 0.465, 0.06); g.add(eye);
+    g.userData.flicker = { mesh: eye, dim: 0.45 };
 
     const shield = roundSlab(0.05, 0.13, 0.16, 0.012, light);
     shield.position.set(-0.16, 0.31, 0.01); g.add(shield);
@@ -1189,6 +1290,7 @@
 
     const visor = roundSlab(0.16, 0.02, 0.11, 0.01, panelMat(PAL.amber));
     visor.position.set(-0.02, 0.32, 0.11); g.add(visor);
+    g.userData.flicker = { mesh: visor, dim: 0.6 };
     const brow = roundSlab(0.3, 0.06, 0.05, 0.012, dark);
     brow.position.set(0, 0.38, 0.02); g.add(brow);
 
@@ -1237,6 +1339,7 @@
     const boom = roundSlab(0.06, 0.22, 0.06, 0.01, orange);
     boom.position.set(0.08, 0.24, 0.06);
     boom.rotation.x = 0.55; g.add(boom);
+    g.userData.sway = { obj: boom, base: 0.55, amp: 0.09 };
     const stick = roundSlab(0.05, 0.18, 0.05, 0.01, orange);
     stick.position.set(0.08, 0.17, 0.2);
     stick.rotation.x = -0.85; g.add(stick);
@@ -1283,10 +1386,12 @@
 
     const light = roundSlab(0.08, 0.02, 0.07, 0.006, panelMat(PAL.white));
     light.position.set(0, 0.52, 0.152); g.add(light);
+    g.userData.flicker = { mesh: light, dim: 0.25 };
     const core = roundSlab(0.12, 0.02, 0.04, 0.006, panelMat(accent));
     core.position.set(0, 0.28, 0.152); g.add(core);
     const glow = ballMesh(0.028, panelMat(accent));
     glow.position.set(0, 0.62, 0.15); g.add(glow);
+    g.userData.spinY = [glow];
     return g;
   }
 
@@ -1320,6 +1425,7 @@
     mast.position.set(0.03, 0.44, -0.03); g.add(mast);
     const tip = ballMesh(0.014, panelMat(PAL.white));
     tip.position.set(0.03, 0.56, -0.03); g.add(tip);
+    g.userData.flicker = { mesh: tip, dim: 0.15 };
     const lamp = ballMesh(0.016, panelMat(accent));
     lamp.position.set(-0.05, 0.24, 0.03); g.add(lamp);
     return g;
@@ -1336,10 +1442,12 @@
     const roof = roundSlab(0.24, 0.28, 0.03, 0.015, unitMat(PAL.light, { roughness: 0.6 }));
     roof.position.y = 0.28; g.add(roof);
 
+    const holoMat = unitMat(PAL.teal, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.5, flatShading: true });
     const holo = new THREE.Mesh(
       new THREE.SphereGeometry(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      unitMat(PAL.teal, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.5, flatShading: true })
+      holoMat
     );
+    g.userData.pulse = { mat: holoMat, base: 0.32, amp: 0.28 };
     holo.position.set(0, 0.29, 0.02); g.add(holo);
     const core = ballMesh(0.025, panelMat(0x9fe6ff));
     core.position.set(0, 0.33, 0.02); g.add(core);
@@ -1352,6 +1460,7 @@
     const base = ringMesh(0.15, 0.012, panelMat(accent));
     base.rotation.x = Math.PI / 2;
     base.position.y = 0.02; g.add(base);
+    g.userData.spinZ = [base];
     wheelSet(g, 0.055, 0.04, [-0.14, 0.14], [-0.1, 0.1], dark);
     return g;
   }
@@ -1365,14 +1474,17 @@
     const ring = ringMesh(0.17, 0.045, steel);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.42; g.add(ring);
+    g.userData.spinZ = [ring];
     const disc = tubeMesh(0.14, 0.14, 0.02, dark, 20);
     disc.position.y = 0.42; g.add(disc);
     const lens = ballMesh(0.045, panelMat(accent));
     lens.scale.set(1, 0.5, 1);
     lens.position.y = 0.44; g.add(lens);
+    g.userData.flicker = { mesh: lens, dim: 0.55 };
     const rim = ringMesh(0.1, 0.008, panelMat(PAL.teal));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.435; g.add(rim);
+    g.userData.spinZ = [ring, rim];
 
     [-1, 1].forEach((sx) => {
       const fin = roundSlab(0.05, 0.1, 0.02, 0.006, steel);
@@ -1405,6 +1517,7 @@
     const band = ringMesh(0.1, 0.008, panelMat(accent));
     band.rotation.x = Math.PI / 2;
     band.position.y = 0.3; g.add(band);
+    g.userData.spinZ = [band];
     const core = ballMesh(0.03, panelMat(accent));
     core.position.y = 0.47; g.add(core);
 
@@ -1430,12 +1543,15 @@
     const visor = roundSlab(0.1, 0.02, 0.03, 0.006, panelMat(PAL.white));
     visor.position.set(0, 0.25, 0.12); g.add(visor);
 
+    const leaves = [];
     [[-0.06, 0.36, 0.02, 0.5], [0.07, 0.37, -0.02, -0.6], [0, 0.38, 0.06, 0.1]].forEach((p) => {
       const leaf = roundSlab(0.11, 0.07, 0.012, 0.005, unitMat(0x3f7a35, { roughness: 0.9 }));
       leaf.position.set(p[0], p[1], p[2]);
       leaf.rotation.z = p[3];
       g.add(leaf);
+      leaves.push({ obj: leaf, base: p[3] });
     });
+    g.userData.leaves = leaves;
     const pack = roundSlab(0.08, 0.09, 0.1, 0.012, unitMat(PAL.brown, { roughness: 0.95 }));
     pack.position.set(0.1, 0.2, -0.08); g.add(pack);
     const lamp = ballMesh(0.016, panelMat(accent));
@@ -1908,6 +2024,34 @@
 
   /* ================= цикл ================= */
 
+  /** Живой корабль: маяк мигает, дюзы дышат, дроны-эскорт летают по кругу. */
+  function animateShip(ship, seed) {
+    const beacon = ship.userData.beacon;
+    if (beacon) {
+      const on = (Math.sin(time * 2.6 + seed) > 0.55) ? 1 : 0.25;
+      beacon.material.color.setRGB(on, on, on);
+      beacon.scale.setScalar(0.8 + on * 0.5);
+    }
+    const flames = ship.userData.flames;
+    if (flames) flames.forEach((f, i) => {
+      const k = 0.75 + Math.sin(time * 7 + i * 1.3) * 0.25;
+      f.scale.set(1, k, 1);
+    });
+    const drones = ship.userData.drones;
+    if (drones) drones.forEach((d, i) => {
+      const a = time * 0.85 + i * Math.PI + seed;
+      const r = 0.62 + Math.sin(time * 0.9 + i) * 0.05;
+      d.position.set(Math.cos(a) * r, 0.5 + Math.sin(time * 1.7 + i * 2) * 0.05, Math.sin(a) * r);
+      d.rotation.y = -a;
+      if (d.userData.spinZ) d.userData.spinZ.forEach((o) => { o.rotation.z += 0.02; });
+      const eye = d.userData.eye;
+      if (eye) {
+        if (!d.userData.eyeBase) d.userData.eyeBase = eye.material.color.clone();
+        eye.material.color.copy(d.userData.eyeBase).multiplyScalar(0.75 + Math.sin(time * 4 + i) * 0.25);
+      }
+    });
+  }
+
   function tick(dt) {
     time += dt;
     const state = SF.game && SF.game.state && SF.game.state.screen === 'mission' ? SF.game.state : null;
@@ -1990,6 +2134,8 @@
         halo.scale.set(s, s, 1);
         halo.material.opacity = 0.22 + Math.sin(time * 2.4) * 0.1;
       }
+      animateShip(playerShip, 0);
+      Object.keys(aiShips).forEach((k, i) => { if (aiShips[k].visible) animateShip(aiShips[k], i + 1); });
     }
     Object.keys(aiShips).forEach((k, i) => {
       const s = aiShips[k];
@@ -2042,6 +2188,17 @@
 
       if (ud.wheels) ud.wheels.forEach((w) => { w.rotation.x -= dt * (moving ? 11 : 0); });
       if (ud.rotors) ud.rotors.forEach((r) => { r.rotation.y += dt * 26; });
+      if (ud.spinZ) ud.spinZ.forEach((o) => { o.rotation.z += dt * 1.5; });
+      if (ud.spinY) ud.spinY.forEach((o) => { o.rotation.y += dt * 1.1; });
+      if (ud.pulse) ud.pulse.mat.opacity = ud.pulse.base + Math.sin(time * 2.3 + i) * ud.pulse.amp;
+      if (ud.flicker) {
+        const f = ud.flicker;
+        if (!f.base) f.base = f.mesh.material.color.clone();
+        const k = 0.6 + 0.4 * Math.sin(time * 3.1 + i * 1.7);
+        f.mesh.material.color.copy(f.base).multiplyScalar(f.dim + (1 - f.dim) * k);
+      }
+      if (ud.sway) ud.sway.obj.rotation.x = ud.sway.base + Math.sin(time * 1.4 + i) * ud.sway.amp;
+      if (ud.leaves) ud.leaves.forEach((l, li) => { l.obj.rotation.z = l.base + Math.sin(time * 1.8 + li) * 0.12; });
 
       const bob = moving ? Math.abs(Math.sin(time * 11 + i)) * 0.03 : Math.sin(time * 2 + i) * 0.006;
       if (tw) m.position.y += bob * 0.5;
