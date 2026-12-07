@@ -54,6 +54,7 @@
   const unitMeshes = {};
   let improveGroup = null;
   let outpostGroup = null;
+  let turretGroup = null;
 
   let mode = 'galaxy';
   let lastFogHash = '';
@@ -187,8 +188,9 @@
     colonyGroup = new THREE.Group();
     improveGroup = new THREE.Group();
     outpostGroup = new THREE.Group();
+    turretGroup = new THREE.Group();
     rewardGroup = new THREE.Group();
-    scene.add(improveGroup, outpostGroup, rewardGroup);
+    scene.add(improveGroup, outpostGroup, turretGroup, rewardGroup);
     fxGroup = new THREE.Group();
     galaxyGroup = new THREE.Group();
     scene.add(propGroup, unitGroup, colonyGroup, fxGroup, galaxyGroup);
@@ -968,14 +970,21 @@
     head.position.y = 0.36; g.add(head);
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.03), glowMat);
     eye.position.set(0, 0.37, 0.09); g.add(eye);
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.85, metalness: 0.3, flatShading: true });
+    const wheels = [];
     for (let i = 0; i < 2; i++) {
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), bodyMat);
       arm.position.set(i ? 0.17 : -0.17, 0.22, 0.06);
       g.add(arm);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.07), bodyMat);
-      leg.position.set(i ? 0.08 : -0.08, 0.09, 0);
-      g.add(leg);
+      const wg = new THREE.CylinderGeometry(0.075, 0.075, 0.055, 10);
+      wg.rotateZ(Math.PI / 2);
+      const wheel = new THREE.Mesh(wg, darkMat);
+      wheel.position.set(i ? 0.15 : -0.15, 0.08, 0);
+      wheel.castShadow = true;
+      g.add(wheel);
+      wheels.push(wheel);
     }
+    g.userData.wheels = wheels;
     return g;
   }
 
@@ -1003,7 +1012,7 @@
   }
 
   /** Боевой мех: корпус, кабина, две пушки и красный визор. */
-  function makeTrooperMesh(color) {
+  function makeTrooperMesh(color, type) {
     const g = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.6, flatShading: true });
     const dark = new THREE.MeshStandardMaterial({ color: 0x30363f, roughness: 0.7, metalness: 0.5, flatShading: true });
@@ -1027,6 +1036,20 @@
 
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), dark);
     antenna.position.set(0.08, 0.5, -0.04); g.add(antenna);
+
+    if (type === 'mech' || type === 'excavator') {
+      const wheels = [];
+      [-1, 1].forEach((side) => {
+        const wg = new THREE.CylinderGeometry(0.095, 0.095, 0.07, 12);
+        wg.rotateZ(Math.PI / 2);
+        const wheel = new THREE.Mesh(wg, dark);
+        wheel.position.set(side * 0.19, 0.1, 0);
+        wheel.castShadow = true;
+        g.add(wheel);
+        wheels.push(wheel);
+      });
+      g.userData.wheels = wheels;
+    }
     return g;
   }
 
@@ -1095,12 +1118,15 @@
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 6, 16),
       new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
+    const rotors = [];
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
       const rotor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.01, 0.03), body);
       rotor.position.set(Math.cos(a) * 0.19, 0.42, Math.sin(a) * 0.19);
       rotor.rotation.y = -a; g.add(rotor);
+      rotors.push(rotor);
     }
+    g.userData.rotors = rotors;
     const beam = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x59e0ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
     beam.position.y = 0.3; beam.rotation.x = Math.PI; g.add(beam);
@@ -1224,6 +1250,7 @@
     syncPlayerUnits(state);
     syncImprovements(state);
     syncOutposts(state);
+    syncTurrets(state);
     syncRewards(state);
   }
 
@@ -1244,7 +1271,14 @@
       }
       const w = H.worldPos(u.col, u.row);
       const t = SF.state.tileAt(state, u.col, u.row);
-      tweenTo(mesh, w.x, tileTopY(t), w.z, 0.4);
+      const topY = tileTopY(t);
+      if (mesh.userData.lastCol !== undefined && (mesh.userData.lastCol !== u.col || mesh.userData.lastRow !== u.row)) {
+        burstAt(mesh.userData.lastCol, mesh.userData.lastRow, 0xd8e2f0, 6);
+      }
+      mesh.userData.lastCol = u.col;
+      mesh.userData.lastRow = u.row;
+      mesh.userData.baseY = topY;
+      tweenTo(mesh, w.x, topY, w.z, 0.45);
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
     });
@@ -1258,6 +1292,42 @@
         });
         delete unitMeshes[id];
       }
+    });
+  }
+
+  /* ---------- турели инженера ---------- */
+  let turretHash = '';
+
+  function syncTurrets(state) {
+    if (!turretGroup) return;
+    const list = (state.tiles || []).filter((t) => t.turret);
+    const hash = list.map((t) => t.col + ':' + t.row).join('|');
+    if (hash === turretHash) return;
+    turretHash = hash;
+    while (turretGroup.children.length) {
+      const c = turretGroup.children.pop();
+      c.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+      });
+    }
+    list.forEach((t) => {
+      const w = H.worldPos(t.col, t.row);
+      const tile = SF.state.tileAt(state, t.col, t.row);
+      const g = new THREE.Group();
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x8fa4b8, roughness: 0.5, metalness: 0.7, flatShading: true });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.1, 8), baseMat);
+      base.position.y = 0.05; base.castShadow = true; g.add(base);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.16, 6), baseMat);
+      post.position.y = 0.16; g.add(post);
+      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.22), baseMat);
+      gun.position.set(0, 0.24, 0.05); g.add(gun);
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
+      glow.position.y = 0.26; g.add(glow);
+      g.userData.glow = glow;
+      g.position.set(w.x, tileTopY(tile), w.z);
+      turretGroup.add(g);
     });
   }
 
@@ -1419,6 +1489,7 @@
     propGroup.visible = false;
     unitGroup.visible = false;
     colonyGroup.visible = false;
+    if (turretGroup) turretGroup.visible = false;
     if (highlight) highlight.visible = false;
     if (dust) dust.visible = false;
     galaxyGroup.visible = true;
@@ -1434,6 +1505,7 @@
     propGroup.visible = true;
     unitGroup.visible = true;
     colonyGroup.visible = true;
+    if (turretGroup) turretGroup.visible = true;
     if (dust) dust.visible = true;
     const w = H.worldPos(state.ship.col, state.ship.row);
     SF.camera.focusOn(w.x, w.z, true);
@@ -1542,6 +1614,15 @@
       if (halo) halo.material.opacity = 0.2 + Math.sin(time * 2 + i) * 0.1;
     });
 
+    // Турели: пульсирующий огонёк
+    if (turretGroup) {
+      turretGroup.children.forEach((g, i) => {
+        const glow = g.userData.glow;
+        if (glow) glow.material.opacity = 1;
+        if (glow) glow.scale.setScalar(1 + Math.sin(time * 3 + i) * 0.18);
+      });
+    }
+
     // Кольца строящихся объектов
     improveGroup.children.forEach((g, i) => {
       g.children.forEach((c) => {
@@ -1551,12 +1632,31 @@
       });
     });
 
-    // Лёгкое покачивание юнитов
+    // Юниты: разворот по ходу движения, колёса, винты, покачивание
     Object.keys(unitMeshes).forEach((id, i) => {
       const m = unitMeshes[id];
       if (!m.visible) return;
-      m.position.y += Math.sin(time * 2.2 + i) * 0.0006;
-      m.rotation.y = Math.sin(time * 0.8 + i) * 0.25;
+      const ud = m.userData;
+      let tw = null;
+      for (let k = 0; k < tweens.length; k++) if (tweens[k].obj === m) { tw = tweens[k]; break; }
+      const moving = !!tw;
+
+      if (tw) {
+        const ang = Math.atan2(tw.tx - tw.fx, tw.tz - tw.fz);
+        if (ud.face === undefined) ud.face = ang;
+        let d = ang - ud.face;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        ud.face += d * Math.min(1, dt * 9);
+      }
+      m.rotation.y = ud.face === undefined ? Math.sin(time * 0.8 + i) * 0.1 : ud.face;
+
+      if (ud.wheels) ud.wheels.forEach((w) => { w.rotation.x -= dt * (moving ? 11 : 0); });
+      if (ud.rotors) ud.rotors.forEach((r) => { r.rotation.y += dt * 26; });
+
+      const bob = moving ? Math.abs(Math.sin(time * 11 + i)) * 0.03 : Math.sin(time * 2 + i) * 0.006;
+      if (tw) m.position.y += bob * 0.5;
+      else m.position.y = (ud.baseY === undefined ? m.position.y : ud.baseY) + bob;
     });
 
     // Частицы
@@ -1618,7 +1718,7 @@
 
   SF.render3d = {
     init, resize, tick,
-    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards,
+    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards, syncTurrets,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,

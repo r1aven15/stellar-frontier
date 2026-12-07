@@ -886,3 +886,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 @supports (height: 100dvh) {
   .modal-card { max-height: calc(100dvh - 24px); }
 }
+
+/* ---------------- панель юнита: HP и способности ---------------- */
+.tp-hpbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.tp-hpbar > span { font-size: 12px; font-weight: 800; color: #cfe6ff; white-space: nowrap; }
+.tp-hpbar .op-bar { flex: 1; }
+.tp-hpbar .op-bar > i { background: linear-gradient(90deg, #ff7a6a, #7fffa0); }

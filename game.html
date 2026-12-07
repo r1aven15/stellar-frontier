@@ -896,6 +896,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .modal-card { max-height: calc(100dvh - 24px); }
 }
 
+/* ---------------- панель юнита: HP и способности ---------------- */
+.tp-hpbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.tp-hpbar > span { font-size: 12px; font-weight: 800; color: #cfe6ff; white-space: nowrap; }
+.tp-hpbar .op-bar { flex: 1; }
+.tp-hpbar .op-bar > i { background: linear-gradient(90deg, #ff7a6a, #7fffa0); }
+
 </style>
 </head>
 <body>
@@ -2326,8 +2332,41 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.TILES = TILES;
   SF.ACTIONS = ACTIONS;
   SF.BUILDINGS = BUILDINGS;
+  /** Действия юнитов: что умеет каждый тип. */
+  const ABILITIES = {
+    found:   { icon: '🏘', name: 'Основать поселение', hint: 'Новое поселение: +1 житель, растёт само' },
+    improve: { icon: '🏗', name: 'Улучшения гекса', hint: 'Ферма, шахта или генератор на этом гексе' },
+    attack:  { icon: '⚔', name: 'Атака', hint: 'Удар по кораблю или колонии соперника рядом' },
+    turret:  { icon: '🛡', name: 'Построить турель', cost: { metal: 10 }, hint: 'Снижает урон набегов на колонию' },
+    repair:  { icon: '🔧', name: 'Ремонт колонии', hint: '+8 прочности колонии' },
+    mine:    { icon: '⛏', name: 'Разработать жилу', hint: 'Разовый ресурс с гекса (3 раза)' },
+    scout:   { icon: '👁', name: 'Разведать', hint: 'Открывает туман вокруг юнита' },
+    heal:    { icon: '💚', name: 'Лечить', hint: 'Соседним юнитам и колонии +5 HP' },
+    study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
+    green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
+    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' }
+  };
+
+  const UNIT_ACTIONS = {
+    settler: ['found'],
+    worker: ['improve'],
+    engineer: ['improve', 'turret', 'repair'],
+    excavator: ['improve', 'mine'],
+    scout: ['scout'],
+    drone: ['scout'],
+    medic: ['heal'],
+    savant: ['study'],
+    gardener: ['green'],
+    trooper: ['attack', 'fortify'],
+    mech: ['attack', 'fortify'],
+    titan: ['attack', 'fortify'],
+    raider: ['attack', 'fortify']
+  };
+
   SF.UNITS = UNITS;
   SF.IMPROVEMENTS = IMPROVEMENTS;
+  SF.ABILITIES = ABILITIES;
+  SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
@@ -3062,6 +3101,181 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ================= бой ================= */
 
   /** Цели для атаки рядом с юнитом: корабли и колонии соперников. */
+  /* ================= способности юнитов ================= */
+
+  /** Что даёт разработка жилы на этом гексе. */
+  function mineYield(tile) {
+    const T = TILES[tile.type] || {};
+    if (tile.type === 'vein') return { res: 'metal', amount: 18, text: '💎 жила: +18 ⛓' };
+    if (tile.type === 'crater') return { res: 'metal', amount: 12, text: '🕳 кратер: +12 ⛓' };
+    if (tile.type === 'rock') return { res: 'metal', amount: 10, text: '🪨 скалы: +10 ⛓' };
+    if (tile.type === 'biome') return { res: 'bio', amount: 14, text: '🌿 биом: +14 🌿' };
+    if (tile.type === 'toxic') return { res: 'bio', amount: 9, text: '☣️ пустошь: +9 🌿' };
+    if (tile.type === 'desert') return { res: 'metal', amount: 6, text: '🏜 песок: +6 ⛓' };
+    if (tile.type === 'ice') return { res: 'bio', amount: 6, text: '🧊 лёд: +6 🌿' };
+    if (T.water) return null;
+    return { res: 'metal', amount: 5, text: '+5 ⛓' };
+  }
+
+  /** Открыть туман в радиусе r вокруг гекса. */
+  function revealAround(state, col, row, r) {
+    let n = 0;
+    for (let dc = -r; dc <= r; dc++) {
+      for (let dr = -r; dr <= r; dr++) {
+        const c = col + dc, rr = row + dr;
+        if (c < 0 || rr < 0 || c >= state.w || rr >= state.h) continue;
+        if (H.distance({ col, row }, { col: c, row: rr }) > r) continue;
+        const i = idx(c, rr);
+        if (state.fog[i] !== 2) { state.fog[i] = 2; n++; }
+      }
+    }
+    return n;
+  }
+
+  /** Ближайшее к юниту своё поселение/колония. */
+  function ownBaseNear(state, unit, maxDist) {
+    const list = settlements(state).filter((s) => H.distance(s, unit) <= (maxDist || 1));
+    return list[0] || null;
+  }
+
+  /**
+   * Доступные юниту действия (кроме «улучшений» и «атаки» — у них своя панель).
+   * @returns {{key:string,icon:string,name:string,hint:string,costText:string,off:boolean,why:string}[]}
+   */
+  function unitAbilities(state, unit) {
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
+    return acts.filter((k) => k !== 'improve' && k !== 'attack')
+      .map((k) => abilityInfo(state, unit, k));
+  }
+
+  function abilityInfo(state, unit, key) {
+    const A = (SF.ABILITIES && SF.ABILITIES[key]) || { icon: '•', name: key, hint: '' };
+    const t = tileAt(state, unit.col, unit.row);
+    const out = {
+      key, icon: A.icon, name: A.name, hint: A.hint || '',
+      costText: A.cost ? Object.keys(A.cost).map((r) => `${A.cost[r]} ${r === 'metal' ? '⛓' : r === 'bio' ? '🌿' : '🔬'}`).join(' ') : '',
+      off: false, why: ''
+    };
+    const off = (why) => { if (!out.off) { out.off = true; out.why = why; } };
+
+    if (!t) off('нет гекса');
+    if (unit.moves <= 0) off('юнит уже действовал в этом ходу');
+    if (A.cost && !state.admin) {
+      for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
+    }
+
+    if (key === 'turret') {
+      if (t && t.turret) off('на этом гексе уже есть турель');
+      if (t && !TILES[t.type].walk) off('на воде турель не поставить');
+    }
+    if (key === 'repair') {
+      const base = ownBaseNear(state, unit, 1);
+      if (!base) off('нужно стоять на колонии или рядом');
+      else if ((state.colonyHp || 100) >= 100) off('колония не повреждена');
+    }
+    if (key === 'mine') {
+      const y = t && mineYield(t);
+      if (!y) off('здесь нечего добывать');
+      else if ((t.mineLeft === undefined ? 3 : t.mineLeft) <= 0) off('жила истощена');
+    }
+    if (key === 'heal') {
+      const hurtUnit = (state.units || []).some((u) => u !== unit && u.alive !== false
+        && H.distance(u, unit) <= 1 && (u.hp || 0) < (u.maxHp || 0));
+      const base = ownBaseNear(state, unit, 1);
+      if (!hurtUnit && !(base && (state.colonyHp || 100) < 100)) off('некого лечить');
+    }
+    if (key === 'green') {
+      if (t && t.type === 'biome') off('здесь уже биом');
+      if (t && !TILES[t.type].walk) off('океан не озеленить');
+    }
+    if (key === 'fortify') {
+      if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
+    }
+    return out;
+  }
+
+  /** Выполнить действие юнита. */
+  function doAbility(state, unit, key) {
+    const info = abilityInfo(state, unit, key);
+    if (info.off) return { ok: false, message: info.why || 'Нельзя' };
+    const t = tileAt(state, unit.col, unit.row);
+    const A = SF.ABILITIES[key] || {};
+    const pay = () => {
+      if (A.cost && !state.admin) for (const r in A.cost) state.res[r] = Math.max(0, (state.res[r] || 0) - A.cost[r]);
+    };
+
+    if (key === 'turret') {
+      pay();
+      t.turret = true;
+      unit.moves = 0;
+      log(state, '🛡 Инженер построил турель — набеги станут слабее');
+      return { ok: true, message: '🛡 Турель построена' };
+    }
+    if (key === 'repair') {
+      const before = state.colonyHp || 100;
+      state.colonyHp = Math.min(100, before + 8);
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🔧 Ремонт колонии: ${before} → ${state.colonyHp}`);
+      return { ok: true, message: `🔧 Колония отремонтирована (+${state.colonyHp - before})` };
+    }
+    if (key === 'mine') {
+      const y = mineYield(t);
+      state.res[y.res] = (state.res[y.res] || 0) + y.amount;
+      t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
+      unit.moves = 0;
+      log(state, `⛏ Экскаватор: ${y.text}`);
+      return { ok: true, message: `⛏ ${y.text}` };
+    }
+    if (key === 'scout') {
+      const r = unit.type === 'drone' ? 3 : 2;
+      const n = revealAround(state, unit.col, unit.row, r);
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `👁 Разведка: открыто гексов — ${n}`);
+      return { ok: true, message: `👁 Открыто гексов: ${n}` };
+    }
+    if (key === 'heal') {
+      let healed = 0;
+      (state.units || []).forEach((u) => {
+        if (u === unit || u.alive === false) return;
+        if (H.distance(u, unit) > 1) return;
+        const before = u.hp || 0;
+        u.hp = Math.min(u.maxHp || before, before + 5);
+        healed += (u.hp - before);
+      });
+      if (ownBaseNear(state, unit, 1) && (state.colonyHp || 100) < 100) {
+        state.colonyHp = Math.min(100, (state.colonyHp || 100) + 5);
+      }
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `💚 Медик подлечил отряд (+${healed} HP)`);
+      return { ok: true, message: `💚 Вылечено ${healed} HP` };
+    }
+    if (key === 'study') {
+      state.res.sci = (state.res.sci || 0) + 5;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, '📘 Савант: +5 🔬');
+      return { ok: true, message: '📘 +5 🔬' };
+    }
+    if (key === 'green') {
+      const from = TILES[t.type].name;
+      t.type = 'biome';
+      t.h = TILES.biome.h;
+      t.rad = Math.max(0, (t.rad || 0) - 2);
+      state.res.bio = (state.res.bio || 0) + 6;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🌱 Садовник: ${from} → Биом (+6 🌿)`);
+      return { ok: true, message: '🌱 Гекс озеленён' };
+    }
+    if (key === 'fortify') {
+      const before = unit.hp || 0;
+      unit.hp = Math.min(unit.maxHp || before, before + 4);
+      unit.charged = true;
+      unit.moves = 0;
+      log(state, `🛡 ${SF.UNITS[unit.type].name} окопался (+${unit.hp - before} HP, удар ×1.5)`);
+      return { ok: true, message: `🛡 Окопался (+${unit.hp - before} HP)` };
+    }
+    return { ok: false, message: 'Неизвестное действие' };
+  }
+
   function attackTargets(state, unit) {
     const out = [];
     H.neighbors(unit.col, unit.row).forEach((p) => {
@@ -3082,11 +3296,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Атака цели штурмовиком. */
   function attack(state, unit, target) {
-    if (!unit || unit.type !== 'trooper') return { ok: false, message: 'Нужен штурмовик' };
-    if (unit.moves <= 0) return { ok: false, message: 'Штурмовик уже действовал' };
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit && unit.type]) || [];
+    if (!unit || acts.indexOf('attack') < 0) return { ok: false, message: 'Этот юнит не умеет атаковать' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал в этом ходу' };
     const f = target.faction;
-    const dmg = unit.atk || 6;
-    unit.moves = 0;
+    let dmg = unit.atk || 6;
+    if (unit.charged) { dmg = Math.round(dmg * 1.5); unit.charged = false; }
+    // Рейдер бьёт и отходит: тратит только один ход из запаса.
+    unit.moves = unit.type === 'raider' ? Math.max(0, unit.moves - 1) : 0;
 
     if (target.kind === 'colony') {
       f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
@@ -3533,7 +3750,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (f.defeated || !f.hostile) return;
       if (!state.colony && !(state.outposts || []).length) return;
       if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / diffOf(state).aiAggro)) !== 0) return;
-      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6 + (hasTech(state, 'turrets') ? 8 : 0);
+      const fieldTurrets = (state.tiles || []).filter((t) => t.turret).length;
+      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6
+        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0);
       if (state.admin) return;
       const defTotal = def + (state.colony ? (state.colony.buildings.radar || 0) * 10 : 0);
       const dmg = Math.max(1, Math.round((CONFIG.DIPLOMACY.raidDamage - Math.floor(defTotal / 4)) * diffOf(state).raidMul));
@@ -3714,6 +3933,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     settlements, totalPop, factionPop, unitsAt, unitById, spawnUnit, reachableTiles, moveUnit, isSettlementTile,
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
+    unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
@@ -4052,6 +4272,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const unitMeshes = {};
   let improveGroup = null;
   let outpostGroup = null;
+  let turretGroup = null;
 
   let mode = 'galaxy';
   let lastFogHash = '';
@@ -4185,8 +4406,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     colonyGroup = new THREE.Group();
     improveGroup = new THREE.Group();
     outpostGroup = new THREE.Group();
+    turretGroup = new THREE.Group();
     rewardGroup = new THREE.Group();
-    scene.add(improveGroup, outpostGroup, rewardGroup);
+    scene.add(improveGroup, outpostGroup, turretGroup, rewardGroup);
     fxGroup = new THREE.Group();
     galaxyGroup = new THREE.Group();
     scene.add(propGroup, unitGroup, colonyGroup, fxGroup, galaxyGroup);
@@ -4966,14 +5188,21 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     head.position.y = 0.36; g.add(head);
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.03), glowMat);
     eye.position.set(0, 0.37, 0.09); g.add(eye);
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.85, metalness: 0.3, flatShading: true });
+    const wheels = [];
     for (let i = 0; i < 2; i++) {
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), bodyMat);
       arm.position.set(i ? 0.17 : -0.17, 0.22, 0.06);
       g.add(arm);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.07), bodyMat);
-      leg.position.set(i ? 0.08 : -0.08, 0.09, 0);
-      g.add(leg);
+      const wg = new THREE.CylinderGeometry(0.075, 0.075, 0.055, 10);
+      wg.rotateZ(Math.PI / 2);
+      const wheel = new THREE.Mesh(wg, darkMat);
+      wheel.position.set(i ? 0.15 : -0.15, 0.08, 0);
+      wheel.castShadow = true;
+      g.add(wheel);
+      wheels.push(wheel);
     }
+    g.userData.wheels = wheels;
     return g;
   }
 
@@ -5001,7 +5230,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Боевой мех: корпус, кабина, две пушки и красный визор. */
-  function makeTrooperMesh(color) {
+  function makeTrooperMesh(color, type) {
     const g = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.6, flatShading: true });
     const dark = new THREE.MeshStandardMaterial({ color: 0x30363f, roughness: 0.7, metalness: 0.5, flatShading: true });
@@ -5025,6 +5254,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), dark);
     antenna.position.set(0.08, 0.5, -0.04); g.add(antenna);
+
+    if (type === 'mech' || type === 'excavator') {
+      const wheels = [];
+      [-1, 1].forEach((side) => {
+        const wg = new THREE.CylinderGeometry(0.095, 0.095, 0.07, 12);
+        wg.rotateZ(Math.PI / 2);
+        const wheel = new THREE.Mesh(wg, dark);
+        wheel.position.set(side * 0.19, 0.1, 0);
+        wheel.castShadow = true;
+        g.add(wheel);
+        wheels.push(wheel);
+      });
+      g.userData.wheels = wheels;
+    }
     return g;
   }
 
@@ -5093,12 +5336,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 6, 16),
       new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
+    const rotors = [];
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
       const rotor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.01, 0.03), body);
       rotor.position.set(Math.cos(a) * 0.19, 0.42, Math.sin(a) * 0.19);
       rotor.rotation.y = -a; g.add(rotor);
+      rotors.push(rotor);
     }
+    g.userData.rotors = rotors;
     const beam = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x59e0ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
     beam.position.y = 0.3; beam.rotation.x = Math.PI; g.add(beam);
@@ -5222,6 +5468,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     syncPlayerUnits(state);
     syncImprovements(state);
     syncOutposts(state);
+    syncTurrets(state);
     syncRewards(state);
   }
 
@@ -5242,7 +5489,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
       const w = H.worldPos(u.col, u.row);
       const t = SF.state.tileAt(state, u.col, u.row);
-      tweenTo(mesh, w.x, tileTopY(t), w.z, 0.4);
+      const topY = tileTopY(t);
+      if (mesh.userData.lastCol !== undefined && (mesh.userData.lastCol !== u.col || mesh.userData.lastRow !== u.row)) {
+        burstAt(mesh.userData.lastCol, mesh.userData.lastRow, 0xd8e2f0, 6);
+      }
+      mesh.userData.lastCol = u.col;
+      mesh.userData.lastRow = u.row;
+      mesh.userData.baseY = topY;
+      tweenTo(mesh, w.x, topY, w.z, 0.45);
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
     });
@@ -5256,6 +5510,42 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         });
         delete unitMeshes[id];
       }
+    });
+  }
+
+  /* ---------- турели инженера ---------- */
+  let turretHash = '';
+
+  function syncTurrets(state) {
+    if (!turretGroup) return;
+    const list = (state.tiles || []).filter((t) => t.turret);
+    const hash = list.map((t) => t.col + ':' + t.row).join('|');
+    if (hash === turretHash) return;
+    turretHash = hash;
+    while (turretGroup.children.length) {
+      const c = turretGroup.children.pop();
+      c.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+      });
+    }
+    list.forEach((t) => {
+      const w = H.worldPos(t.col, t.row);
+      const tile = SF.state.tileAt(state, t.col, t.row);
+      const g = new THREE.Group();
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x8fa4b8, roughness: 0.5, metalness: 0.7, flatShading: true });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.1, 8), baseMat);
+      base.position.y = 0.05; base.castShadow = true; g.add(base);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.16, 6), baseMat);
+      post.position.y = 0.16; g.add(post);
+      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.22), baseMat);
+      gun.position.set(0, 0.24, 0.05); g.add(gun);
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
+      glow.position.y = 0.26; g.add(glow);
+      g.userData.glow = glow;
+      g.position.set(w.x, tileTopY(tile), w.z);
+      turretGroup.add(g);
     });
   }
 
@@ -5417,6 +5707,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     propGroup.visible = false;
     unitGroup.visible = false;
     colonyGroup.visible = false;
+    if (turretGroup) turretGroup.visible = false;
     if (highlight) highlight.visible = false;
     if (dust) dust.visible = false;
     galaxyGroup.visible = true;
@@ -5432,6 +5723,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     propGroup.visible = true;
     unitGroup.visible = true;
     colonyGroup.visible = true;
+    if (turretGroup) turretGroup.visible = true;
     if (dust) dust.visible = true;
     const w = H.worldPos(state.ship.col, state.ship.row);
     SF.camera.focusOn(w.x, w.z, true);
@@ -5540,6 +5832,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (halo) halo.material.opacity = 0.2 + Math.sin(time * 2 + i) * 0.1;
     });
 
+    // Турели: пульсирующий огонёк
+    if (turretGroup) {
+      turretGroup.children.forEach((g, i) => {
+        const glow = g.userData.glow;
+        if (glow) glow.material.opacity = 1;
+        if (glow) glow.scale.setScalar(1 + Math.sin(time * 3 + i) * 0.18);
+      });
+    }
+
     // Кольца строящихся объектов
     improveGroup.children.forEach((g, i) => {
       g.children.forEach((c) => {
@@ -5549,12 +5850,31 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
     });
 
-    // Лёгкое покачивание юнитов
+    // Юниты: разворот по ходу движения, колёса, винты, покачивание
     Object.keys(unitMeshes).forEach((id, i) => {
       const m = unitMeshes[id];
       if (!m.visible) return;
-      m.position.y += Math.sin(time * 2.2 + i) * 0.0006;
-      m.rotation.y = Math.sin(time * 0.8 + i) * 0.25;
+      const ud = m.userData;
+      let tw = null;
+      for (let k = 0; k < tweens.length; k++) if (tweens[k].obj === m) { tw = tweens[k]; break; }
+      const moving = !!tw;
+
+      if (tw) {
+        const ang = Math.atan2(tw.tx - tw.fx, tw.tz - tw.fz);
+        if (ud.face === undefined) ud.face = ang;
+        let d = ang - ud.face;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        ud.face += d * Math.min(1, dt * 9);
+      }
+      m.rotation.y = ud.face === undefined ? Math.sin(time * 0.8 + i) * 0.1 : ud.face;
+
+      if (ud.wheels) ud.wheels.forEach((w) => { w.rotation.x -= dt * (moving ? 11 : 0); });
+      if (ud.rotors) ud.rotors.forEach((r) => { r.rotation.y += dt * 26; });
+
+      const bob = moving ? Math.abs(Math.sin(time * 11 + i)) * 0.03 : Math.sin(time * 2 + i) * 0.006;
+      if (tw) m.position.y += bob * 0.5;
+      else m.position.y = (ud.baseY === undefined ? m.position.y : ud.baseY) + bob;
     });
 
     // Частицы
@@ -5616,7 +5936,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   SF.render3d = {
     init, resize, tick,
-    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards,
+    buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards, syncTurrets,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
@@ -7025,7 +7345,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     game.selected = SF.state.tileAt(st, unit.col, unit.row);
     SF.render3d.setSelection(st, game.selected);
     SF.render3d.setMoveRange(st, unit);
-    SF.render3d.setAttackTargets(st, unit.type === 'trooper' ? SF.state.attackTargets(st, unit) : []);
+    const canAttack = ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('attack') >= 0;
+    SF.render3d.setAttackTargets(st, canAttack ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
   }
 
@@ -7190,6 +7511,29 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Колонист основывает новое поселение. */
+  /** Ролевое действие юнита (турель, ремонт, добыча, разведка, лечение...). */
+  function useAbility(key) {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.doAbility(st, u, key);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.burstAt(u.col, u.row, 0x8fe8ff, 14);
+    if (key === 'green' && SF.render3d.refreshTile) {
+      const t = SF.state.tileAt(st, u.col, u.row);
+      if (t) SF.render3d.refreshTile(st, t);
+    }
+    if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    SF.fog.update(st);
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    if (u.alive !== false && u.moves > 0) selectUnit(u);
+    else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
+    SF.state.save(st);
+  }
+
   function foundOutpost() {
     const st = game.state;
     if (!game.unit) return;
@@ -7396,7 +7740,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
@@ -7948,20 +8292,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function showUnitPanel(state, unit) {
-    let canFound = false;
-    let foundWhy = '';
     const U = SF.UNITS[unit.type];
     const tile = SF.state.tileAt(state, unit.col, unit.row);
     const rp = $('tilePanel');
     if (!rp || !tile) return;
+    tileMini = false;   // действия юнита должны быть видны сразу
 
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
+    const has = (k) => acts.indexOf(k) >= 0;
     let body = '';
-    if (unit.type === 'worker') {
+
+    if (has('improve')) {
       const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
         const I = SF.IMPROVEMENTS[k];
         return I.on === '*' || I.on.indexOf(tile.type) >= 0;
       });
-      body = `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+      body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
         <div class="acts">${options.map((k) => {
           const I = SF.IMPROVEMENTS[k];
           const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
@@ -7975,11 +8321,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         const I = SF.IMPROVEMENTS[tile.improve.key];
         body += `<div class="tp-work">${I.icon} ${I.name}: ${tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.'}</div>`;
       } else {
-        body += `<div class="tp-hint">Рабочий строит только на своём гексе. Двигайте его по подсвеченным клеткам.</div>`;
+        body += `<div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
       }
-    } else if (unit.type === 'trooper') {
+    }
+
+    if (has('attack')) {
       const targets = SF.state.attackTargets(state, unit);
-      body = `<div class="tp-sec">ЦЕЛИ РЯДОМ</div>
+      body += `<div class="tp-sec">ЦЕЛИ РЯДОМ</div>
         <div class="acts">${targets.length ? targets.map((t, i) => {
           const hp = t.kind === 'colony' ? (t.faction.colony.hp || 20) : (t.faction.ship.hp || 14);
           const max = t.kind === 'colony' ? 20 : 14;
@@ -7987,25 +8335,45 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span class="act-i">${t.kind === 'colony' ? '🏙' : '🚀'}</span>
             <span class="act-n">${t.kind === 'colony' ? 'Колония' : 'Корабль'} ${t.faction.short}</span>
             <span class="act-c">${hp}/${max} ❤</span></button>`;
-        }).join('') : '<div class="tp-hint">Рядом нет целей. Подведи штурмовика к кораблю или колонии соперника.</div>'}</div>
-        <div class="tp-hint">Урон ${unit.atk}. Атака тратит ход юнита.</div>`;
-    } else {
+        }).join('') : '<div class="tp-hint">Рядом нет целей. Подведите юнита к кораблю или колонии соперника.</div>'}</div>`;
+      if (unit.charged) body += `<div class="tp-work">⚡ Заряд: следующий удар ×1.5</div>`;
+    }
+
+    if (has('found')) {
       const near = SF.state.settlements(state).some((s) => SF.hex.distance(s, tile) < CONFIG.SETTLEMENT_MIN_DIST);
-      canFound = SF.TILES[tile.type].walk && !near && !!state.colony;
-      foundWhy = !state.colony ? 'сначала основайте колонию'
+      const canFound = SF.TILES[tile.type].walk && !near && !!state.colony;
+      const foundWhy = !state.colony ? 'сначала основайте колонию'
         : near ? 'слишком близко к поселению' : !SF.TILES[tile.type].walk ? 'здесь нельзя строить' : '';
-      body = `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
-        <button class="btn-colony ${canFound ? '' : 'off'}" id="btnFound">
+      body += `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
+        <button class="btn-colony ${canFound ? '' : 'off'}" id="btnFound" data-can="${canFound ? 1 : 0}" data-why="${foundWhy}">
           🏘 Основать здесь <small>${canFound ? 'новое поселение' : foundWhy}</small>
         </button>
-        <div class="tp-hint">Новое поселение даёт +1 к общему населению сразу и растёт само. Отойдите от столицы минимум на ${CONFIG.SETTLEMENT_MIN_DIST} гекса.</div>`;
+        <div class="tp-hint">Поселение даёт +1 к населению сразу и растёт само. Отойдите от столицы минимум на ${CONFIG.SETTLEMENT_MIN_DIST} гекса.</div>`;
     }
+
+    const others = SF.state.unitAbilities(state, unit);
+    if (others.length) {
+      body += `<div class="tp-sec">ДЕЙСТВИЯ</div>
+        <div class="acts">${others.map((a) => `
+          <button class="act ${a.off ? 'off' : ''}" data-ability="${a.key}" title="${a.hint}">
+            <span class="act-i">${a.icon}</span><span class="act-n">${a.name}</span>
+            <span class="act-c">${a.off ? (a.why || '') : (a.costText || '')}</span></button>`).join('')}</div>`;
+    }
+
+    let hpBlock = '';
+    if (unit.hp !== undefined && unit.maxHp) {
+      const pct = Math.max(0, Math.min(100, Math.round((unit.hp / unit.maxHp) * 100)));
+      hpBlock = `<div class="tp-hpbar"><span>${unit.hp}/${unit.maxHp} ❤${unit.atk ? ' · ⚔' + unit.atk : ''}</span>
+        <div class="op-bar"><i style="width:${pct}%"></i></div></div>`;
+    }
+
+    body += `<div class="tp-hint">${U.desc || ''}</div>`;
 
     rp.innerHTML = `
       <div class="tp-head"><span>${U.icon}</span>
         <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
-      <div class="tp-body">${body}</div>`;
+      <div class="tp-body">${hpBlock}${body}</div>`;
     rp.classList.add('on');
     bindPanelToggle(rp);
 
@@ -8024,10 +8392,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         if (tg) SF.game.doAttack(tg);
       };
     });
+    rp.querySelectorAll('[data-ability]').forEach((el) => {
+      el.onclick = () => SF.game.useAbility(el.getAttribute('data-ability'));
+    });
     if ($('btnFound')) {
       $('btnFound').onclick = () => {
-        if (canFound) SF.game.foundOutpost();
-        else { SF.ui.toast('Нельзя основать: ' + foundWhy, 'warn'); SF.game.audio.error(); }
+        const ok = $('btnFound').getAttribute('data-can') === '1';
+        const why = $('btnFound').getAttribute('data-why');
+        if (ok) SF.game.foundOutpost();
+        else { SF.ui.toast('Нельзя основать: ' + why, 'warn'); SF.game.audio.error(); }
       };
     }
   }
@@ -8344,6 +8717,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <p><b>4. Крути рулетку.</b> На карте 8 аномалий — наступи любым юнитом или кораблём и получи бонус: ресурсы, кристаллы, технологию или юнита.</p>
           <p><b>5. Строй космодром</b> (эпоха Индустрия + технология «Орбитальная верфь») и лети к следующей планете с резервом.</p>
           <p><b>6. Коды:</b> 🎁 в меню — промокоды. <code>ADMIN</code> — админ-режим для тестов: ресурсы, кристаллы, бесплатные покупки.</p>
+        </div>
+        <div class="help-list">
+          <p><b>Кто что умеет</b> (выбери юнита — кнопки появятся в панели справа/снизу):</p>
+          <p>🔧 <b>Рабочий</b> — ферма, шахта, генератор на своём гексе.<br>
+             🏕️ <b>Колонист</b> — основывает поселение (не ближе ${CONFIG.SETTLEMENT_MIN_DIST} гексов от столицы).<br>
+             🛠️ <b>Инженер</b> — строит улучшения за 1 ход, ставит <b>турель</b> (защита от набегов) и ремонтирует колонию.<br>
+             🚜 <b>Экскаватор</b> — разрабатывает жилу: разовый металл/биомасса с гекса (3 раза).<br>
+             🔭 <b>Разведчик</b> — открывает туман вокруг (радиус 2).<br>
+             🛸 <b>Дрон</b> — летает над водой и горами, открывает туман радиусом 3.<br>
+             ⚕️ <b>Медик</b> — лечит соседние юниты и колонию.<br>
+             🧠 <b>Савант</b> — +5 🔬 за действие.<br>
+             🌳 <b>Садовник</b> — превращает гекс в биом.<br>
+             🛡️🤖🗿🏴 <b>Бойцы</b> — атакуют корабли и колонии рядом, умеют «окопаться» (лечение + удар ×1.5).</p>
         </div>
       </div>`;
     modal.classList.add('on');

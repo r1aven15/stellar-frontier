@@ -403,8 +403,41 @@
   SF.TILES = TILES;
   SF.ACTIONS = ACTIONS;
   SF.BUILDINGS = BUILDINGS;
+  /** Действия юнитов: что умеет каждый тип. */
+  const ABILITIES = {
+    found:   { icon: '🏘', name: 'Основать поселение', hint: 'Новое поселение: +1 житель, растёт само' },
+    improve: { icon: '🏗', name: 'Улучшения гекса', hint: 'Ферма, шахта или генератор на этом гексе' },
+    attack:  { icon: '⚔', name: 'Атака', hint: 'Удар по кораблю или колонии соперника рядом' },
+    turret:  { icon: '🛡', name: 'Построить турель', cost: { metal: 10 }, hint: 'Снижает урон набегов на колонию' },
+    repair:  { icon: '🔧', name: 'Ремонт колонии', hint: '+8 прочности колонии' },
+    mine:    { icon: '⛏', name: 'Разработать жилу', hint: 'Разовый ресурс с гекса (3 раза)' },
+    scout:   { icon: '👁', name: 'Разведать', hint: 'Открывает туман вокруг юнита' },
+    heal:    { icon: '💚', name: 'Лечить', hint: 'Соседним юнитам и колонии +5 HP' },
+    study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
+    green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
+    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' }
+  };
+
+  const UNIT_ACTIONS = {
+    settler: ['found'],
+    worker: ['improve'],
+    engineer: ['improve', 'turret', 'repair'],
+    excavator: ['improve', 'mine'],
+    scout: ['scout'],
+    drone: ['scout'],
+    medic: ['heal'],
+    savant: ['study'],
+    gardener: ['green'],
+    trooper: ['attack', 'fortify'],
+    mech: ['attack', 'fortify'],
+    titan: ['attack', 'fortify'],
+    raider: ['attack', 'fortify']
+  };
+
   SF.UNITS = UNITS;
   SF.IMPROVEMENTS = IMPROVEMENTS;
+  SF.ABILITIES = ABILITIES;
+  SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;

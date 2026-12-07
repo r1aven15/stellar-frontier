@@ -538,20 +538,22 @@
   }
 
   function showUnitPanel(state, unit) {
-    let canFound = false;
-    let foundWhy = '';
     const U = SF.UNITS[unit.type];
     const tile = SF.state.tileAt(state, unit.col, unit.row);
     const rp = $('tilePanel');
     if (!rp || !tile) return;
+    tileMini = false;   // действия юнита должны быть видны сразу
 
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
+    const has = (k) => acts.indexOf(k) >= 0;
     let body = '';
-    if (unit.type === 'worker') {
+
+    if (has('improve')) {
       const options = Object.keys(SF.IMPROVEMENTS).filter((k) => {
         const I = SF.IMPROVEMENTS[k];
         return I.on === '*' || I.on.indexOf(tile.type) >= 0;
       });
-      body = `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
+      body += `<div class="tp-sec">ПОСТРОЙКИ НА ЭТОМ ГЕКСЕ</div>
         <div class="acts">${options.map((k) => {
           const I = SF.IMPROVEMENTS[k];
           const afford = Object.keys(I.cost).every((r) => (state.res[r] || 0) >= I.cost[r]);
@@ -565,11 +567,13 @@
         const I = SF.IMPROVEMENTS[tile.improve.key];
         body += `<div class="tp-work">${I.icon} ${I.name}: ${tile.improve.done ? 'готово' : 'осталось ' + tile.improve.left + ' х.'}</div>`;
       } else {
-        body += `<div class="tp-hint">Рабочий строит только на своём гексе. Двигайте его по подсвеченным клеткам.</div>`;
+        body += `<div class="tp-hint">Строит только на своём гексе. Двигайте юнита по подсвеченным клеткам.</div>`;
       }
-    } else if (unit.type === 'trooper') {
+    }
+
+    if (has('attack')) {
       const targets = SF.state.attackTargets(state, unit);
-      body = `<div class="tp-sec">ЦЕЛИ РЯДОМ</div>
+      body += `<div class="tp-sec">ЦЕЛИ РЯДОМ</div>
         <div class="acts">${targets.length ? targets.map((t, i) => {
           const hp = t.kind === 'colony' ? (t.faction.colony.hp || 20) : (t.faction.ship.hp || 14);
           const max = t.kind === 'colony' ? 20 : 14;
@@ -577,25 +581,45 @@
             <span class="act-i">${t.kind === 'colony' ? '🏙' : '🚀'}</span>
             <span class="act-n">${t.kind === 'colony' ? 'Колония' : 'Корабль'} ${t.faction.short}</span>
             <span class="act-c">${hp}/${max} ❤</span></button>`;
-        }).join('') : '<div class="tp-hint">Рядом нет целей. Подведи штурмовика к кораблю или колонии соперника.</div>'}</div>
-        <div class="tp-hint">Урон ${unit.atk}. Атака тратит ход юнита.</div>`;
-    } else {
+        }).join('') : '<div class="tp-hint">Рядом нет целей. Подведите юнита к кораблю или колонии соперника.</div>'}</div>`;
+      if (unit.charged) body += `<div class="tp-work">⚡ Заряд: следующий удар ×1.5</div>`;
+    }
+
+    if (has('found')) {
       const near = SF.state.settlements(state).some((s) => SF.hex.distance(s, tile) < CONFIG.SETTLEMENT_MIN_DIST);
-      canFound = SF.TILES[tile.type].walk && !near && !!state.colony;
-      foundWhy = !state.colony ? 'сначала основайте колонию'
+      const canFound = SF.TILES[tile.type].walk && !near && !!state.colony;
+      const foundWhy = !state.colony ? 'сначала основайте колонию'
         : near ? 'слишком близко к поселению' : !SF.TILES[tile.type].walk ? 'здесь нельзя строить' : '';
-      body = `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
-        <button class="btn-colony ${canFound ? '' : 'off'}" id="btnFound">
+      body += `<div class="tp-sec">ОСНОВАНИЕ ПОСЕЛЕНИЯ</div>
+        <button class="btn-colony ${canFound ? '' : 'off'}" id="btnFound" data-can="${canFound ? 1 : 0}" data-why="${foundWhy}">
           🏘 Основать здесь <small>${canFound ? 'новое поселение' : foundWhy}</small>
         </button>
-        <div class="tp-hint">Новое поселение даёт +1 к общему населению сразу и растёт само. Отойдите от столицы минимум на ${CONFIG.SETTLEMENT_MIN_DIST} гекса.</div>`;
+        <div class="tp-hint">Поселение даёт +1 к населению сразу и растёт само. Отойдите от столицы минимум на ${CONFIG.SETTLEMENT_MIN_DIST} гекса.</div>`;
     }
+
+    const others = SF.state.unitAbilities(state, unit);
+    if (others.length) {
+      body += `<div class="tp-sec">ДЕЙСТВИЯ</div>
+        <div class="acts">${others.map((a) => `
+          <button class="act ${a.off ? 'off' : ''}" data-ability="${a.key}" title="${a.hint}">
+            <span class="act-i">${a.icon}</span><span class="act-n">${a.name}</span>
+            <span class="act-c">${a.off ? (a.why || '') : (a.costText || '')}</span></button>`).join('')}</div>`;
+    }
+
+    let hpBlock = '';
+    if (unit.hp !== undefined && unit.maxHp) {
+      const pct = Math.max(0, Math.min(100, Math.round((unit.hp / unit.maxHp) * 100)));
+      hpBlock = `<div class="tp-hpbar"><span>${unit.hp}/${unit.maxHp} ❤${unit.atk ? ' · ⚔' + unit.atk : ''}</span>
+        <div class="op-bar"><i style="width:${pct}%"></i></div></div>`;
+    }
+
+    body += `<div class="tp-hint">${U.desc || ''}</div>`;
 
     rp.innerHTML = `
       <div class="tp-head"><span>${U.icon}</span>
         <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
-      <div class="tp-body">${body}</div>`;
+      <div class="tp-body">${hpBlock}${body}</div>`;
     rp.classList.add('on');
     bindPanelToggle(rp);
 
@@ -614,10 +638,15 @@
         if (tg) SF.game.doAttack(tg);
       };
     });
+    rp.querySelectorAll('[data-ability]').forEach((el) => {
+      el.onclick = () => SF.game.useAbility(el.getAttribute('data-ability'));
+    });
     if ($('btnFound')) {
       $('btnFound').onclick = () => {
-        if (canFound) SF.game.foundOutpost();
-        else { SF.ui.toast('Нельзя основать: ' + foundWhy, 'warn'); SF.game.audio.error(); }
+        const ok = $('btnFound').getAttribute('data-can') === '1';
+        const why = $('btnFound').getAttribute('data-why');
+        if (ok) SF.game.foundOutpost();
+        else { SF.ui.toast('Нельзя основать: ' + why, 'warn'); SF.game.audio.error(); }
       };
     }
   }
@@ -934,6 +963,19 @@
           <p><b>4. Крути рулетку.</b> На карте 8 аномалий — наступи любым юнитом или кораблём и получи бонус: ресурсы, кристаллы, технологию или юнита.</p>
           <p><b>5. Строй космодром</b> (эпоха Индустрия + технология «Орбитальная верфь») и лети к следующей планете с резервом.</p>
           <p><b>6. Коды:</b> 🎁 в меню — промокоды. <code>ADMIN</code> — админ-режим для тестов: ресурсы, кристаллы, бесплатные покупки.</p>
+        </div>
+        <div class="help-list">
+          <p><b>Кто что умеет</b> (выбери юнита — кнопки появятся в панели справа/снизу):</p>
+          <p>🔧 <b>Рабочий</b> — ферма, шахта, генератор на своём гексе.<br>
+             🏕️ <b>Колонист</b> — основывает поселение (не ближе ${CONFIG.SETTLEMENT_MIN_DIST} гексов от столицы).<br>
+             🛠️ <b>Инженер</b> — строит улучшения за 1 ход, ставит <b>турель</b> (защита от набегов) и ремонтирует колонию.<br>
+             🚜 <b>Экскаватор</b> — разрабатывает жилу: разовый металл/биомасса с гекса (3 раза).<br>
+             🔭 <b>Разведчик</b> — открывает туман вокруг (радиус 2).<br>
+             🛸 <b>Дрон</b> — летает над водой и горами, открывает туман радиусом 3.<br>
+             ⚕️ <b>Медик</b> — лечит соседние юниты и колонию.<br>
+             🧠 <b>Савант</b> — +5 🔬 за действие.<br>
+             🌳 <b>Садовник</b> — превращает гекс в биом.<br>
+             🛡️🤖🗿🏴 <b>Бойцы</b> — атакуют корабли и колонии рядом, умеют «окопаться» (лечение + удар ×1.5).</p>
         </div>
       </div>`;
     modal.classList.add('on');

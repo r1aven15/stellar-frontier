@@ -626,6 +626,181 @@
   /* ================= бой ================= */
 
   /** Цели для атаки рядом с юнитом: корабли и колонии соперников. */
+  /* ================= способности юнитов ================= */
+
+  /** Что даёт разработка жилы на этом гексе. */
+  function mineYield(tile) {
+    const T = TILES[tile.type] || {};
+    if (tile.type === 'vein') return { res: 'metal', amount: 18, text: '💎 жила: +18 ⛓' };
+    if (tile.type === 'crater') return { res: 'metal', amount: 12, text: '🕳 кратер: +12 ⛓' };
+    if (tile.type === 'rock') return { res: 'metal', amount: 10, text: '🪨 скалы: +10 ⛓' };
+    if (tile.type === 'biome') return { res: 'bio', amount: 14, text: '🌿 биом: +14 🌿' };
+    if (tile.type === 'toxic') return { res: 'bio', amount: 9, text: '☣️ пустошь: +9 🌿' };
+    if (tile.type === 'desert') return { res: 'metal', amount: 6, text: '🏜 песок: +6 ⛓' };
+    if (tile.type === 'ice') return { res: 'bio', amount: 6, text: '🧊 лёд: +6 🌿' };
+    if (T.water) return null;
+    return { res: 'metal', amount: 5, text: '+5 ⛓' };
+  }
+
+  /** Открыть туман в радиусе r вокруг гекса. */
+  function revealAround(state, col, row, r) {
+    let n = 0;
+    for (let dc = -r; dc <= r; dc++) {
+      for (let dr = -r; dr <= r; dr++) {
+        const c = col + dc, rr = row + dr;
+        if (c < 0 || rr < 0 || c >= state.w || rr >= state.h) continue;
+        if (H.distance({ col, row }, { col: c, row: rr }) > r) continue;
+        const i = idx(c, rr);
+        if (state.fog[i] !== 2) { state.fog[i] = 2; n++; }
+      }
+    }
+    return n;
+  }
+
+  /** Ближайшее к юниту своё поселение/колония. */
+  function ownBaseNear(state, unit, maxDist) {
+    const list = settlements(state).filter((s) => H.distance(s, unit) <= (maxDist || 1));
+    return list[0] || null;
+  }
+
+  /**
+   * Доступные юниту действия (кроме «улучшений» и «атаки» — у них своя панель).
+   * @returns {{key:string,icon:string,name:string,hint:string,costText:string,off:boolean,why:string}[]}
+   */
+  function unitAbilities(state, unit) {
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
+    return acts.filter((k) => k !== 'improve' && k !== 'attack')
+      .map((k) => abilityInfo(state, unit, k));
+  }
+
+  function abilityInfo(state, unit, key) {
+    const A = (SF.ABILITIES && SF.ABILITIES[key]) || { icon: '•', name: key, hint: '' };
+    const t = tileAt(state, unit.col, unit.row);
+    const out = {
+      key, icon: A.icon, name: A.name, hint: A.hint || '',
+      costText: A.cost ? Object.keys(A.cost).map((r) => `${A.cost[r]} ${r === 'metal' ? '⛓' : r === 'bio' ? '🌿' : '🔬'}`).join(' ') : '',
+      off: false, why: ''
+    };
+    const off = (why) => { if (!out.off) { out.off = true; out.why = why; } };
+
+    if (!t) off('нет гекса');
+    if (unit.moves <= 0) off('юнит уже действовал в этом ходу');
+    if (A.cost && !state.admin) {
+      for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
+    }
+
+    if (key === 'turret') {
+      if (t && t.turret) off('на этом гексе уже есть турель');
+      if (t && !TILES[t.type].walk) off('на воде турель не поставить');
+    }
+    if (key === 'repair') {
+      const base = ownBaseNear(state, unit, 1);
+      if (!base) off('нужно стоять на колонии или рядом');
+      else if ((state.colonyHp || 100) >= 100) off('колония не повреждена');
+    }
+    if (key === 'mine') {
+      const y = t && mineYield(t);
+      if (!y) off('здесь нечего добывать');
+      else if ((t.mineLeft === undefined ? 3 : t.mineLeft) <= 0) off('жила истощена');
+    }
+    if (key === 'heal') {
+      const hurtUnit = (state.units || []).some((u) => u !== unit && u.alive !== false
+        && H.distance(u, unit) <= 1 && (u.hp || 0) < (u.maxHp || 0));
+      const base = ownBaseNear(state, unit, 1);
+      if (!hurtUnit && !(base && (state.colonyHp || 100) < 100)) off('некого лечить');
+    }
+    if (key === 'green') {
+      if (t && t.type === 'biome') off('здесь уже биом');
+      if (t && !TILES[t.type].walk) off('океан не озеленить');
+    }
+    if (key === 'fortify') {
+      if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
+    }
+    return out;
+  }
+
+  /** Выполнить действие юнита. */
+  function doAbility(state, unit, key) {
+    const info = abilityInfo(state, unit, key);
+    if (info.off) return { ok: false, message: info.why || 'Нельзя' };
+    const t = tileAt(state, unit.col, unit.row);
+    const A = SF.ABILITIES[key] || {};
+    const pay = () => {
+      if (A.cost && !state.admin) for (const r in A.cost) state.res[r] = Math.max(0, (state.res[r] || 0) - A.cost[r]);
+    };
+
+    if (key === 'turret') {
+      pay();
+      t.turret = true;
+      unit.moves = 0;
+      log(state, '🛡 Инженер построил турель — набеги станут слабее');
+      return { ok: true, message: '🛡 Турель построена' };
+    }
+    if (key === 'repair') {
+      const before = state.colonyHp || 100;
+      state.colonyHp = Math.min(100, before + 8);
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🔧 Ремонт колонии: ${before} → ${state.colonyHp}`);
+      return { ok: true, message: `🔧 Колония отремонтирована (+${state.colonyHp - before})` };
+    }
+    if (key === 'mine') {
+      const y = mineYield(t);
+      state.res[y.res] = (state.res[y.res] || 0) + y.amount;
+      t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
+      unit.moves = 0;
+      log(state, `⛏ Экскаватор: ${y.text}`);
+      return { ok: true, message: `⛏ ${y.text}` };
+    }
+    if (key === 'scout') {
+      const r = unit.type === 'drone' ? 3 : 2;
+      const n = revealAround(state, unit.col, unit.row, r);
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `👁 Разведка: открыто гексов — ${n}`);
+      return { ok: true, message: `👁 Открыто гексов: ${n}` };
+    }
+    if (key === 'heal') {
+      let healed = 0;
+      (state.units || []).forEach((u) => {
+        if (u === unit || u.alive === false) return;
+        if (H.distance(u, unit) > 1) return;
+        const before = u.hp || 0;
+        u.hp = Math.min(u.maxHp || before, before + 5);
+        healed += (u.hp - before);
+      });
+      if (ownBaseNear(state, unit, 1) && (state.colonyHp || 100) < 100) {
+        state.colonyHp = Math.min(100, (state.colonyHp || 100) + 5);
+      }
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `💚 Медик подлечил отряд (+${healed} HP)`);
+      return { ok: true, message: `💚 Вылечено ${healed} HP` };
+    }
+    if (key === 'study') {
+      state.res.sci = (state.res.sci || 0) + 5;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, '📘 Савант: +5 🔬');
+      return { ok: true, message: '📘 +5 🔬' };
+    }
+    if (key === 'green') {
+      const from = TILES[t.type].name;
+      t.type = 'biome';
+      t.h = TILES.biome.h;
+      t.rad = Math.max(0, (t.rad || 0) - 2);
+      state.res.bio = (state.res.bio || 0) + 6;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🌱 Садовник: ${from} → Биом (+6 🌿)`);
+      return { ok: true, message: '🌱 Гекс озеленён' };
+    }
+    if (key === 'fortify') {
+      const before = unit.hp || 0;
+      unit.hp = Math.min(unit.maxHp || before, before + 4);
+      unit.charged = true;
+      unit.moves = 0;
+      log(state, `🛡 ${SF.UNITS[unit.type].name} окопался (+${unit.hp - before} HP, удар ×1.5)`);
+      return { ok: true, message: `🛡 Окопался (+${unit.hp - before} HP)` };
+    }
+    return { ok: false, message: 'Неизвестное действие' };
+  }
+
   function attackTargets(state, unit) {
     const out = [];
     H.neighbors(unit.col, unit.row).forEach((p) => {
@@ -646,11 +821,14 @@
 
   /** Атака цели штурмовиком. */
   function attack(state, unit, target) {
-    if (!unit || unit.type !== 'trooper') return { ok: false, message: 'Нужен штурмовик' };
-    if (unit.moves <= 0) return { ok: false, message: 'Штурмовик уже действовал' };
+    const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit && unit.type]) || [];
+    if (!unit || acts.indexOf('attack') < 0) return { ok: false, message: 'Этот юнит не умеет атаковать' };
+    if (unit.moves <= 0) return { ok: false, message: 'Юнит уже действовал в этом ходу' };
     const f = target.faction;
-    const dmg = unit.atk || 6;
-    unit.moves = 0;
+    let dmg = unit.atk || 6;
+    if (unit.charged) { dmg = Math.round(dmg * 1.5); unit.charged = false; }
+    // Рейдер бьёт и отходит: тратит только один ход из запаса.
+    unit.moves = unit.type === 'raider' ? Math.max(0, unit.moves - 1) : 0;
 
     if (target.kind === 'colony') {
       f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
@@ -1097,7 +1275,9 @@
       if (f.defeated || !f.hostile) return;
       if (!state.colony && !(state.outposts || []).length) return;
       if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / diffOf(state).aiAggro)) !== 0) return;
-      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6 + (hasTech(state, 'turrets') ? 8 : 0);
+      const fieldTurrets = (state.tiles || []).filter((t) => t.turret).length;
+      const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6
+        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0);
       if (state.admin) return;
       const defTotal = def + (state.colony ? (state.colony.buildings.radar || 0) * 10 : 0);
       const dmg = Math.max(1, Math.round((CONFIG.DIPLOMACY.raidDamage - Math.floor(defTotal / 4)) * diffOf(state).raidMul));
@@ -1278,6 +1458,7 @@
     settlements, totalPop, factionPop, unitsAt, unitById, spawnUnit, reachableTiles, moveUnit, isSettlementTile,
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
+    unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
     techById, techAvailable, popCap, buildingCost,
     spaceportInfo, buildSpaceport, planetSummary, leavePlanet,
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,

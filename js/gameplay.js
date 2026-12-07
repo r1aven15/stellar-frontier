@@ -252,7 +252,8 @@
     game.selected = SF.state.tileAt(st, unit.col, unit.row);
     SF.render3d.setSelection(st, game.selected);
     SF.render3d.setMoveRange(st, unit);
-    SF.render3d.setAttackTargets(st, unit.type === 'trooper' ? SF.state.attackTargets(st, unit) : []);
+    const canAttack = ((SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || []).indexOf('attack') >= 0;
+    SF.render3d.setAttackTargets(st, canAttack ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
   }
 
@@ -417,6 +418,29 @@
   }
 
   /** Колонист основывает новое поселение. */
+  /** Ролевое действие юнита (турель, ремонт, добыча, разведка, лечение...). */
+  function useAbility(key) {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.doAbility(st, u, key);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.burstAt(u.col, u.row, 0x8fe8ff, 14);
+    if (key === 'green' && SF.render3d.refreshTile) {
+      const t = SF.state.tileAt(st, u.col, u.row);
+      if (t) SF.render3d.refreshTile(st, t);
+    }
+    if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    SF.fog.update(st);
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    if (u.alive !== false && u.moves > 0) selectUnit(u);
+    else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
+    SF.state.save(st);
+  }
+
   function foundOutpost() {
     const st = game.state;
     if (!game.unit) return;
@@ -623,7 +647,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
