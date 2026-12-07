@@ -13,6 +13,20 @@
 - Туман: `FOG_COLOR 0x101d33`, разведанный-но-невидимый `0.3`, неразведанный `0.9` (два места: `buildTerrain` и `setFogTargets`).
 - Насыщенность тайлов поднимается в `writeTileColor` через `base.offsetHSL(0, 0.13, -0.035)`.
 
+## Юниты: модели и цвета (не ломать)
+
+- `TEAM.player` (синий `0x2f7fd6`, кольцо `0x36b8f0`) и `TEAM.rival` (красный `0xc2402f`, кольцо `0xff5a3d`) в `js/render3d.js`.
+- `makeUnitMesh(type, color, accent, ringColor)` — единственная точка входа; цвет берётся из `u.owner` (`syncPlayerUnits`).
+- Хелперы: `roundSlab(w,d,h,r,mat)` (скруглённая плита на `ExtrudeGeometry`), `ballMesh`, `tubeMesh`, `ringMesh`, `teamRing`, `wheelSet`.
+- Никаких `BoxGeometry` в юнитах — только скруглённые формы.
+- Ориентир по весу: 4 юнита ≈ 80 мешей / 13k треугольников.
+
+## Качество и «выцветание» карты
+
+- `adaptQuality()` в `render3d.js`: первые 10 с не деградирует, порог 32 fps, нужно 2 плохих окна подряд (2.5 с каждое).
+- quality 1 → без bloom + `pixelRatio min(dpr,1.5)`; quality 0 → карта теней 1024 (тени НЕ выключаем: без них картинка плоская).
+- `buildScene()` ставит `fogAmt = fogTarget` сразу, чтобы карта не «проявлялась» в первые секунды.
+
 # Stellar Frontier: Exodus — заметки для агентов
 
 ## Что это
