@@ -1280,6 +1280,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 /* ============ ЭКРАН ОРБИТЫ ============ */
 #screen-orbit { background: #03040a; overflow: hidden; }
 #orbitCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#ui > .screen #orbitCanvas { pointer-events: auto; }   /* иначе клики уходят на канвас игры под экраном */
 .orb-hud {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   justify-content: space-between; padding: 22px; pointer-events: none;
@@ -1305,6 +1306,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .orb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; pointer-events: auto; }
 .orb-actions .btn-primary, .orb-actions .btn-ghost { padding: 13px 26px; font-size: 15px; border-radius: 14px; }
 .orb-hint { font-size: 11.5px; color: var(--text-dim); opacity: .8; }
+.orb-pick {
+  width: 100%;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+.orb-pick b { color: var(--text); font-weight: 600; }
+.orb-pick.bad { color: #ff8a6a; }
 .orb-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .12s linear; }
 
 @media (max-width: 720px) {
@@ -1316,4 +1326,5 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .orb-actions { flex-direction: column; align-items: stretch; }
   .orb-actions .btn-primary, .orb-actions .btn-ghost { width: 100%; text-align: center; }
   .orb-hint { text-align: center; }
+  .orb-pick { font-size: 12.5px; text-align: center; }
 }

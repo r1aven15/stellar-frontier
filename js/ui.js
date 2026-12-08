@@ -981,7 +981,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.0';
+  const VERSION = '3.1';
 
   function showMenu(state) {
     const modal = $('menuModal');

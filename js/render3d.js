@@ -13,9 +13,9 @@
 
   const VERTS_PER_TILE = 19;   // центр + 6 верх + 6 бок-верх + 6 бок-низ
   const TRIS_PER_TILE = 18;    // 6 верх + 12 боковых
-  const BASE_Y = -1.7;
+  const BASE_Y = -1.0;
   const WATER_Y = 0.15;
-  const FOG_COLOR = new THREE.Color(0x1a2b45);
+  const FOG_COLOR = new THREE.Color(0x8397b0);   // облачная дымка: неразведанное не «дыра в космос»
 
   let scene = null;
   let renderer = null;
@@ -183,11 +183,11 @@
     const cam = SF.camera.init(canvas);
 
     // Свет
-    hemiLight = new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5);
+    hemiLight = new THREE.HemisphereLight(0xbcd8ff, 0x2c2140, 0.62);
     scene.add(hemiLight);
     // Мягкая подсветка: на глобусе видно и обратную сторону, иначе половина
     // разведанных гексов пропадает в темноте при вращении камеры.
-    scene.add(new THREE.AmbientLight(0x2b3f63, 0.45));
+    scene.add(new THREE.AmbientLight(0x44618f, 0.55));
     sunLight = new THREE.DirectionalLight(0xfff2d8, 1.0);
     sunLight.position.set(16, 26, 12);
     sunLight.castShadow = true;
@@ -593,7 +593,7 @@
 
   /** Высота поверхности тайла над сферой. */
   function tileTopY(tile) {
-    return TILES[tile.type].h + (tile.elev || 0);
+    return TILES[tile.type].h * 0.85 + (tile.elev || 0);
   }
 
   /** Углы тайла, дополненные до 6: у пятиугольников последний дублируется. */
@@ -715,11 +715,20 @@
     terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.setIndex(indices);
+    fixWinding(terrainGeo);
     terrainGeo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.95, metalness: 0.02, flatShading: false
     });
+    if (!crustCore) {
+      crustCore = new THREE.Mesh(
+        new THREE.SphereGeometry(H.GLOBE.R - 0.06, 64, 48),
+        new THREE.MeshStandardMaterial({ color: 0x27313f, roughness: 0.95, metalness: 0.05 })
+      );
+      crustCore.receiveShadow = true;
+      scene.add(crustCore);
+    }
     terrain = new THREE.Mesh(terrainGeo, mat);
     terrain.receiveShadow = true;
     terrain.castShadow = true;
@@ -729,7 +738,7 @@
     fogAmt = new Float32Array(N);
     fogTarget = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
+      fogAmt[i] = fogValue(state.fog[i], i);
       fogTarget[i] = fogAmt[i];
       writeTileColor(state, i);
     }
@@ -739,6 +748,46 @@
   }
 
   /** Перезаписать цвета вершин одного тайла (с учётом тумана). */
+  /**
+   * Плотность облачной дымки: 0 — видно всё, 0.85 — сплошные облака.
+   * Небольшая вариация по индексу гекса, чтобы неразведанная часть планеты
+   * выглядела как облачный покров, а не как ровное серое пятно.
+   */
+  function fogValue(fog, i) {
+    if (fog === 2) return 0;
+    const n = Math.sin(i * 12.9898) * 43758.5453;
+    const jitter = (n - Math.floor(n)) - 0.5;
+    if (fog === 1) return 0.26 + jitter * 0.1;
+    return 0.82 + jitter * 0.12;
+  }
+
+  /**
+   * Обход вершин задан индексами «как для плоской карты»: на шаре половина
+   * граней смотрит внутрь и отбраковывается — верх гекса становится дырой,
+   * сквозь которую видно нутро планеты. Разворачиваем каждый треугольник,
+   * у которого нормаль смотрит к центру шара.
+   */
+  function fixWinding(geo) {
+    const idx = geo.index;
+    if (!idx) return;
+    const pos = geo.attributes.position;
+    const arr = idx.array;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < arr.length; i += 3) {
+      a.fromBufferAttribute(pos, arr[i]);
+      b.fromBufferAttribute(pos, arr[i + 1]);
+      c.fromBufferAttribute(pos, arr[i + 2]);
+      n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+      if (n.dot(a.add(b).add(c)) < 0) {
+        const t = arr[i + 1];
+        arr[i + 1] = arr[i + 2];
+        arr[i + 2] = t;
+      }
+    }
+    idx.needsUpdate = true;
+  }
+
   function writeTileColor(state, i) {
     const t = state.tiles[i];
     if (!t) return;
@@ -846,6 +895,7 @@
     waterGeo = new THREE.BufferGeometry();
     waterGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     waterGeo.setIndex(idxs);
+    fixWinding(waterGeo);
     waterGeo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
@@ -860,6 +910,8 @@
   }
 
   /* ================= декор ================= */
+
+  let crustCore = null;
 
   let props = null;
 
@@ -974,7 +1026,7 @@
     const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
       if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
-      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
+      fogTarget[i] = fogValue(state.fog[i], i);
     }
     const hash = state.fog.join('');
     if (hash !== lastFogHash) {
@@ -1443,6 +1495,20 @@
     return m;
   }
 
+  /** Мягкое цветное пятно под юнитом: на любом рельефе видно, где чей отряд. */
+  function teamSpot(color) {
+    const m = new THREE.Mesh(
+      new THREE.CircleGeometry(0.34, 28),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.3, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.008;
+    return m;
+  }
+
   function wheelSet(g, radius, width, xs, zs, material) {
     const wheels = [];
     xs.forEach((x) => zs.forEach((z) => {
@@ -1880,7 +1946,10 @@
     else if (type === 'savant') g = makeSavantMesh(color, accent);
     else if (type === 'gardener') g = makeGardenerMesh(color, accent);
     else g = makeSettlerMesh(color, accent);
-    if (ringColor !== undefined && ringColor !== null) g.add(teamRing(ringColor));
+    if (ringColor !== undefined && ringColor !== null) {
+      g.add(teamSpot(ringColor));
+      g.add(teamRing(ringColor));
+    }
     return g;
   }
 

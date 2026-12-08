@@ -27,8 +27,9 @@ def inline_js(m):
     return '<script>\n' + read(m.group(1)) + '\n</script>'
 html = re.sub(r'<script src="(js/[^"]+)"></script>', inline_js, html)
 
-# версия для апдейтера
-html = html.replace('<title>', '<meta name="game-version" content="3.0">\n<title>')
+# версия для апдейтера (единый источник — js/ui.js)
+VER = re.search(r"const VERSION = '([\d.]+)'", read('js/ui.js')).group(1)
+html = html.replace('<title>', '<meta name="game-version" content="' + VER + '">\n<title>')
 
 out = ROOT / 'game.html'
 out.write_text(html, encoding='utf-8')

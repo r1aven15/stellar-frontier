@@ -310,12 +310,32 @@
    * @param {string} planetId
    * @param {{metal:number,bio:number,sci:number,techs:string[]}} [reserve]
    */
+  /** Ближайший к направлению проходимый гекс шара (старт миссии с орбиты). */
+  function startColNear(tiles, dir) {
+    const d = [dir[0], dir[1], dir[2]];
+    const len = Math.hypot(d[0], d[1], d[2]) || 1;
+    d[0] /= len; d[1] /= len; d[2] /= len;
+    let best = null, bestDot = -2, fallback = null, fbDot = -2;
+    tiles.forEach((t) => {
+      const c = SF.hex.globeCenter(t.col);
+      const dot = c[0] * d[0] + c[1] * d[1] + c[2] * d[2];
+      if (dot > fbDot) { fbDot = dot; fallback = t.col; }
+      if (TILES[t.type].walk && dot > bestDot) { bestDot = dot; best = t.col; }
+    });
+    return best !== null ? best : fallback;
+  }
+
   function createMission(planetId, reserve, opts) {
     opts = opts || {};
     const def = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
     const seed = (planetId.length * 7919 + Date.now() % 100000) >>> 0;
     const tiles = generateTiles(def, seed);
-    const cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
+    let cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
+    // Игрок выбрал площадку на орбите — стартуем на ближайшем к ней гексе.
+    if (opts.startDir) {
+      const pick = startColNear(tiles, opts.startDir);
+      if (pick !== null) { cc = pick; cr = 0; }
+    }
 
     const state = {
       screen: 'mission',

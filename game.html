@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.0">
+<meta name="game-version" content="3.1">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1289,6 +1289,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 /* ============ ЭКРАН ОРБИТЫ ============ */
 #screen-orbit { background: #03040a; overflow: hidden; }
 #orbitCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#ui > .screen #orbitCanvas { pointer-events: auto; }   /* иначе клики уходят на канвас игры под экраном */
 .orb-hud {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   justify-content: space-between; padding: 22px; pointer-events: none;
@@ -1314,6 +1315,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .orb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; pointer-events: auto; }
 .orb-actions .btn-primary, .orb-actions .btn-ghost { padding: 13px 26px; font-size: 15px; border-radius: 14px; }
 .orb-hint { font-size: 11.5px; color: var(--text-dim); opacity: .8; }
+.orb-pick {
+  width: 100%;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+.orb-pick b { color: var(--text); font-weight: 600; }
+.orb-pick.bad { color: #ff8a6a; }
 .orb-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .12s linear; }
 
 @media (max-width: 720px) {
@@ -1325,6 +1335,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .orb-actions { flex-direction: column; align-items: stretch; }
   .orb-actions .btn-primary, .orb-actions .btn-ghost { width: 100%; text-align: center; }
   .orb-hint { text-align: center; }
+  .orb-pick { font-size: 12.5px; text-align: center; }
 }
 
 </style>
@@ -3384,12 +3395,32 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
    * @param {string} planetId
    * @param {{metal:number,bio:number,sci:number,techs:string[]}} [reserve]
    */
+  /** Ближайший к направлению проходимый гекс шара (старт миссии с орбиты). */
+  function startColNear(tiles, dir) {
+    const d = [dir[0], dir[1], dir[2]];
+    const len = Math.hypot(d[0], d[1], d[2]) || 1;
+    d[0] /= len; d[1] /= len; d[2] /= len;
+    let best = null, bestDot = -2, fallback = null, fbDot = -2;
+    tiles.forEach((t) => {
+      const c = SF.hex.globeCenter(t.col);
+      const dot = c[0] * d[0] + c[1] * d[1] + c[2] * d[2];
+      if (dot > fbDot) { fbDot = dot; fallback = t.col; }
+      if (TILES[t.type].walk && dot > bestDot) { bestDot = dot; best = t.col; }
+    });
+    return best !== null ? best : fallback;
+  }
+
   function createMission(planetId, reserve, opts) {
     opts = opts || {};
     const def = PLANETS.find((p) => p.id === planetId) || PLANETS[0];
     const seed = (planetId.length * 7919 + Date.now() % 100000) >>> 0;
     const tiles = generateTiles(def, seed);
-    const cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
+    let cc = Math.floor(CONFIG.COLS / 2), cr = Math.floor(CONFIG.ROWS / 2);
+    // Игрок выбрал площадку на орбите — стартуем на ближайшем к ней гексе.
+    if (opts.startDir) {
+      const pick = startColNear(tiles, opts.startDir);
+      if (pick !== null) { cc = pick; cr = 0; }
+    }
 
     const state = {
       screen: 'mission',
@@ -5065,9 +5096,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   const VERTS_PER_TILE = 19;   // центр + 6 верх + 6 бок-верх + 6 бок-низ
   const TRIS_PER_TILE = 18;    // 6 верх + 12 боковых
-  const BASE_Y = -1.7;
+  const BASE_Y = -1.0;
   const WATER_Y = 0.15;
-  const FOG_COLOR = new THREE.Color(0x1a2b45);
+  const FOG_COLOR = new THREE.Color(0x8397b0);   // облачная дымка: неразведанное не «дыра в космос»
 
   let scene = null;
   let renderer = null;
@@ -5235,11 +5266,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const cam = SF.camera.init(canvas);
 
     // Свет
-    hemiLight = new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5);
+    hemiLight = new THREE.HemisphereLight(0xbcd8ff, 0x2c2140, 0.62);
     scene.add(hemiLight);
     // Мягкая подсветка: на глобусе видно и обратную сторону, иначе половина
     // разведанных гексов пропадает в темноте при вращении камеры.
-    scene.add(new THREE.AmbientLight(0x2b3f63, 0.45));
+    scene.add(new THREE.AmbientLight(0x44618f, 0.55));
     sunLight = new THREE.DirectionalLight(0xfff2d8, 1.0);
     sunLight.position.set(16, 26, 12);
     sunLight.castShadow = true;
@@ -5645,7 +5676,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Высота поверхности тайла над сферой. */
   function tileTopY(tile) {
-    return TILES[tile.type].h + (tile.elev || 0);
+    return TILES[tile.type].h * 0.85 + (tile.elev || 0);
   }
 
   /** Углы тайла, дополненные до 6: у пятиугольников последний дублируется. */
@@ -5767,11 +5798,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.setIndex(indices);
+    fixWinding(terrainGeo);
     terrainGeo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.95, metalness: 0.02, flatShading: false
     });
+    if (!crustCore) {
+      crustCore = new THREE.Mesh(
+        new THREE.SphereGeometry(H.GLOBE.R - 0.06, 64, 48),
+        new THREE.MeshStandardMaterial({ color: 0x27313f, roughness: 0.95, metalness: 0.05 })
+      );
+      crustCore.receiveShadow = true;
+      scene.add(crustCore);
+    }
     terrain = new THREE.Mesh(terrainGeo, mat);
     terrain.receiveShadow = true;
     terrain.castShadow = true;
@@ -5781,7 +5821,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     fogAmt = new Float32Array(N);
     fogTarget = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
+      fogAmt[i] = fogValue(state.fog[i], i);
       fogTarget[i] = fogAmt[i];
       writeTileColor(state, i);
     }
@@ -5791,6 +5831,46 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Перезаписать цвета вершин одного тайла (с учётом тумана). */
+  /**
+   * Плотность облачной дымки: 0 — видно всё, 0.85 — сплошные облака.
+   * Небольшая вариация по индексу гекса, чтобы неразведанная часть планеты
+   * выглядела как облачный покров, а не как ровное серое пятно.
+   */
+  function fogValue(fog, i) {
+    if (fog === 2) return 0;
+    const n = Math.sin(i * 12.9898) * 43758.5453;
+    const jitter = (n - Math.floor(n)) - 0.5;
+    if (fog === 1) return 0.26 + jitter * 0.1;
+    return 0.82 + jitter * 0.12;
+  }
+
+  /**
+   * Обход вершин задан индексами «как для плоской карты»: на шаре половина
+   * граней смотрит внутрь и отбраковывается — верх гекса становится дырой,
+   * сквозь которую видно нутро планеты. Разворачиваем каждый треугольник,
+   * у которого нормаль смотрит к центру шара.
+   */
+  function fixWinding(geo) {
+    const idx = geo.index;
+    if (!idx) return;
+    const pos = geo.attributes.position;
+    const arr = idx.array;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < arr.length; i += 3) {
+      a.fromBufferAttribute(pos, arr[i]);
+      b.fromBufferAttribute(pos, arr[i + 1]);
+      c.fromBufferAttribute(pos, arr[i + 2]);
+      n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
+      if (n.dot(a.add(b).add(c)) < 0) {
+        const t = arr[i + 1];
+        arr[i + 1] = arr[i + 2];
+        arr[i + 2] = t;
+      }
+    }
+    idx.needsUpdate = true;
+  }
+
   function writeTileColor(state, i) {
     const t = state.tiles[i];
     if (!t) return;
@@ -5898,6 +5978,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     waterGeo = new THREE.BufferGeometry();
     waterGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     waterGeo.setIndex(idxs);
+    fixWinding(waterGeo);
     waterGeo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
@@ -5912,6 +5993,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /* ================= декор ================= */
+
+  let crustCore = null;
 
   let props = null;
 
@@ -6026,7 +6109,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
       if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
-      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
+      fogTarget[i] = fogValue(state.fog[i], i);
     }
     const hash = state.fog.join('');
     if (hash !== lastFogHash) {
@@ -6495,6 +6578,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return m;
   }
 
+  /** Мягкое цветное пятно под юнитом: на любом рельефе видно, где чей отряд. */
+  function teamSpot(color) {
+    const m = new THREE.Mesh(
+      new THREE.CircleGeometry(0.34, 28),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.3, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.008;
+    return m;
+  }
+
   function wheelSet(g, radius, width, xs, zs, material) {
     const wheels = [];
     xs.forEach((x) => zs.forEach((z) => {
@@ -6932,7 +7029,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     else if (type === 'savant') g = makeSavantMesh(color, accent);
     else if (type === 'gardener') g = makeGardenerMesh(color, accent);
     else g = makeSettlerMesh(color, accent);
-    if (ringColor !== undefined && ringColor !== null) g.add(teamRing(ringColor));
+    if (ringColor !== undefined && ringColor !== null) {
+      g.add(teamSpot(ringColor));
+      g.add(teamRing(ringColor));
+    }
     return g;
   }
 
@@ -8335,7 +8435,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let running = false;
   let landing = 0;
 
-  const view = { spin: 0, tilt: 0.18, zoom: 3.1, targetZoom: 3.1, auto: true };
+  // выбор точки высадки
+  let markerGroup = null;
+  let markers = [];
+  let picked = 0;
+  let capsule = null;
+  let lastPick = null;
+  const SUN_DIR = { x: 4.2, y: 1.8, z: 1.1 };
+
+  const view = { spin: 0, tilt: 0.18, zoom: 3.1, targetZoom: 3.1, minZoom: 1.45, auto: true };
+  let fitZ = 3.4;   // дистанция, на которой шар целиком влезает в кадр
   let pending = null;
 
   /* ---------------- текстуры ---------------- */
@@ -8476,6 +8585,49 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return tex;
   }
 
+  /**
+   * Огни городов для ночной стороны: россыпь тёплых точек только на суше
+   * и только в низинах — как реальные поселения у воды.
+   */
+  function cityTexture(def) {
+    const W = 1536, H = 768;   // 2× плотность: точки не превращаются в квадраты
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    const height = noiseSampler(def.id + '|h');
+    const seaLevel = def.water ? 0.54 : 0;
+    const rnd = seededRnd(def.id + '|c');
+    let placed = 0;
+    for (let guard = 0; guard < 26000 && placed < 700; guard++) {
+      const u = rnd();
+      const v = 0.06 + rnd() * 0.88;
+      const elev = height(u, v);
+      if (def.water && elev < seaLevel + 0.02) continue;
+      if (!def.water && elev > 0.82) continue;
+      const x = Math.round(u * W);
+      const y = Math.round(v * (H - 1));
+      const r = 1.4 + rnd() * 2.6;
+      const warm = rnd();
+      const core = warm > 0.72 ? '255,246,214' : (warm > 0.4 ? '255,214,140' : '255,176,96');
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, 'rgba(' + core + ',0.95)');
+      grd.addColorStop(0.45, 'rgba(' + core + ',0.55)');
+      grd.addColorStop(1, 'rgba(' + core + ',0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      placed++;
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.wrapS = T.RepeatWrapping;
+    tex.minFilter = T.LinearFilter;      // без мипмапов: точки не «расплываются» в блины
+    tex.generateMipmaps = false;
+    return tex;
+  }
+
   /** Полупрозрачные облака: только у миров с атмосферой. */
   function cloudTexture(def) {
     const W = 1024, H = 512;
@@ -8571,10 +8723,21 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const hot = !def.water && (def.temp >= 285 || def.rad >= 50);
     const mat = new T.MeshStandardMaterial({
       map: tex, roughness: 0.86, metalness: 0.05,
-      emissive: new T.Color(hot ? 0x8a2a00 : 0x000000),
-      emissiveMap: hot ? tex : null,
-      emissiveIntensity: hot ? 0.5 : 0
+      emissive: new T.Color(hot ? 0x8a2a00 : 0xffffff),
+      emissiveMap: hot ? tex : cityTexture(def),
+      emissiveIntensity: hot ? 0.5 : 0.9
     });
+    // Терминатор: свечение (лавы и огни городов) видно только на ночной стороне.
+    mat.userData.uSun = { value: new T.Vector3(0, 0, 1) };
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uSun = mat.userData.uSun;
+      sh.fragmentShader = 'uniform vec3 uSun;\n' + sh.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float nightNdl = dot(normalize(vNormal), uSun);
+         totalEmissiveRadiance *= smoothstep(0.25, -0.2, nightNdl);`
+      );
+    };
     planet = new T.Mesh(new T.SphereGeometry(1, 96, 64), mat);
     group.add(planet);
 
@@ -8621,8 +8784,178 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     );
     group.add(moon);
 
+    group.rotation.y = view.spin;   // цикл обновит, но раскладке площадок нужна текущая ориентация
     group.rotation.z = view.tilt;
+    buildMarkers(def, group);
     return group;
+  }
+
+  /**
+   * Шесть площадок высадки, раскиданных по сфере «золотой спиралью».
+   * Высоту берём из той же карты рельефа, что и текстуру, — поэтому океан
+   * виден как океан, а плато как плато.
+   */
+  function buildMarkers(def, group) {
+    markerGroup = new T.Group();
+    group.add(markerGroup);
+    markers = [];
+    const height = noiseSampler(def.id + '|h');
+    const seaLevel = def.water ? 0.54 : 0;
+    const shift = seededRnd(def.id + '|m')() * Math.PI * 2;
+    const N = 6;
+    const rnd = seededRnd(def.id + '|mp');
+    const elevOf = (d) => {
+      const u = ((Math.atan2(d.z, -d.x) / (Math.PI * 2)) % 1 + 1) % 1;
+      const v = Math.acos(Math.max(-1, Math.min(1, d.y))) / Math.PI;
+      return height(u, v);
+    };
+    for (let i = 0; i < N; i++) {
+      // Площадки раскладываем по видимой стороне: игрок сразу видит все варианты.
+      const phi = shift + (i / N) * Math.PI * 2;
+      const theta = 0.42 + (i % 3) * 0.19;
+      const dir = new T.Vector3(
+        Math.sin(theta) * Math.cos(phi),
+        Math.sin(theta) * Math.sin(phi),
+        Math.cos(theta)
+      ).normalize();
+      // Если площадка попала в океан — сдвигаем к ближайшей суше.
+      let elev = elevOf(dir);
+      if (def.water && elev < seaLevel + 0.02) {
+        for (let k = 0; k < 48; k++) {
+          const a = rnd() * Math.PI * 2;
+          const b = 0.1 + rnd() * 0.3;
+          const cand = dir.clone()
+            .addScaledVector(new T.Vector3(Math.cos(a), Math.sin(a) * 0.6, Math.sin(a)).normalize(), b)
+            .normalize();
+          const e2 = elevOf(cand);
+          if (e2 >= seaLevel + 0.03) { dir.copy(cand); elev = e2; break; }
+        }
+      }
+      const ocean = def.water ? elev < seaLevel + 0.02 : false;
+      const mesh = new T.Group();
+      const ringMat = new T.MeshBasicMaterial({
+        color: ocean ? 0x7f8ea3 : 0x59e0ff, transparent: true, opacity: ocean ? 0.35 : 0.85,
+        side: T.DoubleSide, depthWrite: false
+      });
+      const ring = new T.Mesh(new T.RingGeometry(0.068, 0.115, 28), ringMat);
+      const dotMat = new T.MeshBasicMaterial({
+        color: ocean ? 0x7f8ea3 : 0xeafcff, transparent: true, opacity: 0.9, depthWrite: false
+      });
+      const dot = new T.Mesh(new T.CircleGeometry(0.034, 20), dotMat);
+      mesh.add(ring);
+      mesh.add(dot);
+      const beam = new T.Mesh(
+        new T.CylinderGeometry(0.005, 0.005, 0.075, 6, 1, true),
+        new T.MeshBasicMaterial({
+          color: 0xffc35a, transparent: true, opacity: 0.55,
+          blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide
+        })
+      );
+      beam.position.set(0, 0, 0.038);
+      beam.visible = false;
+      mesh.add(beam);
+      mesh.position.copy(dir).multiplyScalar(1.006);
+      mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), dir);
+      markerGroup.add(mesh);
+      markers.push({ dir, mesh, ring, dot, beam, ocean, elev });
+    }
+    // по умолчанию — самая «центральная» видимая площадка на суше
+    picked = autoPick();
+    paintMarkers();
+  }
+
+  /** Самая центральная видимая площадка на суше (камера смотрит с +Z). */
+  function autoPick() {
+    const q = planet && planet.parent ? planet.parent.quaternion : null;
+    const w = new T.Vector3();
+    let best = -1, bestZ = -2, fallback = -1, fbZ = -2;
+    markers.forEach((m, i) => {
+      w.copy(m.dir);
+      if (q) w.applyQuaternion(q);
+      if (w.z > fbZ) { fbZ = w.z; fallback = i; }
+      if (!m.ocean && w.z > bestZ) { bestZ = w.z; best = i; }
+    });
+    if (best >= 0 && bestZ > 0.15) return best;
+    return fallback >= 0 ? fallback : 0;
+  }
+
+  /** Индексы площадок на видимой стороне планеты (камера смотрит с +Z). */
+  function frontMarkers() {
+    if (!planet) return [];
+    const out = [];
+    const q = planet.parent ? planet.parent.quaternion : null;
+    const w = new T.Vector3();
+    const toCam = new T.Vector3();
+    markers.forEach((m, i) => {
+      w.copy(m.dir);
+      if (q) w.applyQuaternion(q);
+      toCam.copy(cam.position).sub(w).normalize();
+      if (w.normalize().dot(toCam) > 0.15) out.push(i);
+    });
+    return out;
+  }
+
+  function paintMarkers() {
+    markers.forEach((m, i) => {
+      const on = i === picked;
+      const col = m.ocean ? 0x7f8ea3 : (on ? 0xffa726 : 0x59e0ff);
+      m.ring.material.color.setHex(col);
+      m.dot.material.color.setHex(on ? 0xfff2d8 : (m.ocean ? 0x7f8ea3 : 0xeafcff));
+      m.ring.material.opacity = m.ocean ? 0.3 : (on ? 1 : 0.8);
+      m.beam.visible = on;
+      m.beam.material.color.setHex(m.ocean ? 0x7f8ea3 : 0xffb347);
+      const s = on ? 1.75 : 1;
+      m.mesh.scale.setScalar(s);
+    });
+    const el = document.getElementById('orbPickInfo');
+    if (!el) return;
+    const m = markers[picked];
+    if (!m) { el.textContent = ''; return; }
+    const q = m.ocean ? '🌊 океан — не подходит'
+      : m.elev > 0.72 ? '🏔 горное плато'
+      : m.elev > 0.6 ? '⛰ предгорья'
+      : '🌿 равнина';
+    el.innerHTML = '<b>Точка высадки</b> · площадка ' + (picked + 1) + ' из ' + markers.length + ' · ' + q;
+    el.classList.toggle('bad', m.ocean);
+  }
+
+  /** Экранный подбор маркера: тап ближе 70px к любому из них. */
+  function pickAt(cx, cy) {
+    if (!markers.length || !planet) return false;
+    const rect = canvas.getBoundingClientRect();
+    const v = new T.Vector3();
+    const w = new T.Vector3();
+    let best = -1;
+    let bestD = 70;
+    const q = planet.parent ? planet.parent.quaternion : null;
+    markers.forEach((m, i) => {
+      w.copy(m.dir);
+      if (q) w.applyQuaternion(q);
+      v.copy(w).project(cam);
+      if (w.clone().normalize().dot(cam.position.clone().sub(w).normalize()) < 0.12) return;
+      const x = (v.x * 0.5 + 0.5) * rect.width;
+      const y = (-v.y * 0.5 + 0.5) * rect.height;
+      const d = Math.hypot(x - cx, y - cy);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    lastPick = { cx: Math.round(cx), cy: Math.round(cy), best, bestD: Math.round(bestD) };
+    if (best < 0) return false;
+    if (markers[best].ocean) {
+      SF.ui.toast('🌊 Океан — выберите площадку на суше', 'warn');
+      return true;
+    }
+    picked = best;
+    paintMarkers();
+    if (SF.game.audio) SF.game.audio.click();
+    return true;
+  }
+
+  /** Мировая точка высадки для игровой карты. */
+  function pickedDir() {
+    const m = markers[picked];
+    if (!m || !planet) return null;
+    const w = m.dir.clone().applyQuaternion(planet.parent.quaternion).normalize();
+    return [w.x, w.y, w.z];
   }
 
   function clearPlanet() {
@@ -8652,7 +8985,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       <div class="orb-hud">
         <div class="orb-card" id="orbCard"></div>
         <div class="orb-actions">
-          <button class="btn-primary" id="orbLand">🛬 Высадиться</button>
+          <div class="orb-pick" id="orbPickInfo"></div>
+          <button class="btn-primary" id="orbLand">🛬 Высадиться здесь</button>
           <button class="btn-ghost" id="orbBack">↩ К перелёту</button>
           <div class="orb-hint">Тяни мышью или пальцем — вращение · колесо / пинч — зум</div>
         </div>
@@ -8698,12 +9032,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let pinch = 0;
 
   function onDown(e) {
-    drag = { x: e.clientX, y: e.clientY };
+    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
     view.auto = false;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
   }
   function onMove(e) {
     if (drag) {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
       view.spin += (e.clientX - drag.x) * 0.006;
       view.tilt = Math.max(-0.9, Math.min(0.9, view.tilt + (e.clientY - drag.y) * 0.004));
       drag.x = e.clientX;
@@ -8711,16 +9046,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
   }
   function onUp(e) {
+    const wasClick = drag && !drag.moved && landing === 0;
+    const cx = e && e.clientX !== undefined ? e.clientX - canvas.getBoundingClientRect().left : 0;
+    const cy = e && e.clientY !== undefined ? e.clientY - canvas.getBoundingClientRect().top : 0;
     drag = null;
     if (e && e.pointerId !== undefined) {
       try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
     }
+    if (wasClick) pickAt(cx, cy);
     clearTimeout(view.idle);
     view.idle = setTimeout(() => { view.auto = true; }, 2600);
   }
   function onWheel(e) {
     e.preventDefault();
-    view.targetZoom = Math.max(1.45, Math.min(6.5, view.targetZoom * (e.deltaY > 0 ? 1.1 : 0.9)));
+    view.targetZoom = Math.max(view.minZoom, Math.min(view.minZoom * 2.6, view.targetZoom * (e.deltaY > 0 ? 1.1 : 0.9)));
   }
 
   function bindInput() {
@@ -8732,7 +9071,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     canvas.addEventListener('touchmove', (e) => {
       if (e.touches.length === 2) {
         const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        if (pinch) view.targetZoom = Math.max(1.45, Math.min(6.5, view.targetZoom * (pinch / d)));
+        if (pinch) view.targetZoom = Math.max(view.minZoom, Math.min(view.minZoom * 2.6, view.targetZoom * (pinch / d)));
         pinch = d;
       }
     }, { passive: true });
@@ -8741,12 +9080,23 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------------- цикл ---------------- */
 
+  function fitDistance() {
+    const vFov = (cam.fov * Math.PI) / 180;
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
+    return Math.max(1.07 / Math.sin(vFov / 2), 1.07 / Math.sin(hFov / 2));
+  }
+
   function resize() {
     if (!renderer) return;
     const w = root.innerWidth, h = root.innerHeight;
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
+    // На вертикальном телефоне шар в прежнем зуме не влезал по ширине.
+    fitZ = fitDistance();
+    view.minZoom = fitZ * 0.92;
+    if (view.zoom < view.minZoom) view.zoom = view.minZoom;
+    if (view.targetZoom < view.minZoom) view.targetZoom = view.minZoom;
   }
 
   function loop(now) {
@@ -8771,6 +9121,40 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       moon.visible = moon.position.z < 2.2;   // не подлетаем к камере вплотную
     }
     if (stars) stars.rotation.y += dt * 0.004;
+
+    if (planet && planet.material && planet.material.userData.uSun) {
+      planet.material.userData.uSun.value
+        .set(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z)
+        .transformDirection(cam.matrixWorldInverse);
+    }
+    if (markers.length && planet) {
+      const t = now * 0.004;
+      const w = new T.Vector3();
+      const toCam = new T.Vector3();
+      const q = planet.parent ? planet.parent.quaternion : null;
+      markers.forEach((m, i) => {
+        w.copy(m.dir);
+        if (q) w.applyQuaternion(q);
+        toCam.copy(cam.position).sub(w).normalize();
+        const front = w.normalize().dot(toCam) > 0.15;
+        m.mesh.visible = front;
+        if (m.ocean || !front) return;
+        const k = i === picked ? 1.75 + Math.sin(t * 2.2) * 0.22 : 1 + Math.sin(t + i) * 0.06;
+        m.mesh.scale.setScalar(k);
+      });
+    }
+    if (capsule) {
+      capsule.userData.t = Math.min(1, capsule.userData.t + Math.min(0.06, rawDt) / 0.95);
+      const k = capsule.userData.t;
+      const from = capsule.userData.from;
+      const to = capsule.userData.to;
+      const dir = from.clone().lerp(to, k * k);
+      capsule.position.copy(dir);
+      capsule.lookAt(0, 0, 1);
+      capsule.rotateX(Math.PI / 2);
+      capsule.scale.setScalar(1 - k * 0.45);
+      if (capsule.userData.glow) capsule.userData.glow.material.opacity = 0.55 * (1 - k);
+    }
 
     if (landing > 0) {
       landing += Math.min(0.12, rawDt);
@@ -8806,20 +9190,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (!screenEl) return;
     SF.ui.showScreen('orbit');
     if (!scene) buildScene();
+    picked = 0;
+    // ориентация планеты нужна ДО раскладки площадок: автовыбор смотрит, что видно
+    view.spin = 0.6;
+    view.tilt = 0.18;
+    view.auto = true;
     clearPlanet();
     buildPlanet(def);
     paintCard(def);
     const fade = document.getElementById('orbFade');
     if (fade) fade.style.opacity = '0';
-
-    view.spin = 0.6;
-    view.tilt = 0.18;
-    view.zoom = 4.4;
-    view.targetZoom = 3.1;
-    view.auto = true;
     landing = 0;
+    capsule = null;
 
     resize();
+    view.zoom = fitZ * 1.28;     // мягкий подлёт к планете
+    view.targetZoom = fitZ;
     running = true;
     lastT = 0;
     root.cancelAnimationFrame(raf);
@@ -8829,8 +9215,39 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function doLand() {
     if (landing > 0) return;
+    const m = markers[picked];
+    if (m && m.ocean) { SF.ui.toast('🌊 Океан — выберите площадку на суше', 'warn'); return; }
     landing = 0.0001;
     view.auto = false;
+    if (pending) pending.opts = Object.assign({}, pending.opts, { startDir: pickedDir() });
+    spawnCapsule(m);
+  }
+
+  /** Капсула уходит с орбиты к выбранной площадке — визуальный «спуск». */
+  function spawnCapsule(marker) {
+    if (!marker || !markerGroup) return;
+    const glowMat = new T.MeshBasicMaterial({
+      color: 0xffd9a0, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false
+    });
+    const g = new T.Group();
+    const hull = new T.Mesh(
+      new T.CylinderGeometry(0.022, 0.038, 0.12, 10),
+      new T.MeshStandardMaterial({ color: 0xe8eef6, roughness: 0.4, metalness: 0.5, flatShading: true })
+    );
+    hull.position.y = 0.06;
+    const glow = new T.Mesh(new T.SphereGeometry(0.075, 12, 10), glowMat);
+    glow.position.y = -0.02;
+    g.add(hull);
+    g.add(glow);
+    const dir = marker.dir.clone();
+    g.position.copy(dir).multiplyScalar(2.3);
+    g.userData.t = 0;
+    g.userData.from = dir.clone().multiplyScalar(2.3);
+    g.userData.to = dir.clone().multiplyScalar(1.04);
+    g.userData.glow = glow;
+    markerGroup.add(g);
+    capsule = g;
+    if (SF.game.audio && SF.game.audio.launch) SF.game.audio.launch();
   }
 
   function close() {
@@ -8839,6 +9256,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     root.cancelAnimationFrame(raf);
     raf = 0;
     pending = null;
+    capsule = null;
+    markers = [];
+    markerGroup = null;
     const fade = document.getElementById('orbFade');
     if (fade) fade.style.opacity = '0';
   }
@@ -8847,7 +9267,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   SF.orbit = {
     open, close, isOpen, resize,
-    debug: () => ({ running, landing, raf, spin: view.spin, zoom: view.zoom, pending: !!pending })
+    debug: () => ({
+      running, landing, raf, spin: view.spin, zoom: view.zoom, pending: !!pending,
+      markers: markers.length, picked, pickedDir: pickedDir(), lastPick,
+      list: markers.map((m, i) => {
+        const w = m.dir.clone();
+        if (planet && planet.parent) w.applyQuaternion(planet.parent.quaternion);
+        const v = w.clone().project(cam);
+        return {
+          i, ocean: m.ocean, elev: +m.elev.toFixed(2),
+          color: '#' + m.ring.material.color.getHexString(),
+          vis: m.mesh.visible, beam: m.beam.visible, on: i === picked,
+          sx: Math.round((v.x * 0.5 + 0.5) * root.innerWidth),
+          sy: Math.round((-v.y * 0.5 + 0.5) * root.innerHeight)
+        };
+      })
+    })
   };
 })(window);
 
@@ -9882,10 +10317,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.render3d.showGalaxy();
   }
 
-  function startMission(planetId, reserve) {
+  function startMission(planetId, reserve, opts) {
     const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
     const st = SF.state.createMission(planetId, reserve || galaxy.reserve, {
-      faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin
+      faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin,
+      startDir: opts && opts.startDir
     });
     st.galaxy = galaxy;
     game.state = st;
@@ -10162,7 +10598,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     g.crystals = (g.crystals || 0) + (cargo.crystals || 0);
     g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
     game.state = { screen: 'galaxy', galaxy: g };
-    startMission(planetId, reserve);
+    startMission(planetId, reserve, opts);
     SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
   }
 
@@ -11515,7 +11951,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.0';
+  const VERSION = '3.1';
 
   function showMenu(state) {
     const modal = $('menuModal');

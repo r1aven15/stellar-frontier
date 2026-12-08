@@ -143,10 +143,11 @@
     SF.render3d.showGalaxy();
   }
 
-  function startMission(planetId, reserve) {
+  function startMission(planetId, reserve, opts) {
     const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
     const st = SF.state.createMission(planetId, reserve || galaxy.reserve, {
-      faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin
+      faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin,
+      startDir: opts && opts.startDir
     });
     st.galaxy = galaxy;
     game.state = st;
@@ -423,7 +424,7 @@
     g.crystals = (g.crystals || 0) + (cargo.crystals || 0);
     g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
     game.state = { screen: 'galaxy', galaxy: g };
-    startMission(planetId, reserve);
+    startMission(planetId, reserve, opts);
     SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
   }
 
