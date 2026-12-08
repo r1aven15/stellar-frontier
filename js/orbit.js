@@ -100,7 +100,7 @@
     const ice = rgb(pal.ice[0]);
     const iceDark = rgb(pal.ice[1]);
     const seaLevel = def.water ? 0.54 : 0.0;
-    const hot = def.temp >= 285 || def.rad >= 50;
+    const hot = !def.water && (def.temp >= 285 || def.rad >= 50);
 
     const img = g.createImageData(W, H);
     const d = img.data;
@@ -259,7 +259,7 @@
     scene.add(group);
 
     const tex = planetTexture(def);
-    const hot = def.temp >= 285 || def.rad >= 50;
+    const hot = !def.water && (def.temp >= 285 || def.rad >= 50);
     const mat = new T.MeshStandardMaterial({
       map: tex, roughness: 0.86, metalness: 0.05,
       emissive: new T.Color(hot ? 0x8a2a00 : 0x000000),
