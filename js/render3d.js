@@ -33,6 +33,20 @@
   let galaxyGroup = null;
   let stars = null;
   let dust = null;
+  let sunLight = null;
+  let hemiLight = null;
+  let rimLight = null;
+  let atmoGlow = null;
+  let atmoHalo = null;
+  let nebula = null;
+  let sunGlow = null;
+  let skyPlanet = null;
+  let skyMoon = null;
+  let skyRing = null;
+  let nebulaKey = '';
+  let particlesOn = true;
+  let particleKind = 'dust';
+  let particleSpeed = 0.3;
 
   let highlight = null;
   const rangePool = [];
@@ -169,20 +183,21 @@
     const cam = SF.camera.init(canvas);
 
     // Свет
-    scene.add(new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 1.0);
-    sun.position.set(16, 26, 12);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
-    const sc = sun.shadow.camera;
+    hemiLight = new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5);
+    scene.add(hemiLight);
+    sunLight = new THREE.DirectionalLight(0xfff2d8, 1.0);
+    sunLight.position.set(16, 26, 12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    const sc = sunLight.shadow.camera;
     sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 90;
-    sun.shadow.bias = -0.0012;
-    sun.shadow.normalBias = 0.02;
-    scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x4a78ff, 0.5);
-    rim.position.set(-14, 9, -16);
-    scene.add(rim);
+    sunLight.shadow.bias = -0.0012;
+    sunLight.shadow.normalBias = 0.02;
+    scene.add(sunLight);
+    rimLight = new THREE.DirectionalLight(0x4a78ff, 0.5);
+    rimLight.position.set(-14, 9, -16);
+    scene.add(rimLight);
 
     propGroup = new THREE.Group();
     unitGroup = new THREE.Group();
@@ -200,6 +215,9 @@
     buildGalaxy();
     buildSkybox();
     buildDust();
+    buildAtmosphere();
+    buildAtmoHalo();
+    buildNebula();
 
     highlight = makeHexRing(1.06, 1.24, 0x59e0ff);
     scene.add(highlight);
@@ -320,32 +338,230 @@
   }
 
   /** Планета-гигант на горизонте — атмосфера «дорогой» картинки. */
+  /* ---------- тема планеты: небо, свет, частицы ---------- */
+
+  const SPACE_THEME = {
+    bg: 0x05070f, fog: 0x070b16, dens: 0.011,
+    sun: 0xfff2d8, sunI: 1.0,
+    hemiSky: 0xa8c8ff, hemiGround: 0x241a33, hemiI: 0.5,
+    rim: 0x4a78ff, rimI: 0.5,
+    glow: 0x59e0ff, particle: 'dust', pColor: 0xbfe6ff, pSize: 0.06, pSpeed: 0.3
+  };
+
+  /** Атмосфера: тонкая светящаяся оболочка над шапкой планеты. */
+  function buildAtmosphere() {
+    const R = (CONFIG.DOME_R || 30);
+    const geo = new THREE.SphereGeometry(R + 0.45, 64, 24, 0, Math.PI * 2, 0, 0.62);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x59e0ff, transparent: true, opacity: 0.11, side: THREE.BackSide,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    atmoGlow = new THREE.Mesh(geo, mat);
+    atmoGlow.position.y = -R;
+    atmoGlow.visible = false;
+    scene.add(atmoGlow);
+  }
+
+  /** Ореол атмосферы по кромке планеты: видно, что это шар, а не блин. */
+  function buildAtmoHalo() {
+    const R = (CONFIG.DOME_R || 30);
+    const dmax = Math.hypot(
+      H.planePos(0, 0).x - H.planePos(CONFIG.COLS - 1, CONFIG.ROWS - 1).x,
+      H.planePos(0, 0).z - H.planePos(CONFIG.COLS - 1, CONFIG.ROWS - 1).z
+    ) / 2;
+    const theta = dmax / R;
+    const rimR = R * Math.sin(theta) + 0.7;
+    const rimY = R * (Math.cos(theta) - 1);
+    const geo = new THREE.RingGeometry(rimR - 0.3, rimR + 3.4, 96, 1);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x59e0ff, transparent: true, opacity: 0.17, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false
+    });
+    atmoHalo = new THREE.Mesh(geo, mat);
+    atmoHalo.rotation.x = -Math.PI / 2;
+    atmoHalo.position.y = rimY;
+    atmoHalo.visible = false;
+    scene.add(atmoHalo);
+  }
+
+  /** Панорама: процедурная туманность на большой сфере, своя для каждой планеты. */
+  function nebulaTexture(key, colA, colB, colC) {
+    const w = 1024, h = 512;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    // вертикальный градиент: у горизонта светлее, к зениту темнее
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    const fog = 'rgba(' + hexRgb(colC) + ',';
+    grad.addColorStop(0, '#02030a');
+    grad.addColorStop(0.3, '#050914');
+    grad.addColorStop(0.44, fog + '0.34)');
+    grad.addColorStop(0.5, fog + '0.42)');
+    grad.addColorStop(0.58, fog + '0.3)');
+    grad.addColorStop(0.74, '#04060e');
+    grad.addColorStop(1, '#02030a');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    // детерминированный «рандом» от ключа планеты
+    let seed = 1;
+    for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) >>> 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+    const blob = (x, y, r, col, a) => {
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, col.replace('ALPHA', a));
+      grd.addColorStop(0.55, col.replace('ALPHA', a * 0.35));
+      grd.addColorStop(1, col.replace('ALPHA', 0));
+      g.fillStyle = grd;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    const cols = [colA, colB, colC];
+    for (let i = 0; i < 12; i++) {
+      const col = cols[i % 3];
+      blob(rnd() * w, 40 + rnd() * (h - 80), 130 + rnd() * 260, col, 0.22 + rnd() * 0.24);
+    }
+    // звёздная пыль
+    for (let i = 0; i < 260; i++) {
+      const a = 0.25 + rnd() * 0.6;
+      g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')';
+      const r = rnd() < 0.9 ? 1 : 1.8;
+      g.fillRect(rnd() * w, rnd() * h, r, r);
+    }
+    // полоса «млечного пути»
+    g.save();
+    g.translate(w * 0.5, h * 0.42);
+    g.rotate(-0.28);
+    const band = g.createLinearGradient(0, -90, 0, 90);
+    band.addColorStop(0, 'rgba(0,0,0,0)');
+    band.addColorStop(0.5, colA.replace('ALPHA', '0.22'));
+    band.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = band;
+    g.fillRect(-w, -90, w * 2, 180);
+    g.restore();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    return tex;
+  }
+
+  function buildNebula() {
+    const geo = new THREE.SphereGeometry(420, 40, 24);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false });
+    nebula = new THREE.Mesh(geo, mat);
+    nebula.renderOrder = -10;
+    scene.add(nebula);
+  }
+
+  /** Применить тему планеты (или космос, если темы нет). */
+  function applyTheme(sky) {
+    const t = sky || SPACE_THEME;
+    if (scene.background) scene.background.set(t.bg);
+    if (scene.fog) { scene.fog.color.set(t.fog); scene.fog.density = t.dens; }
+    if (sunLight) { sunLight.color.set(t.sun); sunLight.intensity = t.sunI; }
+    if (hemiLight) {
+      hemiLight.color.set(t.hemiSky);
+      hemiLight.groundColor.set(t.hemiGround);
+      hemiLight.intensity = t.hemiI;
+    }
+    if (rimLight) { rimLight.color.set(t.rim); rimLight.intensity = t.rimI; }
+    if (atmoGlow) {
+      atmoGlow.material.color.set(t.glow);
+      atmoGlow.material.opacity = t.particle === 'none' ? 0.05 : 0.13;
+    }
+    if (dust) {
+      dust.material.color.set(t.pColor);
+      dust.material.size = t.pSize;
+    }
+    particleKind = t.particle || 'dust';
+    particleSpeed = t.pSpeed || 0.3;
+    particlesOn = particleKind !== 'none';
+    if (dust) dust.visible = particlesOn && mode === 'mission';
+
+    if (atmoHalo) {
+      atmoHalo.material.color.set(t.glow);
+      atmoHalo.material.opacity = t.particle === 'none' ? 0.07 : 0.18;
+    }
+    if (sunGlow) sunGlow.material.color.set(t.sun);
+
+    // панорама пересобирается только при смене планеты
+    const key = t.bg + ':' + t.glow + ':' + t.sun;
+    if (nebula && key !== nebulaKey) {
+      nebulaKey = key;
+      if (nebula.material.map) nebula.material.map.dispose();
+      nebula.material.map = nebulaTexture(key,
+        'rgba(' + hexRgb(t.glow) + ',ALPHA)',
+        'rgba(' + hexRgb(t.sun) + ',ALPHA)',
+        'rgba(' + hexRgb(t.fog) + ',ALPHA)');
+      nebula.material.needsUpdate = true;
+    }
+    if (skyPlanet) {
+      skyPlanet.material.color.set(t.glow);
+      skyPlanet.material.emissive.set(t.fog);
+    }
+    if (skyMoon) skyMoon.material.color.set(t.sun);
+  }
+
+  function hexRgb(hex) {
+    return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].join(',');
+  }
+
+  /** Тема текущей миссии. */
+  function applyPlanetTheme(state) {
+    const id = state && (state.planetId || (state.planet && state.planet.id));
+    const def = id && SF.PLANETS ? SF.PLANETS.find((p) => p.id === id) : null;
+    applyTheme(def && def.sky);
+    if (atmoGlow) atmoGlow.visible = mode === 'mission';
+  }
+
   function buildSkybox() {
-    const planet = new THREE.Mesh(
-      new THREE.SphereGeometry(22, 40, 28),
+    skyPlanet = new THREE.Mesh(
+      new THREE.SphereGeometry(17, 40, 28),
       new THREE.MeshStandardMaterial({
         color: 0x2f4f8f, roughness: 0.95, metalness: 0.0,
-        emissive: new THREE.Color(0x0d1d3d), emissiveIntensity: 0.9
+        emissive: new THREE.Color(0x0d1d3d), emissiveIntensity: 0.9, fog: false
       })
     );
-    planet.position.set(-62, 34, -105);
-    scene.add(planet);
+    skyPlanet.position.set(-52, 24, -128);
+    scene.add(skyPlanet);
 
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(29, 40, 72),
-      new THREE.MeshBasicMaterial({ color: 0x9cc4ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+    skyRing = new THREE.Mesh(
+      new THREE.RingGeometry(23, 33, 72),
+      new THREE.MeshBasicMaterial({ color: 0x9cc4ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, fog: false })
     );
-    ring.position.copy(planet.position);
-    ring.rotation.x = Math.PI / 2.6;
-    ring.rotation.z = 0.4;
-    scene.add(ring);
+    skyRing.position.copy(skyPlanet.position);
+    skyRing.rotation.x = Math.PI / 2.6;
+    skyRing.rotation.z = 0.4;
+    scene.add(skyRing);
 
-    const moon = new THREE.Mesh(
-      new THREE.SphereGeometry(5, 20, 14),
-      new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 1, emissive: new THREE.Color(0x1a1712), emissiveIntensity: 0.6 })
+    skyMoon = new THREE.Mesh(
+      new THREE.SphereGeometry(4, 20, 14),
+      new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 1, emissive: new THREE.Color(0x1a1712), emissiveIntensity: 0.6, fog: false })
     );
-    moon.position.set(46, 30, -95);
-    scene.add(moon);
+    skyMoon.position.set(44, 26, -112);
+    scene.add(skyMoon);
+
+    // местное солнце: яркая точка с ореолом
+    const glowTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grd.addColorStop(0, 'rgba(255,255,255,1)');
+      grd.addColorStop(0.22, 'rgba(255,255,255,0.85)');
+      grd.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    })();
+    sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xfff2d8, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+    }));
+    sunGlow.scale.set(26, 26, 1);
+    sunGlow.position.set(88, 62, -150);
+    scene.add(sunGlow);
   }
 
   function buildDust() {
@@ -367,8 +583,33 @@
 
   /* ================= геометрия ландшафта ================= */
 
-  function tileTopY(tile) {
+  /** Локальная высота тайла без изгиба планеты. */
+  function tileBaseY(tile) {
     return TILES[tile.type].h + (tile.elev || 0);
+  }
+
+  /** Высота поверхности тайла в мировых координатах (с просадкой от кривизны). */
+  function tileTopY(tile) {
+    return tileBaseY(tile) + H.domeY(tile.col, tile.row);
+  }
+
+  /**
+   * 19 вершин тайла (центр, 6 верхних, 6 верхних-дублей, 6 нижних) с изгибом.
+   * Пишем прямо в Float32Array: буфер один и тот же при сборке и при обновлении.
+   */
+  function writeTileVerts(arr, off, t, corners, topY, baseY) {
+    const p = H.planePos(t.col, t.row);
+    const c = H.project(p.x, p.z);
+    arr[off] = c.x; arr[off + 1] = topY + c.y; arr[off + 2] = c.z;
+    for (let k = 0; k < 6; k++) {
+      const q = H.project(p.x + corners[k].x, p.z + corners[k].z);
+      let j = off + (1 + k) * 3;
+      arr[j] = q.x; arr[j + 1] = topY + q.y; arr[j + 2] = q.z;
+      j = off + (7 + k) * 3;
+      arr[j] = q.x; arr[j + 1] = topY + q.y; arr[j + 2] = q.z;
+      j = off + (13 + k) * 3;
+      arr[j] = q.x; arr[j + 1] = baseY + q.y; arr[j + 2] = q.z;
+    }
   }
 
   function baseColor(tile, planet) {
@@ -428,27 +669,10 @@
       const w = H.worldPos(t.col, t.row);
       tilePositions[i * 2] = w.x;
       tilePositions[i * 2 + 1] = w.z;
-      const topY = tileTopY(t);
       const v = i * VERTS_PER_TILE;
-
-      positions[(v + 0) * 3] = w.x;
-      positions[(v + 0) * 3 + 1] = topY;
-      positions[(v + 0) * 3 + 2] = w.z;
-
-      for (let k = 0; k < 6; k++) {
-        const cx = w.x + corners[k].x, cz = w.z + corners[k].z;
-        // верхние и боковые вершины дублируются: у граней разные нормали,
-        // иначе на стыке появляется тёмная фаска — «сетка» становится видна.
-        positions[(v + 1 + k) * 3] = cx;
-        positions[(v + 1 + k) * 3 + 1] = topY;
-        positions[(v + 1 + k) * 3 + 2] = cz;
-        positions[(v + 7 + k) * 3] = cx;
-        positions[(v + 7 + k) * 3 + 1] = topY;
-        positions[(v + 7 + k) * 3 + 2] = cz;
-        positions[(v + 13 + k) * 3] = cx;
-        positions[(v + 13 + k) * 3 + 1] = BASE_Y;
-        positions[(v + 13 + k) * 3 + 2] = cz;
-      }
+      // верхние и боковые вершины дублируются: у граней разные нормали,
+      // иначе на стыке появляется тёмная фаска — «сетка» становится видна.
+      writeTileVerts(positions, v * 3, t, corners, tileBaseY(t), BASE_Y);
 
       for (let k = 0; k < 6; k++) {
         const nk = (k + 1) % 6;
@@ -514,17 +738,10 @@
   /** Обновить высоту тайла после терраформирования. */
   function refreshTile(state, tile) {
     const i = SF.state.idx(tile.col, tile.row);
-    const w = H.worldPos(tile.col, tile.row);
-    const topY = tileTopY(tile);
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
     const v = i * VERTS_PER_TILE;
-    pos.setY(v, topY);
-    for (let k = 0; k < 6; k++) {
-      pos.setXYZ(v + 1 + k, w.x + corners[k].x, topY, w.z + corners[k].z);
-      pos.setXYZ(v + 7 + k, w.x + corners[k].x, topY, w.z + corners[k].z);
-      pos.setXYZ(v + 13 + k, w.x + corners[k].x, BASE_Y, w.z + corners[k].z);
-    }
+    writeTileVerts(pos.array, v * 3, tile, corners, tileBaseY(tile), BASE_Y);
     pos.needsUpdate = true;
     terrainGeo.computeVertexNormals();
     writeTileColor(state, i);
@@ -547,15 +764,7 @@
     const pos = terrainGeo.attributes.position;
     for (let i = 0; i < state.tiles.length; i++) {
       const t = state.tiles[i];
-      const w = H.worldPos(t.col, t.row);
-      const topY = tileTopY(t);
-      const v = i * VERTS_PER_TILE;
-      pos.setY(v, topY);
-      for (let k = 0; k < 6; k++) {
-        pos.setXYZ(v + 1 + k, w.x + corners[k].x, topY, w.z + corners[k].z);
-        pos.setXYZ(v + 7 + k, w.x + corners[k].x, topY, w.z + corners[k].z);
-        pos.setXYZ(v + 13 + k, w.x + corners[k].x, BASE_Y, w.z + corners[k].z);
-      }
+      writeTileVerts(pos.array, i * VERTS_PER_TILE * 3, t, corners, tileBaseY(t), BASE_Y);
     }
     pos.needsUpdate = true;
     terrainGeo.computeVertexNormals();
@@ -593,13 +802,15 @@
     const pos = new Float32Array(water.length * 7 * 3);
     const idxs = [];
     water.forEach((t, i) => {
-      const w = H.worldPos(t.col, t.row);
+      const p = H.planePos(t.col, t.row);
+      const c = H.project(p.x, p.z);
       const v = i * 7;
-      pos[v * 3] = w.x; pos[v * 3 + 1] = WATER_Y; pos[v * 3 + 2] = w.z;
+      pos[v * 3] = c.x; pos[v * 3 + 1] = WATER_Y + c.y; pos[v * 3 + 2] = c.z;
       for (let k = 0; k < 6; k++) {
-        pos[(v + 1 + k) * 3] = w.x + corners[k].x;
-        pos[(v + 1 + k) * 3 + 1] = WATER_Y;
-        pos[(v + 1 + k) * 3 + 2] = w.z + corners[k].z;
+        const q = H.project(p.x + corners[k].x, p.z + corners[k].z);
+        pos[(v + 1 + k) * 3] = q.x;
+        pos[(v + 1 + k) * 3 + 1] = WATER_Y + q.y;
+        pos[(v + 1 + k) * 3 + 2] = q.z;
       }
       for (let k = 0; k < 6; k++) idxs.push(v, v + 1 + ((k + 1) % 6), v + 1 + k);
     });
@@ -2101,6 +2312,9 @@
     if (highlight) highlight.visible = false;
     if (dust) dust.visible = false;
     galaxyGroup.visible = true;
+    if (atmoGlow) atmoGlow.visible = false;
+    if (atmoHalo) atmoHalo.visible = false;
+    applyTheme(null);
     SF.camera.focusOn(0, -6, true);
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST * 2.1);
   }
@@ -2114,13 +2328,16 @@
     unitGroup.visible = true;
     colonyGroup.visible = true;
     if (turretGroup) turretGroup.visible = true;
-    if (dust) dust.visible = true;
+    if (dust) dust.visible = particlesOn;
+    if (atmoGlow) atmoGlow.visible = true;
+    if (atmoHalo) atmoHalo.visible = true;
     const w = H.worldPos(state.ship.col, state.ship.row);
     SF.camera.focusOn(w.x, w.z, true);
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST);
   }
 
   function buildScene(state) {
+    applyPlanetTheme(state);
     buildTerrain(state);
     buildProps(state);
     buildUnits(state);
@@ -2176,10 +2393,18 @@
 
     if (dust && dust.visible) {
       const pos = dust.geometry.attributes.position;
+      const fall = particleKind === 'snow';
+      const drift = particleKind === 'dust' ? 0.12 : 0;
       for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) + dt * 0.3;
+        let y = pos.getY(i) + (fall ? -dt * particleSpeed : dt * particleSpeed);
         if (y > 8) y = -0.5;
+        if (y < -0.5) y = 8;
         pos.setY(i, y);
+        if (drift) {
+          let x = pos.getX(i) + Math.sin(time * 0.7 + i) * dt * drift;
+          if (x > 13) x = -13; else if (x < -13) x = 13;
+          pos.setX(i, x);
+        }
       }
       pos.needsUpdate = true;
     }
@@ -2496,7 +2721,7 @@
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
-    setQuality, setBrightness, setContrast, focusTile,
+    setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
     get scene() { return scene; },
     get renderer() { return renderer; }
   };

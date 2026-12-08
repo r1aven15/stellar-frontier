@@ -150,3 +150,17 @@ EOF
 - Тревога: `endTurn` ставит `u.threat` юнитам в 4 гексах, `SF.ui.raidAlert(state, list)`,
   кнопка «показать» → `SF.render3d.focusTile`. Кольцо под рейдером — `userData.threatRing`.
 - HUD: подписи кнопок скрываются при ширине ≤1550px, иначе 8 кнопок не влезают.
+
+### Сферическая карта и темы планет
+- `js/hex.js`: `planePos()` — плоские координаты, `project(x,z)` — проекция на сферу
+  радиуса `CONFIG.DOME_R` (центр карты — полюс), `worldPos()` возвращает уже изогнутые x/y/z,
+  `domeY(col,row)` — просадка по вертикали. Логика/AI работают с col/row, изгиб их не касается.
+- `js/render3d.js`: `writeTileVerts()` — единственное место сборки 19 вершин тайла (с изгибом),
+  используется в `buildTerrain`, `refreshTile`, `refreshAll`. Вода собирается так же.
+  `tileBaseY()` — локальная высота, `tileTopY()` = локальная + `domeY` (объекты ставятся по ней).
+- Темы: `SF.PLANETS[i].sky` (bg, fog/dens, sun/sunI, hemi*, rim/rimI, glow, particle, pColor/pSize/pSpeed).
+  `applyPlanetTheme(state)` вызывается в `buildScene`, `showGalaxy` возвращает `applyTheme(null)`.
+- `buildNebula()` — сфера r=420 с canvas-текстурой (градиент + пятна + звёзды), пересобирается
+  при смене планеты (`nebulaKey`); `buildAtmoHalo()` — аддитивное кольцо по кромке планеты;
+  `buildAtmosphere()` — оболочка-свечение; `sunGlow`/`skyPlanet`/`skyMoon` — панорама.
+- Камера: far-плоскость 900, иначе небула и звёзды обрезаются.

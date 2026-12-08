@@ -28,7 +28,7 @@ def inline_js(m):
 html = re.sub(r'<script src="(js/[^"]+)"></script>', inline_js, html)
 
 # версия для апдейтера
-html = html.replace('<title>', '<meta name="game-version" content="2.2">\n<title>')
+html = html.replace('<title>', '<meta name="game-version" content="2.3">\n<title>')
 
 out = ROOT / 'game.html'
 out.write_text(html, encoding='utf-8')

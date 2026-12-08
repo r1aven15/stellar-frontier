@@ -53,11 +53,39 @@
 
   /* ---------- мир ---------- */
 
-  /** Центр гекса в мировых координатах (XZ). */
-  function worldPos(col, row) {
+  /* ---------- изгиб карты: шапка сферы ---------- */
+
+  // Карта — не плоскость, а шапка сферы: горизонт уходит вниз, край виден как
+  // обрыв планеты. Радиус подбирается по размеру карты (см. CONFIG.DOME_R).
+  const DOME = { radius: (CONFIG && CONFIG.DOME_R) || 30 };
+
+  /** Центр гекса в плоскости карты (без изгиба). */
+  function planePos(col, row) {
     const x = SIZE * SQRT3 * (col + 0.5 * (row & 1));
     const z = SIZE * 1.5 * row;
     return { x: x - mapCenter.x, z: z - mapCenter.z };
+  }
+
+  /** Точка плоскости → точка на сфере радиуса DOME.radius (центр карты сверху). */
+  function project(x, z) {
+    const d = Math.sqrt(x * x + z * z);
+    if (d < 1e-6) return { x: 0, y: 0, z: 0 };
+    const theta = d / DOME.radius;
+    const k = (DOME.radius * Math.sin(theta)) / d;
+    return { x: x * k, y: DOME.radius * (Math.cos(theta) - 1), z: z * k };
+  }
+
+  /** Центр гекса в мировых координатах с учётом изгиба планеты. */
+  function worldPos(col, row) {
+    const p = planePos(col, row);
+    const q = project(p.x, p.z);
+    return { x: q.x, y: q.y, z: q.z };
+  }
+
+  /** Просадка гекса по вертикали из-за кривизны. */
+  function domeY(col, row) {
+    const p = planePos(col, row);
+    return project(p.x, p.z).y;
   }
 
   const mapCenter = { x: 0, z: 0 };
@@ -82,5 +110,5 @@
 
   computeCenter();
 
-  SF.hex = { neighbors, neighborDirs, distance, worldPos, corners, key, offsetToCube, computeCenter, SIZE, SQRT3, mapCenter };
+  SF.hex = { neighbors, neighborDirs, distance, worldPos, planePos, project, domeY, DOME, corners, key, offsetToCube, computeCenter, SIZE, SQRT3, mapCenter };
 })(window);

@@ -13,6 +13,7 @@
     ROWS: 12,
     HEX: 1.0,                 // радиус описанной окружности гекса
     UNIT_SCALE: 2.4,          // юниты крупнее, чтобы их не прятали постройки
+    DOME_R: 30,               // радиус планеты: чем меньше, тем круче горизонт
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
@@ -253,6 +254,9 @@
   /** Планеты звёздной системы. */
   const PLANETS = [
     {
+      sky: { bg: 0x060a14, fog: 0x0a1626, dens: 0.010, sun: 0xfff2d8, sunI: 1.0,
+             hemiSky: 0xa8c8ff, hemiGround: 0x241a33, hemiI: 0.5, rim: 0x4a78ff, rimI: 0.5,
+             glow: 0x7fd6ff, particle: 'dust', pColor: 0xcfeaff, pSize: 0.06, pSpeed: 0.3 },
       id: 'kepler', name: 'Кеплер-442b', icon: '🌍', tag: 'Тёплый мир',
       atmo: 2, temp: 291, grav: 1.1, rad: 12, water: true, res: { bio: 6, metal: 4, rare: 2 },
       desc: 'Мягкий климат, есть вода. Идеальная цель для первой колонии.',
@@ -260,6 +264,9 @@
       weights: { desert: 44, rock: 12, toxic: 8, ocean: 8, ice: 4, crater: 5, vein: 4, biome: 8 }
     },
     {
+      sky: { bg: 0x0a0806, fog: 0x1c1408, dens: 0.014, sun: 0xffd9a0, sunI: 1.05,
+             hemiSky: 0xffc98a, hemiGround: 0x3a2a18, hemiI: 0.55, rim: 0xff9a4a, rimI: 0.35,
+             glow: 0xffc98a, particle: 'dust', pColor: 0xd9b884, pSize: 0.07, pSpeed: 0.55 },
       id: 'gliese', name: 'Глизе-667C', icon: '🪐', tag: 'Сухой мир',
       atmo: 2, temp: 276, grav: 1.3, rad: 28, water: true, res: { bio: 4, metal: 6, rare: 3 },
       desc: 'Разрежённый воздух и пыльные бури. Металла много.',
@@ -267,6 +274,9 @@
       weights: { desert: 42, rock: 16, toxic: 7, ocean: 5, ice: 4, crater: 8, vein: 6, biome: 3 }
     },
     {
+      sky: { bg: 0x0c0406, fog: 0x240a10, dens: 0.016, sun: 0xff8a6a, sunI: 1.1,
+             hemiSky: 0xff7a5a, hemiGround: 0x2a0a12, hemiI: 0.45, rim: 0xff4a3d, rimI: 0.6,
+             glow: 0xff6a4a, particle: 'embers', pColor: 0xff8a4a, pSize: 0.05, pSpeed: 0.8 },
       id: 'trappist', name: 'TRAPPIST-1e', icon: '🔴', tag: 'Красный карлик',
       atmo: 1, temp: 254, grav: 0.9, rad: 55, water: false, res: { bio: 2, metal: 7, rare: 5 },
       desc: 'Токсичная пустошь и радиация. Нужна полная очистка.',
@@ -274,6 +284,9 @@
       weights: { desert: 30, rock: 12, toxic: 30, ocean: 2, ice: 6, crater: 9, vein: 5, biome: 1 }
     },
     {
+      sky: { bg: 0x02030a, fog: 0x05070f, dens: 0.008, sun: 0xdfe8ff, sunI: 1.25,
+             hemiSky: 0x8899bb, hemiGround: 0x101018, hemiI: 0.35, rim: 0x3a4a7a, rimI: 0.3,
+             glow: 0x445a8a, particle: 'none', pColor: 0xffffff, pSize: 0.05, pSpeed: 0.2 },
       id: 'proxima', name: 'Проксима-b', icon: '🌑', tag: 'Мёртвый мир',
       atmo: 0, temp: 232, grav: 1.2, rad: 82, water: false, res: { bio: 1, metal: 8, rare: 6 },
       desc: 'Нет атмосферы, жёсткая радиация. Испытание для командира.',
@@ -281,6 +294,9 @@
       weights: { desert: 28, rock: 20, toxic: 22, ocean: 0, ice: 9, crater: 12, vein: 6, biome: 0 }
     },
     {
+      sky: { bg: 0x0a0603, fog: 0x2a1a08, dens: 0.019, sun: 0xffc46a, sunI: 1.15,
+             hemiSky: 0xffc07a, hemiGround: 0x33220c, hemiI: 0.6, rim: 0xffa03a, rimI: 0.45,
+             glow: 0xffb44a, particle: 'dust', pColor: 0xffd08a, pSize: 0.065, pSpeed: 0.4 },
       id: 'hd40307', name: 'HD-40307g', icon: '🌫️', tag: 'Плотная атмосфера',
       atmo: 4, temp: 308, grav: 1.6, rad: 30, water: true, res: { bio: 5, metal: 5, rare: 4 },
       desc: 'Плотный воздух и жара. Нужно охлаждение.',
@@ -288,6 +304,9 @@
       weights: { desert: 40, rock: 11, toxic: 12, ocean: 10, ice: 3, crater: 6, vein: 4, biome: 9 }
     },
     {
+      sky: { bg: 0x040810, fog: 0x0a1a2a, dens: 0.013, sun: 0xd8ecff, sunI: 0.95,
+             hemiSky: 0xcfe6ff, hemiGround: 0x1a2434, hemiI: 0.55, rim: 0x6aa8ff, rimI: 0.5,
+             glow: 0x9fd8ff, particle: 'snow', pColor: 0xffffff, pSize: 0.075, pSpeed: 0.35 },
       id: 'wolf', name: 'Вольф-1061c', icon: '🧿', tag: 'Ледяной рубеж',
       atmo: 2, temp: 262, grav: 1.4, rad: 41, water: true, res: { bio: 3, metal: 6, rare: 5 },
       desc: 'Ледники и редкие элементы. Холодно, но жить можно.',

@@ -23,7 +23,7 @@
 
   function init(canvas) {
     canvasEl = canvas;
-    camera = new THREE.PerspectiveCamera(42, root.innerWidth / root.innerHeight, 0.1, 500);
+    camera = new THREE.PerspectiveCamera(42, root.innerWidth / root.innerHeight, 0.1, 900);
     camera.position.set(0, 20, 20);
     resize();
     bindInput();

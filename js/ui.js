@@ -980,7 +980,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '2.2';
+  const VERSION = '2.3';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -1017,7 +1017,7 @@
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.2.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.3.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
