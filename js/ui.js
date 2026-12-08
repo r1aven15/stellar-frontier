@@ -1018,7 +1018,7 @@
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-3.0.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-' + VERSION + '.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
