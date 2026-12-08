@@ -559,6 +559,8 @@
         if (m.geometry) m.geometry.dispose();
         if (m.material) {
           if (m.material.map) m.material.map.dispose();
+          // огни городов живут в emissiveMap — без этого текстура 1536×768 утекает
+          if (m.material.emissiveMap) m.material.emissiveMap.dispose();
           m.material.dispose();
         }
       });
