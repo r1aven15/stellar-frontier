@@ -2706,11 +2706,26 @@
     }
 
     SF.camera.update(dt);
+    followSun();
 
     if (composer) composer.render();
     else renderer.render(scene, SF.camera.camera);
 
     adaptQuality(dt);
+  }
+
+  /** Солнце держим сбоку от камеры: игрок теперь свободно крутит планету,
+   *  и при фиксированном свете половина карты уезжала в ночь и становилась
+   *  нечитаемой. Смещение 35° оставляет мягкий терминатор у края диска. */
+  const _sunDir = new THREE.Vector3();
+  function followSun() {
+    if (!sunLight || !SF.camera || !SF.camera.camera) return;
+    if (SF.camera.mode === 'space') return;
+    _sunDir.copy(SF.camera.camera.position).normalize();
+    if (_sunDir.lengthSq() < 1e-6) return;
+    _sunDir.applyAxisAngle(UP, 0.92);
+    _sunDir.y += 0.5;
+    sunLight.position.copy(_sunDir.normalize()).multiplyScalar(60);
   }
 
   /** Понижение качества, если на устройстве не тянет.

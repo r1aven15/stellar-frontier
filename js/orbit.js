@@ -448,24 +448,60 @@
       mesh.position.copy(dir).multiplyScalar(1.006);
       mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), dir);
       markerGroup.add(mesh);
-      markers.push({ dir, mesh, ring, dot, beam, ocean, elev });
+      markers.push({ dir, mesh, ring, dot, beam, ocean, elev, trait: 'plain' });
     }
+    assignTraits(def, elevOf, seaLevel);
     // по умолчанию — самая «центральная» видимая площадка на суше
     picked = autoPick();
     paintMarkers();
+  }
+
+  /**
+   * Типы площадок. Абсолютные пороги высоты не работают: у каждого мира свой
+   * рельеф, и на ровной планете все шесть точек выходили «равниной». Поэтому
+   * типы раздаём по ранжированию — самая высокая точка это плато, дальше
+   * предгорья, у воды побережье. Так у игрока всегда есть выбор сложности.
+   */
+  function assignTraits(def, elevOf, seaLevel) {
+    const nearWater = (dir) => {
+      if (!def.water) return false;
+      const t = new T.Vector3();
+      const side = new T.Vector3();
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        side.set(Math.cos(a), 0, Math.sin(a)).cross(dir);
+        if (side.lengthSq() < 1e-6) continue;
+        t.copy(dir).addScaledVector(side.normalize(), 0.07).normalize();
+        if (elevOf(t) < seaLevel) return true;
+      }
+      return false;
+    };
+    const land = markers.filter((m) => !m.ocean).sort((a, b) => b.elev - a.elev);
+    land.forEach((m, i) => {
+      const lat = Math.abs(Math.asin(Math.max(-1, Math.min(1, m.dir.y))));
+      if (i === 0) m.trait = lat > 0.5 ? 'polar' : 'plateau';
+      else if (i <= 2) m.trait = 'hill';
+      else m.trait = nearWater(m.dir) ? 'coast' : 'plain';
+    });
   }
 
   /** Самая центральная видимая площадка на суше (камера смотрит с +Z). */
   function autoPick() {
     const q = planet && planet.parent ? planet.parent.quaternion : null;
     const w = new T.Vector3();
-    let best = -1, bestZ = -2, fallback = -1, fbZ = -2;
+    const SIT = SF.SITE_TRAITS || {};
+    let best = -1, bestZ = -2, easy = -1, easyZ = -2, fallback = -1, fbZ = -2;
     markers.forEach((m, i) => {
       w.copy(m.dir);
       if (q) w.applyQuaternion(q);
       if (w.z > fbZ) { fbZ = w.z; fallback = i; }
-      if (!m.ocean && w.z > bestZ) { bestZ = w.z; best = i; }
+      if (m.ocean) return;
+      if (w.z > bestZ) { bestZ = w.z; best = i; }
+      const diff = (SIT[m.trait] && SIT[m.trait].diff) || 1;
+      if (diff <= 1 && w.z > easyZ) { easyZ = w.z; easy = i; }
     });
+    // по умолчанию — мягкий старт, чтобы первый заход не начинался с ★★★
+    if (easy >= 0 && easyZ > 0.15) return easy;
     if (best >= 0 && bestZ > 0.15) return best;
     return fallback >= 0 ? fallback : 0;
   }
@@ -502,12 +538,24 @@
     if (!el) return;
     const m = markers[picked];
     if (!m) { el.textContent = ''; return; }
-    const q = m.ocean ? '🌊 океан — не подходит'
-      : m.elev > 0.72 ? '🏔 горное плато'
-      : m.elev > 0.6 ? '⛰ предгорья'
-      : '🌿 равнина';
-    el.innerHTML = '<b>Точка высадки</b> · площадка ' + (picked + 1) + ' из ' + markers.length + ' · ' + q;
-    el.classList.toggle('bad', m.ocean);
+    if (m.ocean) {
+      el.innerHTML = '<b>Точка высадки</b> · площадка ' + (picked + 1) + ' из ' + markers.length +
+        ' · 🌊 океан — не подходит';
+      el.classList.add('bad');
+      return;
+    }
+    const tr = (SF.SITE_TRAITS && SF.SITE_TRAITS[m.trait]) || null;
+    const stars = tr ? '★'.repeat(tr.diff) + '☆'.repeat(3 - tr.diff) : '';
+    const plus = tr ? [
+      tr.res.metal ? (tr.res.metal > 0 ? '+' : '') + tr.res.metal + '⛓' : '',
+      tr.res.bio ? (tr.res.bio > 0 ? '+' : '') + tr.res.bio + '🌿' : '',
+      tr.res.sci ? (tr.res.sci > 0 ? '+' : '') + tr.res.sci + '🔬' : ''
+    ].filter(Boolean).join(' ') : '';
+    el.innerHTML =
+      '<span class="orb-l1"><b>' + (tr ? tr.icon + ' ' + tr.name : 'Площадка') + '</b> · старт ' + stars + '</span>' +
+      '<span class="orb-l2">площадка ' + (picked + 1) + ' из ' + markers.length + (plus ? ' · ' + plus : '') + '</span>' +
+      (tr ? '<span class="orb-tip">' + tr.desc + '</span>' : '');
+    el.classList.remove('bad');
   }
 
   /** Экранный подбор маркера: тап ближе 70px к любому из них. */
@@ -812,7 +860,12 @@
     if (m && m.ocean) { SF.ui.toast('🌊 Океан — выберите площадку на суше', 'warn'); return; }
     landing = 0.0001;
     view.auto = false;
-    if (pending) pending.opts = Object.assign({}, pending.opts, { startDir: pickedDir() });
+    if (pending) {
+      pending.opts = Object.assign({}, pending.opts, {
+        startDir: pickedDir(),
+        startTrait: m ? m.trait : null
+      });
+    }
     spawnCapsule(m);
   }
 
@@ -863,6 +916,7 @@
     debug: () => ({
       running, landing, raf, spin: view.spin, zoom: view.zoom, pending: !!pending,
       markers: markers.length, picked, pickedDir: pickedDir(), lastPick,
+      traits: markers.map((m) => (m.ocean ? 'ocean' : m.trait)),
       list: markers.map((m, i) => {
         const w = m.dir.clone();
         if (planet && planet.parent) w.applyQuaternion(planet.parent.quaternion);

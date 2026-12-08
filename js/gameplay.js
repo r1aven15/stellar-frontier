@@ -147,7 +147,8 @@
     const galaxy = (game.state && game.state.galaxy) || SF.state.createGalaxy();
     const st = SF.state.createMission(planetId, reserve || galaxy.reserve, {
       faction: galaxy.faction, difficulty: galaxy.difficulty, admin: galaxy.admin,
-      startDir: opts && opts.startDir
+      startDir: opts && opts.startDir,
+      startTrait: opts && opts.startTrait
     });
     st.galaxy = galaxy;
     game.state = st;

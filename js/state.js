@@ -370,7 +370,10 @@
       anomalies: 0,
       playerFaction: 'helios',
       difficulty: 'normal',
-      admin: false
+      admin: false,
+      site: null,        // площадка высадки: {id, name, icon, diff, desc}
+      siteAggro: 1,      // множитель агрессии ИИ от площадки
+      scanBonus: 0       // бонус обзора (высота площадки)
     };
 
     // Фракция, сложность и админ-режим берутся из галактики (или из opts).
@@ -386,6 +389,24 @@
     });
     const FM = factionMods(state);
     if (FM.startSci) state.res.sci += FM.startSci;
+
+    // Площадка высадки: свой набор бонусов и «сложность старта».
+    const SIT = SF.SITE_TRAITS || {};
+    const site = opts.startTrait && SIT[opts.startTrait] ? SIT[opts.startTrait] : null;
+    if (site) {
+      state.site = {
+        id: opts.startTrait, name: site.name, icon: site.icon,
+        diff: site.diff, desc: site.desc
+      };
+      state.siteAggro = site.aggro || 1;
+      state.scanBonus = site.scan || 0;
+      ['metal', 'bio', 'sci'].forEach((k) => {
+        state.res[k] = Math.max(0, state.res[k] + ((site.res && site.res[k]) || 0));
+      });
+      if (site.energy) {
+        state.ship.energy = Math.max(15, Math.min(state.ship.maxEnergy, state.ship.energy + site.energy));
+      }
+    }
 
     spawnAnomalies(state);
 
@@ -413,6 +434,9 @@
     }
 
     log(state, `${def.icon} Высадка на ${def.name}. Начните терраформирование.`);
+    if (state.site) {
+      log(state, `${state.site.icon} ${state.site.name}: ${state.site.desc} · старт ${'★'.repeat(state.site.diff)}${'☆'.repeat(3 - state.site.diff)}`);
+    }
     updateFog(state);
     return state;
   }
@@ -1132,12 +1156,13 @@
   function computeVisible(state) {
     const vis = new Set();
     const sources = [];
-    if (state.ship) sources.push({ col: state.ship.col, row: state.ship.row, r: CONFIG.SHIP_VISION });
-    if (state.colony) sources.push({ col: state.colony.col, row: state.colony.row, r: CONFIG.COLONY_VISION });
+    const bonus = state.scanBonus || 0;   // высокая площадка — видно дальше
+    if (state.ship) sources.push({ col: state.ship.col, row: state.ship.row, r: CONFIG.SHIP_VISION + bonus });
+    if (state.colony) sources.push({ col: state.colony.col, row: state.colony.row, r: CONFIG.COLONY_VISION + bonus });
     (state.units || []).forEach((u) => {
-      if (u.alive !== false) sources.push({ col: u.col, row: u.row, r: CONFIG.UNIT_VISION });
+      if (u.alive !== false) sources.push({ col: u.col, row: u.row, r: CONFIG.UNIT_VISION + bonus });
     });
-    (state.outposts || []).forEach((o) => sources.push({ col: o.col, row: o.row, r: CONFIG.UNIT_VISION }));
+    (state.outposts || []).forEach((o) => sources.push({ col: o.col, row: o.row, r: CONFIG.UNIT_VISION + bonus }));
     sources.forEach((s) => {
       for (let row = 0; row < CONFIG.ROWS; row++) {
         for (let col = 0; col < CONFIG.COLS; col++) {
@@ -1443,7 +1468,8 @@
     state.factions.forEach((f) => {
       if (f.defeated || !f.hostile) return;
       if (!state.colony && !(state.outposts || []).length) return;
-      if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / diffOf(state).aiAggro)) !== 0) return;
+      const aggro = diffOf(state).aiAggro * (state.siteAggro || 1);
+      if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / aggro)) !== 0) return;
       const fieldTurrets = (state.tiles || []).filter((t) => t.turret).length;
       const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6
         + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0);

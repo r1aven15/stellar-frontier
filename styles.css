@@ -1306,6 +1306,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .orb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; pointer-events: auto; }
 .orb-actions .btn-primary, .orb-actions .btn-ghost { padding: 13px 26px; font-size: 15px; border-radius: 14px; }
 .orb-hint { font-size: 11.5px; color: var(--text-dim); opacity: .8; }
+.pp-site {
+  font-size: 10.5px;
+  color: var(--accent, #59e0ff);
+  margin-top: 2px;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.orb-l1, .orb-l2 { display: block; }
+.orb-l1 { font-size: 13px; }
+.orb-l2 { font-size: 11.5px; opacity: .8; margin-top: 1px; }
+.orb-tip {
+  display: block;
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 3px;
+  opacity: .75;
+}
 .orb-pick {
   width: 100%;
   flex: 0 0 auto;

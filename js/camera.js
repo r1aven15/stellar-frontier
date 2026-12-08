@@ -12,8 +12,14 @@
   let camera = null;
   let canvasEl = null;
 
+  // В режиме глобуса pitch — это широта камеры (а не наклон взгляда):
+  // камера всегда стоит на радиусе планеты, поэтому шар крутится вокруг центра.
   const cur = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CONFIG.CAM_DIST };
   const dst = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CONFIG.CAM_DIST };
+  const LAT_MAX = 78 * Math.PI / 180;
+  const spinVel = { yaw: 0, lat: 0 };
+  let dragging = false;
+  let lastSpinAt = 0;
   const target = new THREE.Vector3(0, 0, 0);
   const targetDst = new THREE.Vector3(0, 0, 0);
 
@@ -57,10 +63,23 @@
     if (typeof z === 'boolean') { instant = z; z = 0; }      // старый вызов (x, z, instant)
     if (y === undefined) y = 0;
     stopInertia();
+    if (viewMode === 'globe') {
+      // На глобусе «навести камеру» = встать на радиус над нужной точкой.
+      const p = new THREE.Vector3(x, y, z || 0);
+      const l = p.length();
+      if (l > 1e-4) {
+        p.multiplyScalar(1 / l);
+        dst.yaw = Math.atan2(p.z, p.x);
+        dst.pitch = clampLat(Math.asin(Math.max(-1, Math.min(1, p.y))));
+      }
+      if (instant) { cur.yaw = dst.yaw; cur.pitch = dst.pitch; }
+      return;
+    }
     targetDst.set(x, y, z || 0);
-    if (viewMode === 'globe') projectToGlobe(targetDst);
     if (instant) target.copy(targetDst);
   }
+
+  function clampLat(v) { return Math.max(-LAT_MAX, Math.min(LAT_MAX, v)); }
 
   /** Прижать точку к поверхности планеты. */
   function projectToGlobe(v) {
@@ -82,36 +101,47 @@
     const R = globeR();
     const vfov = camera.fov * Math.PI / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-    const need = R + (R * 1.06) / Math.sin(Math.min(vfov, hfov) / 2);
-    return Math.max(1, Math.min(2.1, need / (R * 3.2)));
+    // Камера радиальная: чтобы шар влез по узкой стороне, нужно d >= R/sin(fov/2).
+    const need = (R * 1.06) / Math.sin(Math.min(vfov, hfov) / 2);
+    return Math.max(1, Math.min(2.6, need / (R * 3.0)));
   }
 
-  const _aim = new THREE.Vector3();
-
   function apply() {
-    const d = cur.dist * (viewMode === 'globe' ? globeFit() : aspectFactor());
+    if (viewMode === 'globe') {
+      // Камера на радиусе планеты, взгляд в центр: точка под камерой всегда
+      // в центре экрана, и планета вращается «в себе», без точки-шарнира.
+      const d = cur.dist * globeFit();
+      const cp = Math.cos(cur.pitch), sp = Math.sin(cur.pitch);
+      camera.position.set(Math.cos(cur.yaw) * cp * d, sp * d, Math.sin(cur.yaw) * cp * d);
+      camera.lookAt(0, 0, 0);
+      return;
+    }
+    const d = cur.dist * aspectFactor();
     const cp = Math.cos(cur.pitch), sp = Math.sin(cur.pitch);
     camera.position.set(
       target.x + Math.cos(cur.yaw) * d * cp,
       target.y + d * sp,
       target.z + Math.sin(cur.yaw) * d * cp
     );
-    if (viewMode === 'globe') {
-      // Чем дальше камера, тем сильнее смотрим на центр планеты: шар остаётся
-      // в кадре, а вблизи взгляд всё равно приходится на выбранный гекс.
-      const R = globeR();
-      const k = Math.max(0, Math.min(0.82, (d - R * 1.25) / (R * 2.4)));
-      _aim.copy(target).multiplyScalar(1 - k);
-      camera.lookAt(_aim);
-    } else {
-      camera.lookAt(target);
-    }
+    camera.lookAt(target);
   }
 
   function update(dt) {
     const k = 1 - Math.pow(1 - CONFIG.CAM_LERP, dt * 60);
     if (camera) clampTarget();
-    cur.yaw += (dst.yaw - cur.yaw) * k;
+    if (viewMode === 'globe' && !dragging && (spinVel.yaw || spinVel.lat)) {
+      dst.yaw += spinVel.yaw * dt;
+      dst.pitch = clampLat(dst.pitch + spinVel.lat * dt);
+      const decay = Math.pow(0.015, dt);
+      spinVel.yaw *= decay;
+      spinVel.lat *= decay;
+      if (Math.abs(spinVel.yaw) < 0.04 && Math.abs(spinVel.lat) < 0.04) stopInertia();
+    }
+    // yaw переходит через ±π — идём коротким путём, иначе камера мотается кругом.
+    let dyaw = dst.yaw - cur.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    cur.yaw += dyaw * k;
     cur.pitch += (dst.pitch - cur.pitch) * k;
     cur.dist += (dst.dist - cur.dist) * k;
     if (panVel.x || panVel.z) {
@@ -144,12 +174,21 @@
   function distRange() {
     if (viewMode !== 'globe') return [CONFIG.CAM_MIN_DIST, CONFIG.CAM_MAX_DIST];
     const R = globeR();
-    return [R * 1.05, R * 6.5];
+    return [R * 1.45, R * 6.5];
   }
 
   function zoomBy(factor) {
     const [lo, hi] = distRange();
     dst.dist = Math.max(lo, Math.min(hi, dst.dist * factor));
+  }
+
+  /** Радианы поворота планеты на пиксель протяжки пальцем. */
+  function globeAngPerPixel() {
+    const R = globeR();
+    const d = Math.max(R * 0.06, cur.dist * globeFit() - R);
+    const h = root.innerHeight || 800;
+    const wpp = (2 * d * Math.tan((camera.fov * Math.PI) / 180 / 2)) / h;
+    return (wpp / R) * CONFIG.PAN_SPEED;
   }
 
   /** Сколько мировых единиц приходится на один пиксель экрана. */
@@ -175,7 +214,7 @@
   }
 
   function clampTarget() {
-    if (viewMode === 'globe') { projectToGlobe(targetDst); return; }
+    if (viewMode === 'globe') { dst.pitch = clampLat(dst.pitch); return; }
     const l = limits();
     targetDst.x = Math.max(-l.x, Math.min(l.x, targetDst.x));
     targetDst.z = Math.max(-l.z, Math.min(l.z, targetDst.z));
@@ -187,24 +226,21 @@
   let lastPanAt = 0;
 
   function panPixels(dx, dy) {
-    const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
     if (viewMode === 'globe' && camera) {
-      const n = targetDst.clone().normalize();
-      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-      const upv = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-      const r = right.addScaledVector(n, -right.dot(n));
-      if (r.lengthSq() < 1e-6) r.set(1, 0, 0);
-      r.normalize();
-      const u = upv.addScaledVector(n, -upv.dot(n));
-      if (u.lengthSq() < 1e-6) u.set(0, 0, 1);
-      u.normalize();
-      targetDst
-        .addScaledVector(r, -dx * wpp)
-        .addScaledVector(u, dy * wpp);
-      projectToGlobe(targetDst);
-      target.copy(targetDst);
+      // Тянем палец вправо — поверхность едет вправо: камера уходит по долготе
+      // назад. Скорость в радианах считается от пикселя на поверхности, поэтому
+      // при приближении вращение становится точнее, а не «дёрганым».
+      const ang = globeAngPerPixel();
+      dst.yaw -= dx * ang;
+      dst.pitch = clampLat(dst.pitch + dy * ang);
+      const now = performance.now();
+      const dtMs = Math.min(120, Math.max(10, now - lastSpinAt));
+      lastSpinAt = now;
+      spinVel.yaw = Math.max(-3, Math.min(3, (-dx * ang) / (dtMs / 1000) * 0.3));
+      spinVel.lat = Math.max(-3, Math.min(3, (dy * ang) / (dtMs / 1000) * 0.3));
       return;
     }
+    const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
     const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
     // По вертикали плоскость наклонена — чтобы палец «держал» гекс, делим на sin наклона.
     const kY = 0.74 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
@@ -228,7 +264,7 @@
     panAt = now;
   }
 
-  function stopInertia() { panVel.x = 0; panVel.z = 0; }
+  function stopInertia() { panVel.x = 0; panVel.z = 0; spinVel.yaw = 0; spinVel.lat = 0; }
 
   function bindInput() {
     const pointers = new Map();
@@ -242,6 +278,8 @@
 
     canvasEl.addEventListener('pointerdown', (e) => {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      dragging = true;
+      lastSpinAt = performance.now();
       if (pointers.size === 1) {
         mode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
         drag = { x: e.clientX, y: e.clientY, moved: 0, button: e.button };
@@ -266,11 +304,14 @@
         const ang = Math.atan2(b.y - a.y, b.x - a.x);
         if (pinch) {
           zoomBy(pinch / d);
-          // Два пальца ещё и крутят карту — угол между ними задаёт поворот.
+          // Поворот двумя пальцами — только «чистый» твист: если расстояние
+          // между пальцами почти не менялось. Иначе пинч и поворот дерутся
+          // и планета крутится рывками («по-китайски»).
+          const ratio = d / pinch;
           let da = ang - pinchAngle;
           while (da > Math.PI) da -= Math.PI * 2;
           while (da < -Math.PI) da += Math.PI * 2;
-          if (Math.abs(da) < 0.6) dst.yaw += da;
+          if (Math.abs(ratio - 1) < 0.015 && Math.abs(da) < 0.2) dst.yaw += da;
         }
         pinch = d;
         pinchAngle = ang;
@@ -297,7 +338,7 @@
       if (drag && !multi && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
         if (onTap) onTap(e.clientX, e.clientY);
       }
-      if (pointers.size === 0) { drag = null; multi = false; }
+      if (pointers.size === 0) { drag = null; multi = false; dragging = false; }
     }
     canvasEl.addEventListener('pointerup', up);
     canvasEl.addEventListener('pointercancel', up);
@@ -335,16 +376,20 @@
   }
 
   function setView(pitch, dist) {
-    dst.pitch = Math.max(CONFIG.CAM_PITCH_MIN, Math.min(CONFIG.CAM_PITCH_MAX, pitch));
     const [lo, hi] = distRange();
     dst.dist = Math.max(lo, Math.min(hi, dist));
+    // На глобусе широта камеры следует за точкой фокуса — pitch тут не нужен.
+    if (viewMode === 'globe') return;
+    dst.pitch = Math.max(CONFIG.CAM_PITCH_MIN, Math.min(CONFIG.CAM_PITCH_MAX, pitch));
   }
 
   SF.camera = {
     init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile, shake,
     raycasterFrom, setView, setMode, projectToGlobe,
     get camera() { return camera; },
+    get mode() { return viewMode; },
     get yaw() { return cur.yaw; },
+    get pitch() { return cur.pitch; },
     get dist() { return cur.dist; }
   };
 })(window);

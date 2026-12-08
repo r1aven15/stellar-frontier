@@ -493,6 +493,38 @@
   SF.EVENTS = EVENTS;
   SF.ERAS = ERAS;
   SF.PLAYER_FACTIONS = PLAYER_FACTIONS;
+  /* Площадки высадки: место старта меняет условия партии.
+     diff — «сложность старта» (1..3), aggro — множитель агрессии ИИ,
+     scan — бонус к радиусу обзора (высота = видно дальше). */
+  const SITE_TRAITS = {
+    plain: {
+      name: 'Равнина', icon: '🌿', diff: 1, aggro: 0.9, scan: 0,
+      res: { metal: 20, bio: 45, sci: 5 }, energy: 0,
+      desc: 'Мягкий старт: еда и биомасса под рукой'
+    },
+    coast: {
+      name: 'Побережье', icon: '🌊', diff: 1, aggro: 1.0, scan: 0,
+      res: { metal: 10, bio: 60, sci: 10 }, energy: 20,
+      desc: 'Вода рядом — колония растёт быстрее'
+    },
+    hill: {
+      name: 'Предгорья', icon: '⛰', diff: 2, aggro: 1.05, scan: 1,
+      res: { metal: 60, bio: 5, sci: 10 }, energy: 0,
+      desc: 'Металл под ногами, биомассы в обрез'
+    },
+    plateau: {
+      name: 'Горное плато', icon: '🏔', diff: 3, aggro: 1.15, scan: 1,
+      res: { metal: 90, bio: -10, sci: 20 }, energy: -20,
+      desc: 'Неприступно, но голодно и далеко от воды'
+    },
+    polar: {
+      name: 'Полярный край', icon: '❄️', diff: 3, aggro: 1.2, scan: 0,
+      res: { metal: 25, bio: -25, sci: 55 }, energy: -10,
+      desc: 'Наука и радиация: соседи жмутся ближе'
+    }
+  };
+
+  SF.SITE_TRAITS = SITE_TRAITS;
   SF.DIFFICULTY = DIFFICULTY;
   SF.PROMO = PROMO;
   SF.ROULETTE = ROULETTE;

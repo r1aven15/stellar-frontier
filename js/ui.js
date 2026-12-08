@@ -265,6 +265,7 @@
         <div class="pp-title">
           <div class="pp-name">${p.name}</div>
           <div class="pp-tag">${p.tag}</div>
+          ${state.site ? `<div class="pp-site">${state.site.icon} ${state.site.name} · старт ${'★'.repeat(state.site.diff)}${'☆'.repeat(3 - state.site.diff)}</div>` : ''}
         </div>
         <button class="pp-toggle" id="ppToggle">${panelMini ? '▸' : '▾'}</button>
       </div>
@@ -981,7 +982,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.1';
+  const VERSION = '3.2';
 
   function showMenu(state) {
     const modal = $('menuModal');
