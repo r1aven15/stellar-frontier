@@ -392,6 +392,17 @@ html, body {
 
 /* ---------------- АДАПТИВ ---------------- */
 
+/* Кнопок в HUD стало больше — на средних экранах прячем подписи, чтобы не уезжали за край. */
+@media (max-width: 1550px) {
+  .hud-turn .btn-ghost.small .lbl { display: none; }
+  .hud-turn .btn-ghost.small { padding: 6px 9px; }
+  .hud-turn { gap: 6px; }
+}
+@media (max-width: 1080px) {
+  .hud-res .res small { display: none; }
+  .res { padding: 6px 9px; }
+}
+
 @media (max-width: 620px) {
   .hud-top { height: 54px; padding: 8px 8px; gap: 6px; }
   .hud-res { gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -1197,4 +1208,71 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .btn-ghost.next-unit:not(.has-ready) .nu-count { background: rgba(255, 255, 255, 0.1); }
 @media (max-width: 760px) {
   .btn-ghost.next-unit.has-ready { animation: none; }
+}
+
+/* ============ настройки ============ */
+.set-group { margin: 4px 0 14px; }
+.set-label {
+  font-size: 10.5px; letter-spacing: 1.4px; text-transform: uppercase;
+  color: var(--text-dim); margin-bottom: 8px;
+}
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.seg button {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 11px; cursor: pointer; text-align: left;
+  border-radius: 12px; background: rgba(12, 20, 36, .8);
+  border: 1px solid rgba(89, 224, 255, .18); color: var(--text); font: inherit; transition: .15s;
+}
+.seg button b { font-size: 12.5px; }
+.seg button small { font-size: 10px; color: var(--text-dim); }
+.seg button.on { border-color: var(--cyan); background: rgba(89, 224, 255, .16); box-shadow: 0 0 0 1px rgba(89, 224, 255, .3) inset; }
+.seg button.on b { color: var(--cyan); }
+
+.set-row {
+  display: grid; grid-template-columns: 92px 1fr 48px; align-items: center; gap: 10px;
+  margin-bottom: 10px; font-size: 12px; color: var(--text-dim);
+}
+.set-row b { font-size: 11.5px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.set-row input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; cursor: pointer;
+}
+.set-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px; background: rgba(89, 224, 255, .22);
+}
+.set-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: var(--cyan); box-shadow: 0 0 10px rgba(89, 224, 255, .7); border: none;
+}
+.set-row input[type="range"]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(89, 224, 255, .22); }
+.set-row input[type="range"]::-moz-range-thumb {
+  width: 16px; height: 16px; border: none; border-radius: 50%; background: var(--cyan);
+}
+#settingsModal .menu-btn { width: 100%; }
+
+/* ============ тревога о набеге ============ */
+.raid-alert {
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 999px;
+  background: rgba(40, 8, 12, .9); border: 1px solid rgba(255, 90, 90, .55);
+  color: #ffb3b3; font-size: 12.5px; font-weight: 700; letter-spacing: .3px;
+  box-shadow: 0 10px 30px rgba(120, 0, 0, .45); backdrop-filter: blur(10px);
+  z-index: 13; animation: raidPulse 1.4s infinite ease-in-out;
+  pointer-events: auto;
+}
+@keyframes raidPulse {
+  0%, 100% { box-shadow: 0 10px 30px rgba(120, 0, 0, .35); }
+  50% { box-shadow: 0 10px 34px rgba(255, 60, 60, .55); }
+}
+.raid-alert .ra-icon { font-size: 15px; }
+.raid-alert .ra-btn {
+  padding: 5px 11px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px;
+  background: rgba(255, 90, 90, .18); border: 1px solid rgba(255, 90, 90, .5); color: #ffd2d2;
+}
+.raid-alert .ra-btn:hover { background: rgba(255, 90, 90, .32); }
+.raid-alert .ra-x {
+  width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font: inherit; font-size: 11px;
+  background: rgba(255, 255, 255, .08); border: none; color: #ffb3b3;
+}
+@media (max-width: 760px) {
+  .raid-alert { top: auto; bottom: 96px; max-width: calc(100% - 24px); font-size: 11.5px; }
+  .set-row { grid-template-columns: 76px 1fr 44px; }
 }

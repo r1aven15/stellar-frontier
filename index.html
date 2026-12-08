@@ -60,6 +60,7 @@
           <button id="btnNextUnit" class="btn-ghost small next-unit" title="Следующий юнит, который ещё не ходил (Tab)">
             ➡<span class="lbl"> юнит</span><b id="nextUnitCount" class="nu-count" hidden>0</b>
           </button>
+          <button id="btnSettings" class="btn-ghost small" title="Настройки: графика, звук, сброс">⚙<span class="lbl"> настройки</span></button>
           <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵<span class="lbl"> галактика</span></button>
         </div>
       </div>
@@ -68,6 +69,13 @@
       <aside id="tilePanel" class="panel panel-right"></aside>
 
       <div class="log" id="log"></div>
+
+      <div class="raid-alert" id="raidAlert" style="display:none">
+        <span class="ra-icon">🚨</span>
+        <span id="raidAlertText">Рейдеры рядом</span>
+        <button id="raidAlertShow" class="ra-btn">показать</button>
+        <button id="raidAlertClose" class="ra-x" title="Скрыть">✕</button>
+      </div>
 
       <div class="ai-banner" id="aiBanner" style="display:none">
         <span class="ai-dot"></span><span id="aiBannerText">Ход соперников…</span>
@@ -96,6 +104,7 @@
   <div id="rouletteModal" class="modal"></div>
   <div id="promoModal" class="modal"></div>
   <div id="menuModal" class="modal"></div>
+  <div id="settingsModal" class="modal"></div>
   <div id="factionModal" class="modal"></div>
   <div id="eraModal" class="modal"></div>
   <div id="toasts"></div>
@@ -121,6 +130,7 @@
 <script src="js/gameplay.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/codex.js"></script>
+<script src="js/settings.js"></script>
 <script src="js/main.js"></script>
 <script>
 function __sfFail(title, html) {

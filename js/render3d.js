@@ -60,6 +60,7 @@
   let lastFogHash = '';
   let time = 0;
   let quality = 2;          // 2 — максимум, 1 — без bloom, 0 — без теней
+  let userQuality = 'auto'; // выбор игрока: auto | high | medium | low
   let frameCount = 0;
   let fpsClock = 0;
 
@@ -742,6 +743,34 @@
     m.visible = false;
     m.renderOrder = 8;
     return m;
+  }
+
+  /* ---------- номер очереди хода ---------- */
+
+  const orderTexCache = {};
+
+  function orderTexture(n) {
+    if (orderTexCache[n]) return orderTexCache[n];
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(8,16,26,0.88)';
+    g.beginPath();
+    g.arc(32, 32, 29, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#8fe8ff';
+    g.lineWidth = 4;
+    g.stroke();
+    g.fillStyle = '#eaf8ff';
+    g.font = 'bold 38px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(n > 9 ? '9+' : String(n), 32, 35);
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    orderTexCache[n] = tex;
+    return tex;
   }
 
   /** Залитый гекс + яркая кромка: подсветку видно даже на светлом песке. */
@@ -1715,6 +1744,10 @@
   /** Юниты игрока: рабочие и колонисты. */
   function syncPlayerUnits(state) {
     const alive = new Set();
+    const order = (state.units || [])
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .sort((a, b) => (a.id || 0) - (b.id || 0))
+      .map((u) => String(u.id));
     (state.units || []).forEach((u) => {
       if (u.alive === false) return;
       alive.add(String(u.id));
@@ -1743,24 +1776,47 @@
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
 
-      // Зелёная точка над юнитом, у которого остались ходы.
+      // Бейдж с номером очереди над юнитом, у которого остались ходы.
       const mine = !u.owner || u.owner === 'player';
       if (!mesh.userData.readyDot) {
-        const dot = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.13),
-          new THREE.MeshBasicMaterial({ color: 0xf4ffd6, transparent: true, opacity: 0.96 })
-        );
-        // Ставим маркер ровно над макушкой модели (высоту меряем по bbox).
+        // Высоту маркера меряем по bbox модели, иначе он тонет в голове юнита.
         const bb = new THREE.Box3().setFromObject(mesh);
         const topLocal = mesh.scale.y ? (bb.max.y - mesh.position.y) / mesh.scale.y : 0.7;
-        const dy = Math.max(0.35, topLocal) + 0.12;
-        dot.position.y = dy;
-        dot.userData.isHelper = true;
-        mesh.add(dot);
-        mesh.userData.readyDot = dot;
+        const dy = Math.max(0.35, topLocal) + 0.16;
+        const badge = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: orderTexture(1), transparent: true, depthTest: false, depthWrite: false
+        }));
+        badge.scale.set(0.23, 0.23, 0.23);
+        badge.position.y = dy;
+        badge.renderOrder = 12;
+        badge.userData.isHelper = true;
+        mesh.add(badge);
+        mesh.userData.readyDot = badge;
         mesh.userData.readyY = dy;
       }
-      mesh.userData.readyDot.visible = mine && u.moves > 0;
+      // Красное кольцо под рейдером, который подошёл к нашим владениям.
+      if (!mine) {
+        if (!mesh.userData.threatRing) {
+          const ring = makeHexRing(0.34, 0.44, 0xff4a3d);
+          ring.position.y = 0.01;
+          ring.renderOrder = 9;
+          mesh.add(ring);
+          mesh.userData.threatRing = ring;
+        }
+        mesh.userData.threatRing.visible = !!u.threat;
+      }
+
+      const badge = mesh.userData.readyDot;
+      const ready = mine && u.moves > 0;
+      badge.visible = ready;
+      if (ready) {
+        const n = order.indexOf(String(u.id)) + 1;
+        if (n > 0 && badge.userData.n !== n) {
+          badge.material.map = orderTexture(n);
+          badge.material.needsUpdate = true;
+          badge.userData.n = n;
+        }
+      }
     });
     Object.keys(unitMeshes).forEach((id) => {
       if (!alive.has(id)) {
@@ -2177,12 +2233,13 @@
     // Маркеры «юнит ещё может ходить»
     if (unitGroup && unitGroup.visible) {
       unitGroup.children.forEach((m) => {
+        const ring = m.userData.threatRing;
+        if (ring && ring.visible) ring.material.opacity = 0.45 + Math.sin(time * 5) * 0.35;
         const dot = m.userData.readyDot;
         if (!dot || !dot.visible) return;
-        const k = 0.9 + Math.sin(time * 3.4 + (m.userData.idle || 0)) * 0.2;
-        dot.scale.setScalar(k);
-        dot.rotation.y += 0.04;
-        dot.position.y = (m.userData.readyY || 1.02) + Math.sin(time * 2 + (m.userData.idle || 0)) * 0.02;
+        const k = 0.23 + Math.sin(time * 3.2 + (m.userData.idle || 0)) * 0.012;
+        dot.scale.set(k, k, k);
+        dot.position.y = (m.userData.readyY || 1.02) + Math.sin(time * 2.2 + (m.userData.idle || 0)) * 0.03;
       });
     }
 
@@ -2317,7 +2374,73 @@
    *  ложные просадки, из-за которых картинка «моргала» и теряла цвет. */
   let badWindows = 0;
   let warmup = 0;
+  /* ---------- качество графики (из настроек) ---------- */
+
+  function applyQuality() {
+    if (!renderer) return;
+    const dpr = root.devicePixelRatio || 1;
+    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.5, dpr) : 1;
+    renderer.setPixelRatio(pr);
+    renderer.setSize(root.innerWidth, root.innerHeight, false);
+    if (composer) composer.setSize(root.innerWidth, root.innerHeight);
+
+    const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
+    renderer.shadowMap.enabled = quality > 0;
+    if (sun) {
+      sun.castShadow = quality > 0;
+      const size = quality === 2 ? 2048 : 1024;
+      if (sun.shadow.mapSize.width !== size) {
+        sun.shadow.mapSize.width = size;
+        sun.shadow.mapSize.height = size;
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      }
+    }
+
+    if (quality === 2) {
+      if (!composer && SF.camera.camera) setupPostProcessing(SF.camera.camera);
+    } else {
+      composer = null;
+    }
+
+    // смена режима теней требует пересборки материалов
+    if (scene) {
+      scene.traverse((o) => {
+        if (!o.material) return;
+        const list = Array.isArray(o.material) ? o.material : [o.material];
+        list.forEach((m) => { m.needsUpdate = true; });
+      });
+    }
+  }
+
+  function setQuality(q) {
+    userQuality = q || 'auto';
+    quality = userQuality === 'auto' || userQuality === 'high' ? 2 : userQuality === 'medium' ? 1 : 0;
+    frameCount = 0;
+    fpsClock = 0;
+    badWindows = 0;
+    applyQuality();
+  }
+
+  function setBrightness(v) {
+    if (!renderer) return;
+    renderer.toneMappingExposure = Math.max(0.2, Math.min(2.5, v || 1));
+  }
+
+  /** Подвести камеру к гексу (для кнопки «показать» в тревоге). */
+  function focusTile(col, row) {
+    const w = H.worldPos(col, row);
+    if (SF.camera && SF.camera.focusOn) SF.camera.focusOn(w.x, w.z);
+  }
+
+  function setContrast(v) {
+    const canvas = renderer && renderer.domElement;
+    if (!canvas) return;
+    const c = Math.max(0.5, Math.min(2, v || 1));
+    canvas.style.filter = Math.abs(c - 1) < 0.01 ? '' : 'contrast(' + c.toFixed(2) + ')';
+  }
+
   function adaptQuality(dt) {
+    if (userQuality !== 'auto') return;   // ручной режим не переопределяем
     frameCount++;
     fpsClock += dt;
     warmup += dt;
@@ -2373,6 +2496,7 @@
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
+    setQuality, setBrightness, setContrast, focusTile,
     get scene() { return scene; },
     get renderer() { return renderer; }
   };

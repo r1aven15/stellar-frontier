@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="2.0">
+<meta name="game-version" content="2.2">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -400,6 +400,17 @@ html, body {
 }
 
 /* ---------------- АДАПТИВ ---------------- */
+
+/* Кнопок в HUD стало больше — на средних экранах прячем подписи, чтобы не уезжали за край. */
+@media (max-width: 1550px) {
+  .hud-turn .btn-ghost.small .lbl { display: none; }
+  .hud-turn .btn-ghost.small { padding: 6px 9px; }
+  .hud-turn { gap: 6px; }
+}
+@media (max-width: 1080px) {
+  .hud-res .res small { display: none; }
+  .res { padding: 6px 9px; }
+}
 
 @media (max-width: 620px) {
   .hud-top { height: 54px; padding: 8px 8px; gap: 6px; }
@@ -1208,6 +1219,73 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .btn-ghost.next-unit.has-ready { animation: none; }
 }
 
+/* ============ настройки ============ */
+.set-group { margin: 4px 0 14px; }
+.set-label {
+  font-size: 10.5px; letter-spacing: 1.4px; text-transform: uppercase;
+  color: var(--text-dim); margin-bottom: 8px;
+}
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.seg button {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 11px; cursor: pointer; text-align: left;
+  border-radius: 12px; background: rgba(12, 20, 36, .8);
+  border: 1px solid rgba(89, 224, 255, .18); color: var(--text); font: inherit; transition: .15s;
+}
+.seg button b { font-size: 12.5px; }
+.seg button small { font-size: 10px; color: var(--text-dim); }
+.seg button.on { border-color: var(--cyan); background: rgba(89, 224, 255, .16); box-shadow: 0 0 0 1px rgba(89, 224, 255, .3) inset; }
+.seg button.on b { color: var(--cyan); }
+
+.set-row {
+  display: grid; grid-template-columns: 92px 1fr 48px; align-items: center; gap: 10px;
+  margin-bottom: 10px; font-size: 12px; color: var(--text-dim);
+}
+.set-row b { font-size: 11.5px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.set-row input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; cursor: pointer;
+}
+.set-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px; background: rgba(89, 224, 255, .22);
+}
+.set-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: var(--cyan); box-shadow: 0 0 10px rgba(89, 224, 255, .7); border: none;
+}
+.set-row input[type="range"]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(89, 224, 255, .22); }
+.set-row input[type="range"]::-moz-range-thumb {
+  width: 16px; height: 16px; border: none; border-radius: 50%; background: var(--cyan);
+}
+#settingsModal .menu-btn { width: 100%; }
+
+/* ============ тревога о набеге ============ */
+.raid-alert {
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 999px;
+  background: rgba(40, 8, 12, .9); border: 1px solid rgba(255, 90, 90, .55);
+  color: #ffb3b3; font-size: 12.5px; font-weight: 700; letter-spacing: .3px;
+  box-shadow: 0 10px 30px rgba(120, 0, 0, .45); backdrop-filter: blur(10px);
+  z-index: 13; animation: raidPulse 1.4s infinite ease-in-out;
+  pointer-events: auto;
+}
+@keyframes raidPulse {
+  0%, 100% { box-shadow: 0 10px 30px rgba(120, 0, 0, .35); }
+  50% { box-shadow: 0 10px 34px rgba(255, 60, 60, .55); }
+}
+.raid-alert .ra-icon { font-size: 15px; }
+.raid-alert .ra-btn {
+  padding: 5px 11px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px;
+  background: rgba(255, 90, 90, .18); border: 1px solid rgba(255, 90, 90, .5); color: #ffd2d2;
+}
+.raid-alert .ra-btn:hover { background: rgba(255, 90, 90, .32); }
+.raid-alert .ra-x {
+  width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font: inherit; font-size: 11px;
+  background: rgba(255, 255, 255, .08); border: none; color: #ffb3b3;
+}
+@media (max-width: 760px) {
+  .raid-alert { top: auto; bottom: 96px; max-width: calc(100% - 24px); font-size: 11.5px; }
+  .set-row { grid-template-columns: 76px 1fr 44px; }
+}
+
 </style>
 </head>
 <body>
@@ -1263,6 +1341,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <button id="btnNextUnit" class="btn-ghost small next-unit" title="Следующий юнит, который ещё не ходил (Tab)">
             ➡<span class="lbl"> юнит</span><b id="nextUnitCount" class="nu-count" hidden>0</b>
           </button>
+          <button id="btnSettings" class="btn-ghost small" title="Настройки: графика, звук, сброс">⚙<span class="lbl"> настройки</span></button>
           <button id="btnBack" class="btn-ghost small" title="Вернуться к карте галактики">⟵<span class="lbl"> галактика</span></button>
         </div>
       </div>
@@ -1271,6 +1350,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       <aside id="tilePanel" class="panel panel-right"></aside>
 
       <div class="log" id="log"></div>
+
+      <div class="raid-alert" id="raidAlert" style="display:none">
+        <span class="ra-icon">🚨</span>
+        <span id="raidAlertText">Рейдеры рядом</span>
+        <button id="raidAlertShow" class="ra-btn">показать</button>
+        <button id="raidAlertClose" class="ra-x" title="Скрыть">✕</button>
+      </div>
 
       <div class="ai-banner" id="aiBanner" style="display:none">
         <span class="ai-dot"></span><span id="aiBannerText">Ход соперников…</span>
@@ -1299,6 +1385,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   <div id="rouletteModal" class="modal"></div>
   <div id="promoModal" class="modal"></div>
   <div id="menuModal" class="modal"></div>
+  <div id="settingsModal" class="modal"></div>
   <div id="factionModal" class="modal"></div>
   <div id="eraModal" class="modal"></div>
   <div id="toasts"></div>
@@ -4762,6 +4849,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let lastFogHash = '';
   let time = 0;
   let quality = 2;          // 2 — максимум, 1 — без bloom, 0 — без теней
+  let userQuality = 'auto'; // выбор игрока: auto | high | medium | low
   let frameCount = 0;
   let fpsClock = 0;
 
@@ -5444,6 +5532,34 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     m.visible = false;
     m.renderOrder = 8;
     return m;
+  }
+
+  /* ---------- номер очереди хода ---------- */
+
+  const orderTexCache = {};
+
+  function orderTexture(n) {
+    if (orderTexCache[n]) return orderTexCache[n];
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(8,16,26,0.88)';
+    g.beginPath();
+    g.arc(32, 32, 29, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#8fe8ff';
+    g.lineWidth = 4;
+    g.stroke();
+    g.fillStyle = '#eaf8ff';
+    g.font = 'bold 38px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(n > 9 ? '9+' : String(n), 32, 35);
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    orderTexCache[n] = tex;
+    return tex;
   }
 
   /** Залитый гекс + яркая кромка: подсветку видно даже на светлом песке. */
@@ -6417,6 +6533,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /** Юниты игрока: рабочие и колонисты. */
   function syncPlayerUnits(state) {
     const alive = new Set();
+    const order = (state.units || [])
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .sort((a, b) => (a.id || 0) - (b.id || 0))
+      .map((u) => String(u.id));
     (state.units || []).forEach((u) => {
       if (u.alive === false) return;
       alive.add(String(u.id));
@@ -6445,24 +6565,47 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
 
-      // Зелёная точка над юнитом, у которого остались ходы.
+      // Бейдж с номером очереди над юнитом, у которого остались ходы.
       const mine = !u.owner || u.owner === 'player';
       if (!mesh.userData.readyDot) {
-        const dot = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.13),
-          new THREE.MeshBasicMaterial({ color: 0xf4ffd6, transparent: true, opacity: 0.96 })
-        );
-        // Ставим маркер ровно над макушкой модели (высоту меряем по bbox).
+        // Высоту маркера меряем по bbox модели, иначе он тонет в голове юнита.
         const bb = new THREE.Box3().setFromObject(mesh);
         const topLocal = mesh.scale.y ? (bb.max.y - mesh.position.y) / mesh.scale.y : 0.7;
-        const dy = Math.max(0.35, topLocal) + 0.12;
-        dot.position.y = dy;
-        dot.userData.isHelper = true;
-        mesh.add(dot);
-        mesh.userData.readyDot = dot;
+        const dy = Math.max(0.35, topLocal) + 0.16;
+        const badge = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: orderTexture(1), transparent: true, depthTest: false, depthWrite: false
+        }));
+        badge.scale.set(0.23, 0.23, 0.23);
+        badge.position.y = dy;
+        badge.renderOrder = 12;
+        badge.userData.isHelper = true;
+        mesh.add(badge);
+        mesh.userData.readyDot = badge;
         mesh.userData.readyY = dy;
       }
-      mesh.userData.readyDot.visible = mine && u.moves > 0;
+      // Красное кольцо под рейдером, который подошёл к нашим владениям.
+      if (!mine) {
+        if (!mesh.userData.threatRing) {
+          const ring = makeHexRing(0.34, 0.44, 0xff4a3d);
+          ring.position.y = 0.01;
+          ring.renderOrder = 9;
+          mesh.add(ring);
+          mesh.userData.threatRing = ring;
+        }
+        mesh.userData.threatRing.visible = !!u.threat;
+      }
+
+      const badge = mesh.userData.readyDot;
+      const ready = mine && u.moves > 0;
+      badge.visible = ready;
+      if (ready) {
+        const n = order.indexOf(String(u.id)) + 1;
+        if (n > 0 && badge.userData.n !== n) {
+          badge.material.map = orderTexture(n);
+          badge.material.needsUpdate = true;
+          badge.userData.n = n;
+        }
+      }
     });
     Object.keys(unitMeshes).forEach((id) => {
       if (!alive.has(id)) {
@@ -6879,12 +7022,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     // Маркеры «юнит ещё может ходить»
     if (unitGroup && unitGroup.visible) {
       unitGroup.children.forEach((m) => {
+        const ring = m.userData.threatRing;
+        if (ring && ring.visible) ring.material.opacity = 0.45 + Math.sin(time * 5) * 0.35;
         const dot = m.userData.readyDot;
         if (!dot || !dot.visible) return;
-        const k = 0.9 + Math.sin(time * 3.4 + (m.userData.idle || 0)) * 0.2;
-        dot.scale.setScalar(k);
-        dot.rotation.y += 0.04;
-        dot.position.y = (m.userData.readyY || 1.02) + Math.sin(time * 2 + (m.userData.idle || 0)) * 0.02;
+        const k = 0.23 + Math.sin(time * 3.2 + (m.userData.idle || 0)) * 0.012;
+        dot.scale.set(k, k, k);
+        dot.position.y = (m.userData.readyY || 1.02) + Math.sin(time * 2.2 + (m.userData.idle || 0)) * 0.03;
       });
     }
 
@@ -7019,7 +7163,73 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
    *  ложные просадки, из-за которых картинка «моргала» и теряла цвет. */
   let badWindows = 0;
   let warmup = 0;
+  /* ---------- качество графики (из настроек) ---------- */
+
+  function applyQuality() {
+    if (!renderer) return;
+    const dpr = root.devicePixelRatio || 1;
+    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.5, dpr) : 1;
+    renderer.setPixelRatio(pr);
+    renderer.setSize(root.innerWidth, root.innerHeight, false);
+    if (composer) composer.setSize(root.innerWidth, root.innerHeight);
+
+    const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
+    renderer.shadowMap.enabled = quality > 0;
+    if (sun) {
+      sun.castShadow = quality > 0;
+      const size = quality === 2 ? 2048 : 1024;
+      if (sun.shadow.mapSize.width !== size) {
+        sun.shadow.mapSize.width = size;
+        sun.shadow.mapSize.height = size;
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      }
+    }
+
+    if (quality === 2) {
+      if (!composer && SF.camera.camera) setupPostProcessing(SF.camera.camera);
+    } else {
+      composer = null;
+    }
+
+    // смена режима теней требует пересборки материалов
+    if (scene) {
+      scene.traverse((o) => {
+        if (!o.material) return;
+        const list = Array.isArray(o.material) ? o.material : [o.material];
+        list.forEach((m) => { m.needsUpdate = true; });
+      });
+    }
+  }
+
+  function setQuality(q) {
+    userQuality = q || 'auto';
+    quality = userQuality === 'auto' || userQuality === 'high' ? 2 : userQuality === 'medium' ? 1 : 0;
+    frameCount = 0;
+    fpsClock = 0;
+    badWindows = 0;
+    applyQuality();
+  }
+
+  function setBrightness(v) {
+    if (!renderer) return;
+    renderer.toneMappingExposure = Math.max(0.2, Math.min(2.5, v || 1));
+  }
+
+  /** Подвести камеру к гексу (для кнопки «показать» в тревоге). */
+  function focusTile(col, row) {
+    const w = H.worldPos(col, row);
+    if (SF.camera && SF.camera.focusOn) SF.camera.focusOn(w.x, w.z);
+  }
+
+  function setContrast(v) {
+    const canvas = renderer && renderer.domElement;
+    if (!canvas) return;
+    const c = Math.max(0.5, Math.min(2, v || 1));
+    canvas.style.filter = Math.abs(c - 1) < 0.01 ? '' : 'contrast(' + c.toFixed(2) + ')';
+  }
+
   function adaptQuality(dt) {
+    if (userQuality !== 'auto') return;   // ручной режим не переопределяем
     frameCount++;
     fpsClock += dt;
     warmup += dt;
@@ -7075,6 +7285,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
     setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
+    setQuality, setBrightness, setContrast, focusTile,
     get scene() { return scene; },
     get renderer() { return renderer; }
   };
@@ -8465,7 +8676,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return audioCtx;
   }
 
+  const sfx = { vol: 0.8, muted: false };
+
+  function sfxGain() { return sfx.muted ? 0 : sfx.vol; }
+
   function blip(freq, dur, type, gain) {
+    const level = sfxGain();
+    if (level <= 0.001) return;
     const ctx = ac();
     if (!ctx) return;
     const o = ctx.createOscillator();
@@ -8473,11 +8690,55 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     o.type = type || 'triangle';
     o.frequency.value = freq;
     g.gain.value = 0;
-    g.gain.linearRampToValueAtTime(gain || 0.05, ctx.currentTime + 0.01);
+    g.gain.linearRampToValueAtTime((gain || 0.05) * level, ctx.currentTime + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
     o.connect(g).connect(ctx.destination);
     o.start();
     o.stop(ctx.currentTime + dur + 0.02);
+  }
+
+  /* ---------- фоновая музыка: медленный процедурный пэд ---------- */
+
+  const MUSIC_CHORDS = [
+    [220.0, 277.18, 329.63],
+    [196.0, 246.94, 293.66],
+    [174.61, 220.0, 261.63],
+    [196.0, 246.94, 329.63]
+  ];
+  let musicVol = 0.35;
+  let musicTimer = null;
+  let musicStep = 0;
+
+  function musicTick() {
+    if (sfx.muted || musicVol <= 0.001) return;
+    const ctx = ac();
+    if (!ctx) return;
+    const chord = MUSIC_CHORDS[musicStep % MUSIC_CHORDS.length];
+    musicStep++;
+    const t0 = ctx.currentTime;
+    const dur = 7.4;
+    chord.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = i === 0 ? 'sine' : 'triangle';
+      o.frequency.value = f;
+      g.gain.value = 0;
+      g.gain.linearRampToValueAtTime(0.028 * musicVol, t0 + 1.6);
+      g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(ctx.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.1);
+    });
+  }
+
+  function startMusic() {
+    if (musicTimer) return;
+    musicTick();
+    musicTimer = setInterval(musicTick, 7200);
+  }
+
+  function stopMusic() {
+    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   }
 
   const audio = {
@@ -8501,7 +8762,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       setTimeout(() => blip(58, 0.22, 'square', 0.045), 45);
     },
     arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05), i * 105)); },
-    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); }
+    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); },
+    alarm() {
+      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045), d));
+    },
+    /** Применить настройки из SF.settings. */
+    applySettings(cfg) {
+      if (!cfg) return;
+      sfx.vol = cfg.sfx === undefined ? 0.8 : cfg.sfx;
+      sfx.muted = !!cfg.muted;
+      musicVol = cfg.music === undefined ? 0.35 : cfg.music;
+      if (musicVol > 0.001 && !sfx.muted) startMusic(); else stopMusic();
+    },
+    get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted }; }
   };
 
   /* ================= запуск ================= */
@@ -8707,7 +8980,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   function readyUnits() {
     const st = game.state;
     if (!st || !st.units) return [];
-    return st.units.filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0);
+    return st.units
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .sort((a, b) => (a.id || 0) - (b.id || 0));
   }
 
   /** Переключиться на следующего юнита, который ещё не ходил. */
@@ -9093,6 +9368,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     // 3. Экономика ИИ.
     st.factions.forEach((f) => SF.ai.economyTick(st, f));
     clearPeek(st);
+
+    // 3b. Тревога: кто из чужих подошёл к колонии или кораблю.
+    (st.units || []).forEach((u) => { u.threat = false; });
+    const home = st.colony || st.ship;
+    const threats = (st.units || [])
+      .filter((u) => u.alive !== false && u.owner && u.owner !== 'player')
+      .map((u) => ({ unit: u, dist: H.distance(u, home) }))
+      .filter((x) => x.dist <= 4)
+      .sort((a, b) => a.dist - b.dist);
+    threats.forEach((t) => { t.unit.threat = true; });
+    if (SF.ui.raidAlert) SF.ui.raidAlert(st, threats);
+    if (threats.length) audio.alarm();
     if (followAI) {
       const w = H.worldPos(st.ship.col, st.ship.row);
       SF.camera.focusOn(w.x, w.z);
@@ -10112,9 +10399,38 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     setTimeout(() => { const i = $('promoInput'); if (i) i.focus(); }, 120);
   }
 
+  /* ---------- тревога о набеге ---------- */
+
+  let raidThreats = [];
+
+  /** list — [{unit, dist}] отсортированный, либо пустой. */
+  function raidAlert(state, list) {
+    const el = $('raidAlert');
+    if (!el) return;
+    raidThreats = list || [];
+    if (!raidThreats.length) { el.style.display = 'none'; return; }
+    const nearest = raidThreats[0];
+    const base = state && state.colony ? 'колонии' : 'корабля';
+    const n = raidThreats.length;
+    $('raidAlertText').textContent = n > 1
+      ? `${n} рейдера у ${base} (ближайший в ${nearest.dist})`
+      : `Рейдер у ${base} — ${nearest.dist} гекс(а)`;
+    el.style.display = 'flex';
+  }
+
+  function focusThreat() {
+    const t = raidThreats[0];
+    if (!t) return;
+    const u = t.unit;
+    if (SF.render3d && SF.render3d.focusTile) SF.render3d.focusTile(u.col, u.row);
+    if (SF.game && SF.game.selectUnit && (!u.owner || u.owner === 'player')) SF.game.selectUnit(u);
+    const el = $('raidAlert');
+    if (el) el.style.display = 'none';
+  }
+
   /* ---------- меню ---------- */
 
-  const VERSION = '2.0';
+  const VERSION = '2.2';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -10133,6 +10449,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
           ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
+          <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
           <button class="menu-btn danger" id="menuReset"><i>🧹</i><b>Сбросить прогресс</b><small>начать заново</small></button>
         </div>
@@ -10146,9 +10463,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('menuDiff').onclick = () => { close(); showFactionPick(state); };
     $('menuPromo').onclick = () => { close(); showPromo(state); };
     $('menuHelp').onclick = () => { close(); showHelp(); };
+    const menuSet = $('menuSettings');
+    if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.1.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.2.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -10161,8 +10480,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
     };
     $('menuReset').onclick = () => {
-      if (!root.confirm('Сбросить весь прогресс? Это нельзя отменить.')) return;
-      try { root.localStorage.removeItem(SF.CONFIG.SAVE_KEY); } catch (e) {}
+      if (!root.confirm('Стереть весь прогресс и начать заново? Настройки останутся.')) return;
+      if (SF.settings && SF.settings.wipeProgress) SF.settings.wipeProgress();
+      else { try { root.localStorage.removeItem(SF.CONFIG.SAVE_KEY); } catch (e) {} }
       root.location.reload();
     };
   }
@@ -10301,6 +10621,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
+    const setBtn = $('btnSettings');
+    if (setBtn) setBtn.onclick = () => { SF.game.audio.click(); if (SF.settings) SF.settings.open(); };
+
+    const raShow = $('raidAlertShow');
+    if (raShow) raShow.onclick = () => { SF.game.audio.click(); focusThreat(); };
+    const raClose = $('raidAlertClose');
+    if (raClose) raClose.onclick = () => { const el = $('raidAlert'); if (el) el.style.display = 'none'; };
+
     const follow = $('btnFollow');
     if (follow) {
       const paint = () => {
@@ -10350,6 +10678,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
     showRoulette, showPromo, showMenu, showHelp, showFactionPick, showEra,
+    raidAlert, focusThreat,
     get currentScreen() { return currentScreen; }
   };
 })(window);
@@ -10782,6 +11111,191 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 </script>
 <script>
 /* ============================================================
+   Stellar Frontier: Exodus — настройки
+   Графика (качество, яркость, контраст), звук, сброс прогресса.
+   Хранится в localStorage отдельно от сейва игры.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+  const KEY = 'stellar_frontier_settings_v1';
+  const DEFAULTS = {
+    quality: 'auto',   // auto | high | medium | low
+    brightness: 1,     // 0.6 … 1.8 (экспозиция рендера)
+    contrast: 1,       // 0.8 … 1.4 (CSS-фильтр канваса)
+    sfx: 0.8,
+    music: 0.35,
+    muted: false
+  };
+
+  const cur = Object.assign({}, DEFAULTS);
+
+  function load() {
+    try {
+      const raw = root.localStorage.getItem(KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      Object.keys(DEFAULTS).forEach((k) => {
+        if (data[k] !== undefined && data[k] !== null) cur[k] = data[k];
+      });
+    } catch (e) { /* битый JSON — играем на дефолтах */ }
+  }
+
+  function save() {
+    try { root.localStorage.setItem(KEY, JSON.stringify(cur)); } catch (e) {}
+  }
+
+  function apply() {
+    const R = SF.render3d;
+    if (R) {
+      if (R.setQuality) R.setQuality(cur.quality);
+      if (R.setBrightness) R.setBrightness(cur.brightness);
+      if (R.setContrast) R.setContrast(cur.contrast);
+    }
+    if (SF.game && SF.game.audio && SF.game.audio.applySettings) SF.game.audio.applySettings(cur);
+  }
+
+  function set(key, value) {
+    if (cur[key] === value) return;
+    cur[key] = value;
+    save();
+    apply();
+  }
+
+  function resetAll() {
+    Object.assign(cur, DEFAULTS);
+    save();
+    apply();
+  }
+
+  /** Стереть весь игровой прогресс, настройки оставить. */
+  function wipeProgress() {
+    try {
+      const kill = [];
+      for (let i = 0; i < root.localStorage.length; i++) {
+        const k = root.localStorage.key(i);
+        if (!k || k === KEY) continue;
+        if (k.indexOf('stellar') === 0) kill.push(k);
+      }
+      kill.forEach((k) => root.localStorage.removeItem(k));
+      if (SF.CONFIG && SF.CONFIG.SAVE_KEY) root.localStorage.removeItem(SF.CONFIG.SAVE_KEY);
+    } catch (e) {}
+  }
+
+  /* ---------- окно настроек ---------- */
+
+  const QUALITY_LABELS = [
+    { id: 'low', name: 'Низкое', hint: 'без теней и свечения' },
+    { id: 'medium', name: 'Среднее', hint: 'тени 1024, без bloom' },
+    { id: 'high', name: 'Высокое', hint: 'тени 2048 + bloom' },
+    { id: 'auto', name: 'Авто', hint: 'подстраивается под FPS' }
+  ];
+
+  function pct(v) { return Math.round(v * 100) + '%'; }
+
+  function open() {
+    const modal = document.getElementById('settingsModal');
+    if (!modal) return;
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>🎛 НАСТРОЙКИ</h3>
+          <button class="tp-x" id="setClose">✕</button></div>
+
+        <div class="set-group">
+          <div class="set-label">Графика</div>
+          <div class="seg" id="setQuality">
+            ${QUALITY_LABELS.map((q) => `<button data-q="${q.id}" class="${cur.quality === q.id ? 'on' : ''}">
+              <b>${q.name}</b><small>${q.hint}</small></button>`).join('')}
+          </div>
+        </div>
+
+        <div class="set-row"><span>Яркость</span>
+          <input type="range" id="setBright" min="0.6" max="1.8" step="0.05" value="${cur.brightness}">
+          <b id="setBrightVal">${pct(cur.brightness)}</b></div>
+        <div class="set-row"><span>Контраст</span>
+          <input type="range" id="setContrast" min="0.8" max="1.4" step="0.02" value="${cur.contrast}">
+          <b id="setContrastVal">${pct(cur.contrast)}</b></div>
+
+        <div class="set-group">
+          <div class="set-label">Звук</div>
+          <div class="set-row"><span>Эффекты</span>
+            <input type="range" id="setSfx" min="0" max="1" step="0.05" value="${cur.sfx}">
+            <b id="setSfxVal">${pct(cur.sfx)}</b></div>
+          <div class="set-row"><span>Музыка</span>
+            <input type="range" id="setMusic" min="0" max="1" step="0.05" value="${cur.music}">
+            <b id="setMusicVal">${pct(cur.music)}</b></div>
+          <button class="menu-btn" id="setMute"><i>${cur.muted ? '🔇' : '🔊'}</i>
+            <b>${cur.muted ? 'Звук выключен' : 'Звук включён'}</b><small>нажми, чтобы переключить</small></button>
+        </div>
+
+        <div class="set-group">
+          <div class="set-label">Прогресс</div>
+          <button class="menu-btn danger" id="setReset"><i>🧹</i><b>Начать заново</b>
+            <small>стереть все планеты, ресурсы и открытия</small></button>
+        </div>
+
+        <div class="modal-foot">Настройки сохраняются автоматически и не сбрасываются вместе с прогрессом.</div>
+      </div>`;
+    modal.classList.add('on');
+
+    const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+    document.getElementById('setClose').onclick = close;
+
+    modal.querySelectorAll('#setQuality [data-q]').forEach((btn) => {
+      btn.onclick = () => {
+        set('quality', btn.getAttribute('data-q'));
+        modal.querySelectorAll('#setQuality [data-q]').forEach((x) => x.classList.toggle('on', x === btn));
+        if (SF.game.audio) SF.game.audio.click();
+      };
+    });
+
+    const bindRange = (id, key, labelId) => {
+      const input = document.getElementById(id);
+      const label = document.getElementById(labelId);
+      input.oninput = () => {
+        const v = parseFloat(input.value);
+        label.textContent = pct(v);
+        set(key, v);
+      };
+    };
+    bindRange('setBright', 'brightness', 'setBrightVal');
+    bindRange('setContrast', 'contrast', 'setContrastVal');
+    bindRange('setSfx', 'sfx', 'setSfxVal');
+    bindRange('setMusic', 'music', 'setMusicVal');
+    document.getElementById('setSfx').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
+
+    document.getElementById('setMute').onclick = (e) => {
+      const next = !cur.muted;
+      set('muted', next);
+      const btn = e.currentTarget;
+      btn.querySelector('i').textContent = next ? '🔇' : '🔊';
+      btn.querySelector('b').textContent = next ? 'Звук выключен' : 'Звук включён';
+    };
+
+    document.getElementById('setReset').onclick = () => {
+      if (!root.confirm('Стереть весь прогресс и начать заново? Настройки останутся.')) return;
+      wipeProgress();
+      root.location.reload();
+    };
+  }
+
+  load();
+
+  SF.settings = {
+    get value() { return cur; },
+    set, apply, resetAll, wipeProgress, open, DEFAULTS, KEY
+  };
+
+  // Рендер и звук поднимаются позже — применяем ещё раз, когда они готовы.
+  if (root.document) {
+    root.document.addEventListener('DOMContentLoaded', () => { apply(); });
+  }
+})(window);
+
+</script>
+<script>
+/* ============================================================
    Stellar Frontier: Exodus — точка входа
    Загрузка, игровой цикл, обработка фатальных ошибок.
    ============================================================ */
@@ -10820,6 +11334,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const canvas = document.getElementById('scene');
     try {
       SF.render3d.init(canvas);
+      if (SF.settings) SF.settings.apply();
       SF.camera.setBounds({ x: SF.CONFIG.COLS * 0.84, z: SF.CONFIG.ROWS * 0.69 });
 
       SF.camera.onTapTile((x, y) => {

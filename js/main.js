@@ -37,6 +37,7 @@
     const canvas = document.getElementById('scene');
     try {
       SF.render3d.init(canvas);
+      if (SF.settings) SF.settings.apply();
       SF.camera.setBounds({ x: SF.CONFIG.COLS * 0.84, z: SF.CONFIG.ROWS * 0.69 });
 
       SF.camera.onTapTile((x, y) => {

@@ -949,9 +949,38 @@
     setTimeout(() => { const i = $('promoInput'); if (i) i.focus(); }, 120);
   }
 
+  /* ---------- тревога о набеге ---------- */
+
+  let raidThreats = [];
+
+  /** list — [{unit, dist}] отсортированный, либо пустой. */
+  function raidAlert(state, list) {
+    const el = $('raidAlert');
+    if (!el) return;
+    raidThreats = list || [];
+    if (!raidThreats.length) { el.style.display = 'none'; return; }
+    const nearest = raidThreats[0];
+    const base = state && state.colony ? 'колонии' : 'корабля';
+    const n = raidThreats.length;
+    $('raidAlertText').textContent = n > 1
+      ? `${n} рейдера у ${base} (ближайший в ${nearest.dist})`
+      : `Рейдер у ${base} — ${nearest.dist} гекс(а)`;
+    el.style.display = 'flex';
+  }
+
+  function focusThreat() {
+    const t = raidThreats[0];
+    if (!t) return;
+    const u = t.unit;
+    if (SF.render3d && SF.render3d.focusTile) SF.render3d.focusTile(u.col, u.row);
+    if (SF.game && SF.game.selectUnit && (!u.owner || u.owner === 'player')) SF.game.selectUnit(u);
+    const el = $('raidAlert');
+    if (el) el.style.display = 'none';
+  }
+
   /* ---------- меню ---------- */
 
-  const VERSION = '2.0';
+  const VERSION = '2.2';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -970,6 +999,7 @@
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
           ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
+          <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
           <button class="menu-btn danger" id="menuReset"><i>🧹</i><b>Сбросить прогресс</b><small>начать заново</small></button>
         </div>
@@ -983,9 +1013,11 @@
     $('menuDiff').onclick = () => { close(); showFactionPick(state); };
     $('menuPromo').onclick = () => { close(); showPromo(state); };
     $('menuHelp').onclick = () => { close(); showHelp(); };
+    const menuSet = $('menuSettings');
+    if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.1.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.2.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -998,8 +1030,9 @@
       }
     };
     $('menuReset').onclick = () => {
-      if (!root.confirm('Сбросить весь прогресс? Это нельзя отменить.')) return;
-      try { root.localStorage.removeItem(SF.CONFIG.SAVE_KEY); } catch (e) {}
+      if (!root.confirm('Стереть весь прогресс и начать заново? Настройки останутся.')) return;
+      if (SF.settings && SF.settings.wipeProgress) SF.settings.wipeProgress();
+      else { try { root.localStorage.removeItem(SF.CONFIG.SAVE_KEY); } catch (e) {} }
       root.location.reload();
     };
   }
@@ -1138,6 +1171,14 @@
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
+    const setBtn = $('btnSettings');
+    if (setBtn) setBtn.onclick = () => { SF.game.audio.click(); if (SF.settings) SF.settings.open(); };
+
+    const raShow = $('raidAlertShow');
+    if (raShow) raShow.onclick = () => { SF.game.audio.click(); focusThreat(); };
+    const raClose = $('raidAlertClose');
+    if (raClose) raClose.onclick = () => { const el = $('raidAlert'); if (el) el.style.display = 'none'; };
+
     const follow = $('btnFollow');
     if (follow) {
       const paint = () => {
@@ -1187,6 +1228,7 @@
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
     showRoulette, showPromo, showMenu, showHelp, showFactionPick, showEra,
+    raidAlert, focusThreat,
     get currentScreen() { return currentScreen; }
   };
 })(window);

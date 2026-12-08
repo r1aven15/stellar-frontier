@@ -136,3 +136,17 @@ EOF
 - ИИ: `SF.ai.planActions` возвращает до 4 действий, `apply` умеет `raider`, `raidMove`,
   `raidColony`, `raidUnit`, `improve`; `economyTick` растит `f.aggro`, объявляет вражду
   (с учётом `f.truceTurn` после дипломатии) и сбрасывает ходы рейдеров.
+
+### Настройки, очередь ходов, тревога
+- `js/settings.js` — `SF.settings` (localStorage `stellar_frontier_settings_v1`):
+  `quality` auto|high|medium|low, `brightness` (toneMappingExposure), `contrast` (CSS filter канваса),
+  `sfx`, `music`, `muted`. `apply()` дёргает `SF.render3d.setQuality/setBrightness/setContrast`
+  и `SF.game.audio.applySettings`. `wipeProgress()` удаляет все ключи `stellar*`, кроме настроек.
+- Рендер: `applyQuality()` переключает pixelRatio, тени (2048/1024/выкл), composer (bloom).
+  `adaptQuality` в авто-режиме деградирует сам, в ручном — молчит.
+- Звук: `sfx.vol/muted` множитель в `blip`, музыка — `MUSIC_CHORDS` + `setInterval` 7.2 с.
+- Бейджи очереди: `orderTexture(n)` (canvas 64×64) → `THREE.Sprite` в `syncPlayerUnits`,
+  порядок = юниты с `moves>0` по `id` (тот же, что в `SF.game.readyUnits()`).
+- Тревога: `endTurn` ставит `u.threat` юнитам в 4 гексах, `SF.ui.raidAlert(state, list)`,
+  кнопка «показать» → `SF.render3d.focusTile`. Кольцо под рейдером — `userData.threatRing`.
+- HUD: подписи кнопок скрываются при ширине ≤1550px, иначе 8 кнопок не влезают.

@@ -24,7 +24,13 @@
     return audioCtx;
   }
 
+  const sfx = { vol: 0.8, muted: false };
+
+  function sfxGain() { return sfx.muted ? 0 : sfx.vol; }
+
   function blip(freq, dur, type, gain) {
+    const level = sfxGain();
+    if (level <= 0.001) return;
     const ctx = ac();
     if (!ctx) return;
     const o = ctx.createOscillator();
@@ -32,11 +38,55 @@
     o.type = type || 'triangle';
     o.frequency.value = freq;
     g.gain.value = 0;
-    g.gain.linearRampToValueAtTime(gain || 0.05, ctx.currentTime + 0.01);
+    g.gain.linearRampToValueAtTime((gain || 0.05) * level, ctx.currentTime + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
     o.connect(g).connect(ctx.destination);
     o.start();
     o.stop(ctx.currentTime + dur + 0.02);
+  }
+
+  /* ---------- фоновая музыка: медленный процедурный пэд ---------- */
+
+  const MUSIC_CHORDS = [
+    [220.0, 277.18, 329.63],
+    [196.0, 246.94, 293.66],
+    [174.61, 220.0, 261.63],
+    [196.0, 246.94, 329.63]
+  ];
+  let musicVol = 0.35;
+  let musicTimer = null;
+  let musicStep = 0;
+
+  function musicTick() {
+    if (sfx.muted || musicVol <= 0.001) return;
+    const ctx = ac();
+    if (!ctx) return;
+    const chord = MUSIC_CHORDS[musicStep % MUSIC_CHORDS.length];
+    musicStep++;
+    const t0 = ctx.currentTime;
+    const dur = 7.4;
+    chord.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = i === 0 ? 'sine' : 'triangle';
+      o.frequency.value = f;
+      g.gain.value = 0;
+      g.gain.linearRampToValueAtTime(0.028 * musicVol, t0 + 1.6);
+      g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(ctx.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.1);
+    });
+  }
+
+  function startMusic() {
+    if (musicTimer) return;
+    musicTick();
+    musicTimer = setInterval(musicTick, 7200);
+  }
+
+  function stopMusic() {
+    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
   }
 
   const audio = {
@@ -60,7 +110,19 @@
       setTimeout(() => blip(58, 0.22, 'square', 0.045), 45);
     },
     arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05), i * 105)); },
-    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); }
+    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); },
+    alarm() {
+      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045), d));
+    },
+    /** Применить настройки из SF.settings. */
+    applySettings(cfg) {
+      if (!cfg) return;
+      sfx.vol = cfg.sfx === undefined ? 0.8 : cfg.sfx;
+      sfx.muted = !!cfg.muted;
+      musicVol = cfg.music === undefined ? 0.35 : cfg.music;
+      if (musicVol > 0.001 && !sfx.muted) startMusic(); else stopMusic();
+    },
+    get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted }; }
   };
 
   /* ================= запуск ================= */
@@ -266,7 +328,9 @@
   function readyUnits() {
     const st = game.state;
     if (!st || !st.units) return [];
-    return st.units.filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0);
+    return st.units
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .sort((a, b) => (a.id || 0) - (b.id || 0));
   }
 
   /** Переключиться на следующего юнита, который ещё не ходил. */
@@ -652,6 +716,18 @@
     // 3. Экономика ИИ.
     st.factions.forEach((f) => SF.ai.economyTick(st, f));
     clearPeek(st);
+
+    // 3b. Тревога: кто из чужих подошёл к колонии или кораблю.
+    (st.units || []).forEach((u) => { u.threat = false; });
+    const home = st.colony || st.ship;
+    const threats = (st.units || [])
+      .filter((u) => u.alive !== false && u.owner && u.owner !== 'player')
+      .map((u) => ({ unit: u, dist: H.distance(u, home) }))
+      .filter((x) => x.dist <= 4)
+      .sort((a, b) => a.dist - b.dist);
+    threats.forEach((t) => { t.unit.threat = true; });
+    if (SF.ui.raidAlert) SF.ui.raidAlert(st, threats);
+    if (threats.length) audio.alarm();
     if (followAI) {
       const w = H.worldPos(st.ship.col, st.ship.row);
       SF.camera.focusOn(w.x, w.z);
