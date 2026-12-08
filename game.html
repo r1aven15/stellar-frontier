@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="2.3">
+<meta name="game-version" content="3.0">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1286,6 +1286,47 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .set-row { grid-template-columns: 76px 1fr 44px; }
 }
 
+/* ============ ЭКРАН ОРБИТЫ ============ */
+#screen-orbit { background: #03040a; overflow: hidden; }
+#orbitCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.orb-hud {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: space-between; padding: 22px; pointer-events: none;
+}
+.orb-card {
+  pointer-events: auto; max-width: 340px; padding: 16px 18px;
+  background: linear-gradient(180deg, rgba(10, 20, 34, .92), rgba(8, 14, 26, .88));
+  border: 1px solid rgba(89, 224, 255, .22); border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55); backdrop-filter: blur(6px);
+}
+.orb-title { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.orb-icon { font-size: 30px; filter: drop-shadow(0 0 12px rgba(89, 224, 255, .45)); }
+.orb-title b { display: block; font-size: 19px; letter-spacing: .3px; }
+.orb-title small { color: var(--text-dim); font-size: 12px; }
+.orb-row { display: grid; grid-template-columns: 92px 1fr 46px; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; color: var(--text-dim); }
+.orb-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.orb-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #59e0ff, #7dffc0); }
+.orb-bar.hot i { background: linear-gradient(90deg, #ffc35a, #ff6a3d); }
+.orb-bar.rad i { background: linear-gradient(90deg, #b98cff, #ff5f8f); }
+.orb-row em { font-style: normal; text-align: right; color: var(--text); font-size: 12px; }
+.orb-desc { margin: 12px 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--text-dim); }
+.orb-res { display: flex; gap: 12px; font-size: 12.5px; color: var(--text); }
+.orb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; pointer-events: auto; }
+.orb-actions .btn-primary, .orb-actions .btn-ghost { padding: 13px 26px; font-size: 15px; border-radius: 14px; }
+.orb-hint { font-size: 11.5px; color: var(--text-dim); opacity: .8; }
+.orb-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .12s linear; }
+
+@media (max-width: 720px) {
+  .orb-hud { padding: 12px; }
+  .orb-card { max-width: none; padding: 12px 14px; }
+  .orb-title b { font-size: 16px; }
+  .orb-row { grid-template-columns: 84px 1fr 40px; font-size: 11.5px; }
+  .orb-desc { font-size: 11.5px; }
+  .orb-actions { flex-direction: column; align-items: stretch; }
+  .orb-actions .btn-primary, .orb-actions .btn-ghost { width: 100%; text-align: center; }
+  .orb-hint { text-align: center; }
+}
+
 </style>
 </head>
 <body>
@@ -1374,6 +1415,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     <!-- ============ ЭКРАН 3: ПЕРЕЛЁТ (мини-игра) ============ -->
     <section id="screen-flight" class="screen"></section>
+
+    <!-- ============ ЭКРАН 3.5: ОРБИТА ПЛАНЕТЫ ============ -->
+    <section id="screen-orbit" class="screen"></section>
 
     <!-- ============ ЭКРАН 4: РЕЗУЛЬТАТ ============ -->
     <section id="screen-result" class="screen"></section>
@@ -2340,16 +2384,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     ROWS: 12,
     HEX: 1.0,                 // радиус описанной окружности гекса
     UNIT_SCALE: 2.4,          // юниты крупнее, чтобы их не прятали постройки
-    DOME_R: 30,               // радиус планеты: чем меньше, тем круче горизонт
+    GLOBE: true,              // карта — полный глобус (геодезическая сетка)
+    GLOBE_SUB: 2,             // уровни сабдивизии: 2 → 162 тайла
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
-    CAM_DIST: 17.5,
+    CAM_DIST: 19,
     CAM_MIN_DIST: 7,
     CAM_MAX_DIST: 40,
     CAM_PITCH_MIN: 26 * Math.PI / 180,
     CAM_PITCH_MAX: 72 * Math.PI / 180,
-    CAM_PITCH_START: 52 * Math.PI / 180,
+    CAM_PITCH_START: 40 * Math.PI / 180,
     CAM_LERP: 0.3,
     PAN_SPEED: 1.0,   // множитель к «1:1»: 1 — карта идёт точно за пальцем
 
@@ -2847,13 +2892,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** @returns {Array<{col:number,row:number}>} соседи в пределах карты */
   function neighbors(col, row) {
-    const dirs = (row & 1) ? NEIGHBORS_ODD : NEIGHBORS_EVEN;
-    const out = [];
-    for (let i = 0; i < dirs.length; i++) {
-      const c = col + dirs[i][0], r = row + dirs[i][1];
-      if (c < 0 || r < 0 || c >= CONFIG.COLS || r >= CONFIG.ROWS) continue;
-      out.push({ col: c, row: r });
-    }
+    const list = GLOBE.adj[col] || [];
+    const out = new Array(list.length);
+    for (let i = 0; i < list.length; i++) out[i] = { col: list[i], row: 0 };
     return out;
   }
 
@@ -2874,54 +2915,141 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
   }
 
-  /** @returns {number} расстояние в гексах */
+  /** @returns {number} расстояние в гексах (по графу планеты) */
   function distance(a, b) {
     if (!a || !b) return 999;
-    return cubeDistance(offsetToCube(a.col, a.row), offsetToCube(b.col, b.row));
+    if (a.col === b.col) return 0;
+    return GLOBE.dist[a.col * GLOBE.N + b.col];
   }
 
   /* ---------- мир ---------- */
 
-  /* ---------- изгиб карты: шапка сферы ---------- */
+  /* ---------- полный глобус: геодезическая сетка ---------- */
 
-  // Карта — не плоскость, а шапка сферы: горизонт уходит вниз, край виден как
-  // обрыв планеты. Радиус подбирается по размеру карты (см. CONFIG.DOME_R).
-  const DOME = { radius: (CONFIG && CONFIG.DOME_R) || 30 };
+  // Икосаэдр, 2 уровня сабдивизии → 162 тайла (12 пятиугольников + 150 гексов).
+  // Соседство и расстояния считаются по графу, поэтому «плоская» логика игры
+  // (col/row, neighbors, distance) работает как раньше — просто на сфере.
+  const GLOBE = (function buildGlobe() {
+    const sub = CONFIG.GLOBE_SUB === undefined ? 2 : CONFIG.GLOBE_SUB;
+    const norm = (a) => {
+      const l = Math.hypot(a[0], a[1], a[2]) || 1;
+      return [a[0] / l, a[1] / l, a[2] / l];
+    };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-  /** Центр гекса в плоскости карты (без изгиба). */
-  function planePos(col, row) {
-    const x = SIZE * SQRT3 * (col + 0.5 * (row & 1));
-    const z = SIZE * 1.5 * row;
-    return { x: x - mapCenter.x, z: z - mapCenter.z };
+    const T = (1 + Math.sqrt(5)) / 2;
+    let verts = [
+      [-1, T, 0], [1, T, 0], [-1, -T, 0], [1, -T, 0],
+      [0, -1, T], [0, 1, T], [0, -1, -T], [0, 1, -T],
+      [T, 0, -1], [T, 0, 1], [-T, 0, -1], [-T, 0, 1]
+    ].map(norm);
+    let faces = [
+      [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+      [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+      [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]
+    ];
+
+    for (let s = 0; s < sub; s++) {
+      const cache = new Map();
+      const next = [];
+      const mid = (a, b) => {
+        const k = a < b ? a + ':' + b : b + ':' + a;
+        let id = cache.get(k);
+        if (id === undefined) {
+          verts.push(norm([verts[a][0] + verts[b][0], verts[a][1] + verts[b][1], verts[a][2] + verts[b][2]]));
+          id = verts.length - 1;
+          cache.set(k, id);
+        }
+        return id;
+      };
+      for (let i = 0; i < faces.length; i++) {
+        const a = faces[i][0], b = faces[i][1], c = faces[i][2];
+        const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+        next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+      }
+      faces = next;
+    }
+
+    const N = verts.length;
+    const tri = faces.map((f) => norm([
+      verts[f[0]][0] + verts[f[1]][0] + verts[f[2]][0],
+      verts[f[0]][1] + verts[f[1]][1] + verts[f[2]][1],
+      verts[f[0]][2] + verts[f[1]][2] + verts[f[2]][2]
+    ]));
+
+    // Углы тайла — центроиды треугольников вокруг вершины, по часовой стрелке.
+    const around = Array.from({ length: N }, () => []);
+    faces.forEach((f, fi) => { f.forEach((vi) => around[vi].push(tri[fi])); });
+    const corners = around.map((list, i) => {
+      const n = verts[i];
+      const ref = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      const u = norm(cross(n, ref));
+      const w = cross(n, u);
+      return list.slice().sort((p, q) =>
+        Math.atan2(dot(p, w), dot(p, u)) - Math.atan2(dot(q, w), dot(q, u)));
+    });
+
+    const adj = Array.from({ length: N }, () => []);
+    faces.forEach(([a, b, c]) => {
+      [[a, b], [b, c], [c, a]].forEach(([x, y]) => {
+        if (adj[x].indexOf(y) < 0) adj[x].push(y);
+        if (adj[y].indexOf(x) < 0) adj[y].push(x);
+      });
+    });
+
+    // Матрица расстояний по графу: 162² = 26k ячеек, считается один раз.
+    const dist = new Int16Array(N * N);
+    for (let s = 0; s < N; s++) {
+      const q = [s];
+      const base = s * N;
+      for (let h = 0; h < q.length; h++) {
+        const cur = q[h];
+        const d = dist[base + cur];
+        const list = adj[cur];
+        for (let j = 0; j < list.length; j++) {
+          const nb = list[j];
+          if (nb !== s && dist[base + nb] === 0) { dist[base + nb] = d + 1; q.push(nb); }
+        }
+      }
+    }
+
+    // Радиус сферы подбираем так, чтобы гекс был размером CONFIG.HEX.
+    let sum = 0, cnt = 0;
+    corners.forEach((cs, i) => cs.forEach((c) => {
+      sum += Math.acos(Math.max(-1, Math.min(1, dot(verts[i], c))));
+      cnt++;
+    }));
+    const R = (CONFIG.HEX || 1) / (sum / cnt);
+
+    return { N, R, centers: verts, corners, adj, dist, sub };
+  })();
+
+  if (CONFIG.GLOBE !== false) {
+    CONFIG.COLS = GLOBE.N;   // col = номер тайла, row всегда 0
+    CONFIG.ROWS = 1;
   }
 
-  /** Точка плоскости → точка на сфере радиуса DOME.radius (центр карты сверху). */
-  function project(x, z) {
-    const d = Math.sqrt(x * x + z * z);
-    if (d < 1e-6) return { x: 0, y: 0, z: 0 };
-    const theta = d / DOME.radius;
-    const k = (DOME.radius * Math.sin(theta)) / d;
-    return { x: x * k, y: DOME.radius * (Math.cos(theta) - 1), z: z * k };
-  }
+  /** Единичный вектор из центра планеты к центру гекса. */
+  function globeCenter(col) { return GLOBE.centers[col] || GLOBE.centers[0]; }
 
-  /** Центр гекса в мировых координатах с учётом изгиба планеты. */
+  /** Единичные векторы углов гекса (5 или 6 штук). */
+  function globeCorners(col) { return GLOBE.corners[col] || GLOBE.corners[0]; }
+
+  function isGlobe() { return CONFIG.GLOBE !== false; }
+
+  /** Центр гекса на поверхности планеты. */
   function worldPos(col, row) {
-    const p = planePos(col, row);
-    const q = project(p.x, p.z);
-    return { x: q.x, y: q.y, z: q.z };
+    const c = globeCenter(col);
+    return { x: c[0] * GLOBE.R, y: c[1] * GLOBE.R, z: c[2] * GLOBE.R };
   }
 
-  /** Просадка гекса по вертикали из-за кривизны. */
-  function domeY(col, row) {
-    const p = planePos(col, row);
-    return project(p.x, p.z).y;
-  }
-
+  // Центр карты нужен только интерфейсу и старой плоской раскладке.
   const mapCenter = { x: 0, z: 0 };
-
   function computeCenter() {
-    mapCenter.x = SIZE * SQRT3 * ((CONFIG.COLS - 1) / 2 + 0.25);
-    mapCenter.z = SIZE * 1.5 * ((CONFIG.ROWS - 1) / 2);
+    mapCenter.x = 0;
+    mapCenter.z = 0;
   }
 
   /** Углы гекса (pointy-top). */
@@ -2939,7 +3067,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   computeCenter();
 
-  SF.hex = { neighbors, neighborDirs, distance, worldPos, planePos, project, domeY, DOME, corners, key, offsetToCube, computeCenter, SIZE, SQRT3, mapCenter };
+  SF.hex = { neighbors, neighborDirs, distance, worldPos, globeCenter, globeCorners, isGlobe, GLOBE, corners, key, offsetToCube, computeCenter, SIZE, SQRT3, mapCenter };
 })(window);
 
 </script>
@@ -3068,12 +3196,33 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ================= аномалии и рулетка ================= */
 
   /** Раскидать по карте гексы-аномалии (рулетка при наступании). */
+  /** Точки старта ИИ: далеко от игрока и равномерно по планете. */
+  function factionSpots(state, cc, cr) {
+    const out = [];
+    const far = [];
+    for (let i = 0; i < state.tiles.length; i++) {
+      const d = H.distance({ col: i, row: 0 }, { col: cc, row: cr });
+      if (d >= 6) far.push({ col: i, row: 0, d });
+    }
+    far.sort((a, b) => b.d - a.d);
+    for (let i = 0; i < far.length && out.length < 4; i++) {
+      const p = far[i];
+      if (out.every((q) => H.distance(q, p) >= 4)) out.push({ col: p.col, row: 0 });
+    }
+    let k = 0;
+    while (out.length < 4 && state.tiles.length) {
+      const c = (cc + 37 * (++k)) % state.tiles.length;
+      if (out.every((q) => q.col !== c)) out.push({ col: c, row: 0 });
+    }
+    return out;
+  }
+
   function spawnAnomalies(state) {
     const n = 8;
     let placed = 0, guard = 0;
     while (placed < n && guard++ < 600) {
-      const col = 1 + Math.floor(Math.random() * (CONFIG.COLS - 2));
-      const row = 1 + Math.floor(Math.random() * (CONFIG.ROWS - 2));
+      const col = Math.floor(Math.random() * CONFIG.COLS);
+      const row = 0;
       const t = tileAt(state, col, row);
       if (!t || !TILES[t.type].walk || t.reward) continue;
       if (H.distance(t, state.ship) < 2) continue;
@@ -3296,11 +3445,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     state.planet.water = tiles.filter((t) => t.type === 'ocean').length;
 
-    // ИИ-фракции: корабли на дальних краях карты.
-    const corners = [
-      { col: 1, row: 1 }, { col: CONFIG.COLS - 2, row: CONFIG.ROWS - 2 },
-      { col: CONFIG.COLS - 2, row: 1 }, { col: 1, row: CONFIG.ROWS - 2 }
-    ];
+    // ИИ-фракции: корабли подальше от высадки и врозь друг от друга.
+    const corners = factionSpots(state, cc, cr);
     for (let i = 0; i < Math.min(CONFIG.AI_COUNT, FACTIONS.length); i++) {
       const f = FACTIONS[i];
       const spot = corners[i % corners.length];
@@ -4508,7 +4654,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   function save(state) {
     try {
       const data = {
-        v: 2,
+        v: 3,
         galaxy: state.galaxy,
         mission: state.screen === 'mission' ? state : (state.pendingMission || null),
         screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
@@ -4522,7 +4668,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const raw = root.localStorage.getItem(CONFIG.SAVE_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw);
-      if (!data || data.v !== 2) return null;
+      // Сейв другой раскладки (плоская карта ↔ глобус) несовместим — начинаем заново.
+      if (!data || data.v !== 3) return null;
+      if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return null;
       return data;
     } catch (e) { return null; }
   }
@@ -4571,6 +4719,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   // Половина размеров карты в мировых единицах — панорама не уходит в пустоту.
   let mapHalfX = 11.7, mapHalfZ = 8.3;
   let onTap = null;
+  let viewMode = 'globe';   // 'globe' — камера вокруг планеты, 'space' — галактика
+
+  function setMode(m) {
+    viewMode = m === 'space' ? 'space' : 'globe';
+    stopInertia();
+  }
+
+  function globeR() {
+    return (SF.hex && SF.hex.GLOBE) ? SF.hex.GLOBE.R : 6;
+  }
 
   function init(canvas) {
     canvasEl = canvas;
@@ -4593,11 +4751,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     mapHalfX = v.x; mapHalfZ = v.z;
   }
 
-  function focusOn(x, z, instant) {
+  /** Навести камеру на точку мира (x, y, z) — на глобусе это точка на поверхности. */
+  function focusOn(x, y, z, instant) {
+    if (typeof z === 'boolean') { instant = z; z = 0; }      // старый вызов (x, z, instant)
+    if (y === undefined) y = 0;
     stopInertia();
-    targetDst.set(x, 0, z);
-    if (camera) clampTarget();
+    targetDst.set(x, y, z || 0);
+    if (viewMode === 'globe') projectToGlobe(targetDst);
     if (instant) target.copy(targetDst);
+  }
+
+  /** Прижать точку к поверхности планеты. */
+  function projectToGlobe(v) {
+    const R = globeR();
+    const l = v.length();
+    if (l < 1e-4) { v.set(0, R, 0); return; }
+    v.multiplyScalar(R / l);
   }
 
   /** В портретной ориентации отодвигаем камеру, иначе видно слишком мало карты. */
@@ -4606,15 +4775,36 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return Math.min(1.8, Math.pow(1 / camera.aspect, 0.55));
   }
 
+  /** На вертикальном экране шар должен влезать по ширине — иначе он обрезан. */
+  function globeFit() {
+    if (!camera || camera.aspect >= 1) return 1;
+    const R = globeR();
+    const vfov = camera.fov * Math.PI / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    const need = R + (R * 1.06) / Math.sin(Math.min(vfov, hfov) / 2);
+    return Math.max(1, Math.min(2.1, need / (R * 3.2)));
+  }
+
+  const _aim = new THREE.Vector3();
+
   function apply() {
-    const d = cur.dist * aspectFactor();
+    const d = cur.dist * (viewMode === 'globe' ? globeFit() : aspectFactor());
     const cp = Math.cos(cur.pitch), sp = Math.sin(cur.pitch);
     camera.position.set(
       target.x + Math.cos(cur.yaw) * d * cp,
       target.y + d * sp,
       target.z + Math.sin(cur.yaw) * d * cp
     );
-    camera.lookAt(target);
+    if (viewMode === 'globe') {
+      // Чем дальше камера, тем сильнее смотрим на центр планеты: шар остаётся
+      // в кадре, а вблизи взгляд всё равно приходится на выбранный гекс.
+      const R = globeR();
+      const k = Math.max(0, Math.min(0.82, (d - R * 1.25) / (R * 2.4)));
+      _aim.copy(target).multiplyScalar(1 - k);
+      camera.lookAt(_aim);
+    } else {
+      camera.lookAt(target);
+    }
   }
 
   function update(dt) {
@@ -4650,8 +4840,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let shakeAmt = 0;
   function shake(v) { shakeAmt = Math.max(shakeAmt, v || 0.4); }
 
+  function distRange() {
+    if (viewMode !== 'globe') return [CONFIG.CAM_MIN_DIST, CONFIG.CAM_MAX_DIST];
+    const R = globeR();
+    return [R * 1.05, R * 6.5];
+  }
+
   function zoomBy(factor) {
-    dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dst.dist * factor));
+    const [lo, hi] = distRange();
+    dst.dist = Math.max(lo, Math.min(hi, dst.dist * factor));
   }
 
   /** Сколько мировых единиц приходится на один пиксель экрана. */
@@ -4677,6 +4874,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function clampTarget() {
+    if (viewMode === 'globe') { projectToGlobe(targetDst); return; }
     const l = limits();
     targetDst.x = Math.max(-l.x, Math.min(l.x, targetDst.x));
     targetDst.z = Math.max(-l.z, Math.min(l.z, targetDst.z));
@@ -4689,6 +4887,23 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function panPixels(dx, dy) {
     const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
+    if (viewMode === 'globe' && camera) {
+      const n = targetDst.clone().normalize();
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const upv = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const r = right.addScaledVector(n, -right.dot(n));
+      if (r.lengthSq() < 1e-6) r.set(1, 0, 0);
+      r.normalize();
+      const u = upv.addScaledVector(n, -upv.dot(n));
+      if (u.lengthSq() < 1e-6) u.set(0, 0, 1);
+      u.normalize();
+      targetDst
+        .addScaledVector(r, -dx * wpp)
+        .addScaledVector(u, dy * wpp);
+      projectToGlobe(targetDst);
+      target.copy(targetDst);
+      return;
+    }
     const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
     // По вертикали плоскость наклонена — чтобы палец «держал» гекс, делим на sin наклона.
     const kY = 0.74 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
@@ -4820,12 +5035,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function setView(pitch, dist) {
     dst.pitch = Math.max(CONFIG.CAM_PITCH_MIN, Math.min(CONFIG.CAM_PITCH_MAX, pitch));
-    dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dist));
+    const [lo, hi] = distRange();
+    dst.dist = Math.max(lo, Math.min(hi, dist));
   }
 
   SF.camera = {
     init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile, shake,
-    raycasterFrom, setView,
+    raycasterFrom, setView, setMode, projectToGlobe,
     get camera() { return camera; },
     get yaw() { return cur.yaw; },
     get dist() { return cur.dist; }
@@ -4851,7 +5067,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const TRIS_PER_TILE = 18;    // 6 верх + 12 боковых
   const BASE_Y = -1.7;
   const WATER_Y = 0.15;
-  const FOG_COLOR = new THREE.Color(0x101d33);
+  const FOG_COLOR = new THREE.Color(0x1a2b45);
 
   let scene = null;
   let renderer = null;
@@ -5021,6 +5237,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     // Свет
     hemiLight = new THREE.HemisphereLight(0xa8c8ff, 0x241a33, 0.5);
     scene.add(hemiLight);
+    // Мягкая подсветка: на глобусе видно и обратную сторону, иначе половина
+    // разведанных гексов пропадает в темноте при вращении камеры.
+    scene.add(new THREE.AmbientLight(0x2b3f63, 0.45));
     sunLight = new THREE.DirectionalLight(0xfff2d8, 1.0);
     sunLight.position.set(16, 26, 12);
     sunLight.castShadow = true;
@@ -5186,36 +5405,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Атмосфера: тонкая светящаяся оболочка над шапкой планеты. */
   function buildAtmosphere() {
-    const R = (CONFIG.DOME_R || 30);
-    const geo = new THREE.SphereGeometry(R + 0.45, 64, 24, 0, Math.PI * 2, 0, 0.62);
+    const R = H.GLOBE.R;
+    const geo = new THREE.SphereGeometry(R * 1.02, 48, 32);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0x59e0ff, transparent: true, opacity: 0.11, side: THREE.BackSide,
-      blending: THREE.AdditiveBlending, depthWrite: false
+      color: 0x59e0ff, transparent: true, opacity: 0.1, side: THREE.BackSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false
     });
     atmoGlow = new THREE.Mesh(geo, mat);
-    atmoGlow.position.y = -R;
     atmoGlow.visible = false;
     scene.add(atmoGlow);
   }
 
-  /** Ореол атмосферы по кромке планеты: видно, что это шар, а не блин. */
+  /** Ореол атмосферы вокруг планеты: светящаяся кромка на силуэте шара. */
   function buildAtmoHalo() {
-    const R = (CONFIG.DOME_R || 30);
-    const dmax = Math.hypot(
-      H.planePos(0, 0).x - H.planePos(CONFIG.COLS - 1, CONFIG.ROWS - 1).x,
-      H.planePos(0, 0).z - H.planePos(CONFIG.COLS - 1, CONFIG.ROWS - 1).z
-    ) / 2;
-    const theta = dmax / R;
-    const rimR = R * Math.sin(theta) + 0.7;
-    const rimY = R * (Math.cos(theta) - 1);
-    const geo = new THREE.RingGeometry(rimR - 0.3, rimR + 3.4, 96, 1);
+    const R = H.GLOBE.R;
+    const geo = new THREE.SphereGeometry(R * 1.06, 48, 32);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0x59e0ff, transparent: true, opacity: 0.17, side: THREE.DoubleSide,
+      color: 0x59e0ff, transparent: true, opacity: 0.09, side: THREE.BackSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false
     });
     atmoHalo = new THREE.Mesh(geo, mat);
-    atmoHalo.rotation.x = -Math.PI / 2;
-    atmoHalo.position.y = rimY;
     atmoHalo.visible = false;
     scene.add(atmoHalo);
   }
@@ -5404,10 +5613,21 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const N = 260;
     const g = new THREE.BufferGeometry();
     const pos = new Float32Array(N * 3);
+    // На глобусе частицы висят сферой вокруг планеты, а не плоским слоем.
+    const R = H.isGlobe() ? H.GLOBE.R : 0;
     for (let i = 0; i < N; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 26;
-      pos[i * 3 + 1] = Math.random() * 8;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 26;
+      if (R) {
+        const a = Math.random() * Math.PI * 2;
+        const b = Math.acos(2 * Math.random() - 1);
+        const r = R * (1.01 + Math.random() * 0.22);
+        pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
+        pos[i * 3 + 1] = Math.cos(b) * r;
+        pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+      } else {
+        pos[i * 3] = (Math.random() - 0.5) * 26;
+        pos[i * 3 + 1] = Math.random() * 8;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * 26;
+      }
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     dust = new THREE.Points(g, new THREE.PointsMaterial({
@@ -5419,32 +5639,57 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ================= геометрия ландшафта ================= */
 
-  /** Локальная высота тайла без изгиба планеты. */
-  function tileBaseY(tile) {
+  const UP = new THREE.Vector3(0, 1, 0);
+  const _tmpV = new THREE.Vector3();
+  const _tmpQ = new THREE.Quaternion();
+
+  /** Высота поверхности тайла над сферой. */
+  function tileTopY(tile) {
     return TILES[tile.type].h + (tile.elev || 0);
   }
 
-  /** Высота поверхности тайла в мировых координатах (с просадкой от кривизны). */
-  function tileTopY(tile) {
-    return tileBaseY(tile) + H.domeY(tile.col, tile.row);
+  /** Углы тайла, дополненные до 6: у пятиугольников последний дублируется. */
+  function corners6(col) {
+    const cs = H.globeCorners(col);
+    if (cs.length === 6) return cs;
+    const out = cs.slice();
+    while (out.length < 6) out.push(out[out.length - 1]);
+    return out;
+  }
+
+  /** Точка на поверхности планеты: центр гекса на высоте h. */
+  function tilePoint(col, h, out) {
+    const c = H.globeCenter(col);
+    const r = H.GLOBE.R + (h || 0);
+    return (out || new THREE.Vector3()).set(c[0] * r, c[1] * r, c[2] * r);
+  }
+
+  /** Поставить объект на гекс и развернуть «вверх» по нормали планеты. */
+  function placeOnTile(obj, tile, h) {
+    const c = H.globeCenter(tile.col);
+    const r = H.GLOBE.R + (h || 0);
+    obj.position.set(c[0] * r, c[1] * r, c[2] * r);
+    obj.quaternion.setFromUnitVectors(UP, _tmpV.set(c[0], c[1], c[2]));
   }
 
   /**
-   * 19 вершин тайла (центр, 6 верхних, 6 верхних-дублей, 6 нижних) с изгибом.
+   * 19 вершин тайла (центр, 6 верхних, 6 верхних-дублей, 6 нижних) на сфере.
    * Пишем прямо в Float32Array: буфер один и тот же при сборке и при обновлении.
    */
-  function writeTileVerts(arr, off, t, corners, topY, baseY) {
-    const p = H.planePos(t.col, t.row);
-    const c = H.project(p.x, p.z);
-    arr[off] = c.x; arr[off + 1] = topY + c.y; arr[off + 2] = c.z;
+  function writeTileVerts(arr, off, t, topH, baseH) {
+    const c = H.globeCenter(t.col);
+    const cs = corners6(t.col);
+    const R = H.GLOBE.R;
+    const rt = R + topH, rb = R + baseH;
+    arr[off] = c[0] * rt; arr[off + 1] = c[1] * rt; arr[off + 2] = c[2] * rt;
     for (let k = 0; k < 6; k++) {
-      const q = H.project(p.x + corners[k].x, p.z + corners[k].z);
+      const q = cs[k];
       let j = off + (1 + k) * 3;
-      arr[j] = q.x; arr[j + 1] = topY + q.y; arr[j + 2] = q.z;
+      arr[j] = q[0] * rt; arr[j + 1] = q[1] * rt; arr[j + 2] = q[2] * rt;
       j = off + (7 + k) * 3;
-      arr[j] = q.x; arr[j + 1] = topY + q.y; arr[j + 2] = q.z;
+      arr[j] = q[0] * rt; arr[j + 1] = q[1] * rt; arr[j + 2] = q[2] * rt;
       j = off + (13 + k) * 3;
-      arr[j] = q.x; arr[j + 1] = baseY + q.y; arr[j + 2] = q.z;
+      arr[j] = q[0] * rb; arr[j + 1] = q[1] * rb; arr[j + 2] = q[2] * rb;
     }
   }
 
@@ -5508,7 +5753,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const v = i * VERTS_PER_TILE;
       // верхние и боковые вершины дублируются: у граней разные нормали,
       // иначе на стыке появляется тёмная фаска — «сетка» становится видна.
-      writeTileVerts(positions, v * 3, t, corners, tileBaseY(t), BASE_Y);
+      writeTileVerts(positions, v * 3, t, tileTopY(t), BASE_Y);
 
       for (let k = 0; k < 6; k++) {
         const nk = (k + 1) % 6;
@@ -5536,7 +5781,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     fogAmt = new Float32Array(N);
     fogTarget = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
+      fogAmt[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
       fogTarget[i] = fogAmt[i];
       writeTileColor(state, i);
     }
@@ -5577,7 +5822,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
     const v = i * VERTS_PER_TILE;
-    writeTileVerts(pos.array, v * 3, tile, corners, tileBaseY(tile), BASE_Y);
+    writeTileVerts(pos.array, v * 3, tile, tileTopY(tile), BASE_Y);
     pos.needsUpdate = true;
     terrainGeo.computeVertexNormals();
     writeTileColor(state, i);
@@ -5600,7 +5845,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const pos = terrainGeo.attributes.position;
     for (let i = 0; i < state.tiles.length; i++) {
       const t = state.tiles[i];
-      writeTileVerts(pos.array, i * VERTS_PER_TILE * 3, t, corners, tileBaseY(t), BASE_Y);
+      writeTileVerts(pos.array, i * VERTS_PER_TILE * 3, t, tileTopY(t), BASE_Y);
     }
     pos.needsUpdate = true;
     terrainGeo.computeVertexNormals();
@@ -5638,15 +5883,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const pos = new Float32Array(water.length * 7 * 3);
     const idxs = [];
     water.forEach((t, i) => {
-      const p = H.planePos(t.col, t.row);
-      const c = H.project(p.x, p.z);
+      const c = H.globeCenter(t.col);
+      const cs = corners6(t.col);
+      const rw = H.GLOBE.R + WATER_Y;
       const v = i * 7;
-      pos[v * 3] = c.x; pos[v * 3 + 1] = WATER_Y + c.y; pos[v * 3 + 2] = c.z;
+      pos[v * 3] = c[0] * rw; pos[v * 3 + 1] = c[1] * rw; pos[v * 3 + 2] = c[2] * rw;
       for (let k = 0; k < 6; k++) {
-        const q = H.project(p.x + corners[k].x, p.z + corners[k].z);
-        pos[(v + 1 + k) * 3] = q.x;
-        pos[(v + 1 + k) * 3 + 1] = WATER_Y + q.y;
-        pos[(v + 1 + k) * 3 + 2] = q.z;
+        pos[(v + 1 + k) * 3] = cs[k][0] * rw;
+        pos[(v + 1 + k) * 3 + 1] = cs[k][1] * rw;
+        pos[(v + 1 + k) * 3 + 2] = cs[k][2] * rw;
       }
       for (let k = 0; k < 6; k++) idxs.push(v, v + 1 + ((k + 1) % 6), v + 1 + k);
     });
@@ -5690,17 +5935,28 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const fog = fogTarget ? fogTarget[i] : 0;
       if (fog > 0.9) return;                       // неисследованное — пусто
       const dim = fog > 0.2 ? 0.55 : 1;            // исследованное — приглушено
-      const w = H.worldPos(t.col, t.row);
       const h = tileTopY(t);
       const seed = ((t.col * 73856093) ^ (t.row * 19349663)) >>> 0;
       const rnd = (n) => (((seed + n * 374761393) * 2654435761) >>> 0) / 4294967296;
 
+      // локальный базис тайла: пропсы сажаем в касательной плоскости
+      const nc = H.globeCenter(t.col);
+      const up = new THREE.Vector3(nc[0], nc[1], nc[2]);
+      const ref = Math.abs(up.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+      const tu = new THREE.Vector3().crossVectors(up, ref).normalize();
+      const tw = new THREE.Vector3().crossVectors(tu, up).normalize();
+      const base = up.clone().multiplyScalar(H.GLOBE.R + h);
+      const quat = new THREE.Quaternion().setFromUnitVectors(UP, up);
+
       const push = (kind, count, spread, smin, smax) => {
         for (let i2 = 0; i2 < count; i2++) {
+          const ox = (rnd(i2 * 3 + 1) - 0.5) * spread;
+          const oz = (rnd(i2 * 3 + 2) - 0.5) * spread;
           buckets[kind].push({
-            x: w.x + (rnd(i2 * 3 + 1) - 0.5) * spread,
-            y: h,
-            z: w.z + (rnd(i2 * 3 + 2) - 0.5) * spread,
+            x: base.x + tu.x * ox + tw.x * oz,
+            y: base.y + tu.y * ox + tw.y * oz,
+            z: base.z + tu.z * ox + tw.z * oz,
+            ux: up.x, uy: up.y, uz: up.z, q: quat,
             s: smin + rnd(i2 * 3 + 3) * (smax - smin),
             rot: rnd(i2 * 3 + 4) * 6.28,
             c: dim * (0.88 + rnd(i2 * 3 + 5) * 0.26)
@@ -5743,8 +5999,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       inst.castShadow = true;
       list.forEach((p, i) => {
         const lift = k === 'tree' ? 0.27 * p.s : (k === 'cactus' ? 0.22 * p.s : 0.09 * p.s);
-        dummy.position.set(p.x, p.y + lift, p.z);
-        dummy.rotation.set(0, p.rot, 0);
+        dummy.position.set(p.x + p.ux * lift, p.y + p.uy * lift, p.z + p.uz * lift);
+        dummy.quaternion.copy(p.q).multiply(_tmpQ.setFromAxisAngle(UP, p.rot));
         dummy.scale.setScalar(p.s);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
@@ -5770,7 +6026,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const peek = (state.peek && state.peek.length) ? state.peek : null;
     for (let i = 0; i < state.fog.length; i++) {
       if (peek && peek.indexOf(i) >= 0) { fogTarget[i] = 0; continue; }
-      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.3 : 0.9);
+      fogTarget[i] = state.fog[i] === 2 ? 0 : (state.fog[i] === 1 ? 0.28 : 0.78);
     }
     const hash = state.fog.join('');
     if (hash !== lastFogHash) {
@@ -5846,8 +6102,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function setSelection(state, tile) {
     if (!tile) { highlight.visible = false; clearRange(); return; }
-    const w = H.worldPos(tile.col, tile.row);
-    highlight.position.set(w.x, tileTopY(tile) + 0.06, w.z);
+    placeOnTile(highlight, tile, tileTopY(tile) + 0.06);
     highlight.visible = true;
 
     clearRange();
@@ -5862,8 +6117,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const q = rangePool[i];
       if (!q) return;
       const t = SF.state.tileAt(state, p.col, p.row);
-      const w2 = H.worldPos(p.col, p.row);
-      q.position.set(w2.x, tileTopY(t) + 0.04, w2.z);
+      placeOnTile(q, t, tileTopY(t) + 0.04);
       q.visible = true;
     });
   }
@@ -5881,8 +6135,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (!q) return;
       const t = SF.state.tileAt(state, tg.col, tg.row);
       if (!t) return;
-      const w = H.worldPos(tg.col, tg.row);
-      q.position.set(w.x, tileTopY(t) + 0.05, w.z);
+      placeOnTile(q, t, tileTopY(t) + 0.05);
       q.visible = true;
     });
   }
@@ -5903,8 +6156,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (!q) return;
       const t = state.tiles[idx];
       if (!t) return;
-      const w = H.worldPos(t.col, t.row);
-      q.position.set(w.x, tileTopY(t) + 0.04, w.z);
+      placeOnTile(q, t, tileTopY(t) + 0.04);
       q.visible = true;
       q.material.color.set(MOVE_COLORS[Math.min(steps - 1, MOVE_COLORS.length - 1)]);
       q.material.opacity = 0.26;
@@ -5917,8 +6169,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         if (!q) return;
         const t = state.tiles[idx];
         if (!t) return;
-        const w = H.worldPos(t.col, t.row);
-        q.position.set(w.x, tileTopY(t) + 0.03, w.z);
+        placeOnTile(q, t, tileTopY(t) + 0.03);
         q.visible = true;
         q.material.color.set(0xffd166);
         q.material.opacity = 0.15;
@@ -6144,17 +6395,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     playerShip = makeShip(0xcfdcea, TEAM.player.accent, true);
     playerShip.add(teamRing(TEAM.player.ring));
-    const sw = H.worldPos(state.ship.col, state.ship.row);
     const st = SF.state.tileAt(state, state.ship.col, state.ship.row);
-    playerShip.position.set(sw.x, tileTopY(st), sw.z);
+    placeOnTile(playerShip, st, tileTopY(st));
     unitGroup.add(playerShip);
 
     state.factions.forEach((f) => {
       const ship = makeShip(f.color, 0xffd7c4);
       ship.add(teamRing(TEAM.rival.ring));
-      const w = H.worldPos(f.ship.col, f.ship.row);
       const t = SF.state.tileAt(state, f.ship.col, f.ship.row);
-      ship.position.set(w.x, tileTopY(t), w.z);
+      placeOnTile(ship, t, tileTopY(t));
       ship.visible = false;
       unitGroup.add(ship);
       aiShips[f.id] = ship;
@@ -6162,9 +6411,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     if (state.colony) {
       playerColony = makeColony(0xbfe4ff, 0x7fffa0);
-      const w = H.worldPos(state.colony.col, state.colony.row);
       const t = SF.state.tileAt(state, state.colony.col, state.colony.row);
-      playerColony.position.set(w.x, tileTopY(t), w.z);
+      placeOnTile(playerColony, t, tileTopY(t));
       colonyGroup.add(playerColony);
     }
   }
@@ -6707,7 +6955,6 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
     }
     list.forEach((t) => {
-      const w = H.worldPos(t.col, t.row);
       const y = tileTopY(t);
       const g = new THREE.Group();
       const crystal = new THREE.Mesh(
@@ -6723,7 +6970,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       halo.rotation.x = Math.PI / 2;
       halo.position.y = 0.12;
       g.add(halo);
-      g.position.set(w.x, y, w.z);
+      placeOnTile(g, t, y);
       g.userData.spin = Math.random() * 6;
       rewardGroup.add(g);
     });
@@ -6740,24 +6987,21 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /** Синхронизация позиций и видимости юнитов. */
   function syncUnits(state) {
     if (playerShip) {
-      const w = H.worldPos(state.ship.col, state.ship.row);
       const t = SF.state.tileAt(state, state.ship.col, state.ship.row);
-      tweenTo(playerShip, w.x, tileTopY(t), w.z, 0.5);
+      tweenToTile(playerShip, t, tileTopY(t), 0.5);
     }
     state.factions.forEach((f) => {
       const ship = aiShips[f.id];
       if (ship) {
-        const w = H.worldPos(f.ship.col, f.ship.row);
         const t = SF.state.tileAt(state, f.ship.col, f.ship.row);
-        tweenTo(ship, w.x, tileTopY(t), w.z, 0.45);
+        tweenToTile(ship, t, tileTopY(t), 0.45);
         const dead = f.defeated || f.ship.dead;
         ship.visible = !dead && visibleAt(state, SF.state.idx(f.ship.col, f.ship.row));
       }
       if (f.colony) {
         const g = ensureAIColony(f);
-        const w = H.worldPos(f.colony.col, f.colony.row);
         const t = SF.state.tileAt(state, f.colony.col, f.colony.row);
-        g.position.set(w.x, tileTopY(t), w.z);
+        placeOnTile(g, t, tileTopY(t));
         g.visible = state.fog[SF.state.idx(f.colony.col, f.colony.row)] >= 1 || visibleAt(state, SF.state.idx(f.colony.col, f.colony.row));
         // Повреждённая колония краснеет.
         const hp = f.colony.hp === undefined ? 20 : f.colony.hp;
@@ -6776,9 +7020,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       colonyGroup.add(playerColony);
     }
     if (playerColony && state.colony) {
-      const w = H.worldPos(state.colony.col, state.colony.row);
       const t = SF.state.tileAt(state, state.colony.col, state.colony.row);
-      playerColony.position.set(w.x, tileTopY(t), w.z);
+      placeOnTile(playerColony, t, tileTopY(t));
     }
 
     syncPlayerUnits(state);
@@ -6805,11 +7048,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.4);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
-        const w0 = H.worldPos(u.col, u.row);
         const t0 = SF.state.tileAt(state, u.col, u.row);
-        mesh.position.set(w0.x, tileTopY(t0), w0.z);
+        placeOnTile(mesh, t0, tileTopY(t0));
       }
-      const w = H.worldPos(u.col, u.row);
       const t = SF.state.tileAt(state, u.col, u.row);
       const topY = tileTopY(t);
       if (mesh.userData.lastCol !== undefined && (mesh.userData.lastCol !== u.col || mesh.userData.lastRow !== u.row)) {
@@ -6819,7 +7060,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       mesh.userData.lastCol = u.col;
       mesh.userData.lastRow = u.row;
       mesh.userData.baseY = topY;
-      tweenTo(mesh, w.x, topY, w.z, 0.45);
+      tweenToTile(mesh, t, topY, 0.45);
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
 
@@ -6895,7 +7136,6 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
     }
     list.forEach((t) => {
-      const w = H.worldPos(t.col, t.row);
       const tile = SF.state.tileAt(state, t.col, t.row);
       const g = new THREE.Group();
       const baseMat = new THREE.MeshStandardMaterial({ color: 0x8fa4b8, roughness: 0.5, metalness: 0.7, flatShading: true });
@@ -6910,7 +7150,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       glow.position.y = 0.26; g.add(glow);
       g.userData.glow = glow;
       g.scale.setScalar(1.4);
-      g.position.set(w.x, tileTopY(tile), w.z);
+      placeOnTile(g, tile, tileTopY(tile));
       turretGroup.add(g);
     });
   }
@@ -7055,7 +7295,6 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
 
     list.forEach((t) => {
-      const w = H.worldPos(t.col, t.row);
       const y = tileTopY(t);
       const key = t.improve.key;
       const lvl = t.improve.lvl || 1;
@@ -7074,7 +7313,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         g.add(ring);
       }
 
-      g.position.set(w.x, y, w.z);
+      placeOnTile(g, t, y);
       g.visible = state.fog[SF.state.idx(t.col, t.row)] >= 1 || visibleAt(state, SF.state.idx(t.col, t.row));
       improveGroup.add(g);
     });
@@ -7099,35 +7338,57 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     list.forEach((o) => {
       const g = makeColony(0xd8f0ff, 0x2fd0a0);
       g.scale.setScalar(0.72);
-      const w = H.worldPos(o.col, o.row);
       const t = SF.state.tileAt(state, o.col, o.row);
-      g.position.set(w.x, tileTopY(t), w.z);
+      placeOnTile(g, t, tileTopY(t));
       g.visible = state.fog[SF.state.idx(o.col, o.row)] >= 1 || visibleAt(state, SF.state.idx(o.col, o.row));
       outpostGroup.add(g);
     });
   }
 
-  function tweenTo(obj, x, y, z, dur) {
-    if (Math.abs(obj.position.x - x) < 0.001 && Math.abs(obj.position.z - z) < 0.001) return;
+  function tweenTo(obj, x, y, z, dur, q) {
+    if (Math.abs(obj.position.x - x) < 0.001 && Math.abs(obj.position.y - y) < 0.001
+      && Math.abs(obj.position.z - z) < 0.001) return;
     for (let i = tweens.length - 1; i >= 0; i--) {
       if (tweens[i].obj === obj) tweens.splice(i, 1);
     }
-    tweens.push({ obj, fx: obj.position.x, fy: obj.position.y, fz: obj.position.z, tx: x, ty: y, tz: z, t: 0, dur });
+    tweens.push({ obj, fx: obj.position.x, fy: obj.position.y, fz: obj.position.z, tx: x, ty: y, tz: z, t: 0, dur, q: q || null });
+  }
+
+  /** Плавно переставить объект на гекс с разворотом по нормали планеты. */
+  function tweenToTile(obj, tile, h, dur) {
+    const c = H.globeCenter(tile.col);
+    const p = tilePoint(tile.col, h);
+    const q = new THREE.Quaternion().setFromUnitVectors(UP, _tmpV.set(c[0], c[1], c[2]));
+    tweenTo(obj, p.x, p.y, p.z, dur, q);
   }
 
   /* ================= частицы ================= */
 
   function burstAt(col, row, color, count) {
-    const w = H.worldPos(col, row);
     const t = SF.game.state ? SF.state.tileAt(SF.game.state, col, row) : null;
-    const y = t ? tileTopY(t) : 0.3;
+    const h = t ? tileTopY(t) : 0.3;
+    const c = H.globeCenter(col);
+    const up = new THREE.Vector3(c[0], c[1], c[2]);
+    const ref = Math.abs(up.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const tu = new THREE.Vector3().crossVectors(up, ref).normalize();
+    const tw = new THREE.Vector3().crossVectors(tu, up).normalize();
+    const base = up.clone().multiplyScalar(H.GLOBE.R + h + 0.2);
     for (let i = 0; i < (count || 24); i++) {
       const m = new THREE.Mesh(
         new THREE.BoxGeometry(0.07, 0.07, 0.07),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 })
       );
-      m.position.set(w.x + (Math.random() - 0.5) * 0.8, y + 0.2 + Math.random() * 0.3, w.z + (Math.random() - 0.5) * 0.8);
-      m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 2, 1.8 + Math.random() * 2, (Math.random() - 0.5) * 2);
+      const ox = (Math.random() - 0.5) * 0.8;
+      const oz = (Math.random() - 0.5) * 0.8;
+      m.position.set(
+        base.x + tu.x * ox + tw.x * oz + up.x * Math.random() * 0.3,
+        base.y + tu.y * ox + tw.y * oz + up.y * Math.random() * 0.3,
+        base.z + tu.z * ox + tw.z * oz + up.z * Math.random() * 0.3
+      );
+      m.userData.v = new THREE.Vector3()
+        .addScaledVector(up, 1.8 + Math.random() * 2)
+        .addScaledVector(tu, (Math.random() - 0.5) * 2)
+        .addScaledVector(tw, (Math.random() - 0.5) * 2);
       m.userData.life = 0.9 + Math.random() * 0.6;
       m.userData.age = 0;
       fxGroup.add(m);
@@ -7151,7 +7412,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (atmoGlow) atmoGlow.visible = false;
     if (atmoHalo) atmoHalo.visible = false;
     applyTheme(null);
-    SF.camera.focusOn(0, -6, true);
+    if (SF.camera.setMode) SF.camera.setMode('space');
+    SF.camera.focusOn(0, 0, 0, true);
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST * 2.1);
   }
 
@@ -7167,8 +7429,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (dust) dust.visible = particlesOn;
     if (atmoGlow) atmoGlow.visible = true;
     if (atmoHalo) atmoHalo.visible = true;
-    const w = H.worldPos(state.ship.col, state.ship.row);
-    SF.camera.focusOn(w.x, w.z, true);
+    if (SF.camera.setMode) SF.camera.setMode('globe');
+    const p = tilePoint(state.ship.col, tileTopY(SF.state.tileAt(state, state.ship.col, state.ship.row)) || 0);
+    SF.camera.focusOn(p.x, p.y, p.z, true);
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST);
   }
 
@@ -7227,7 +7490,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (stars) stars.rotation.y += dt * 0.006;
     if (galaxyGroup.visible) galaxyGroup.children.forEach((m) => { m.rotation.y += dt * m.userData.spin; });
 
-    if (dust && dust.visible) {
+    if (dust && dust.visible && H.isGlobe()) {
+      dust.rotation.y += dt * 0.045 * (particleSpeed || 1);
+    } else if (dust && dust.visible) {
       const pos = dust.geometry.attributes.position;
       const fall = particleKind === 'snow';
       const drift = particleKind === 'dust' ? 0.12 : 0;
@@ -7320,6 +7585,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       tw.obj.position.x = tw.fx + (tw.tx - tw.fx) * e;
       tw.obj.position.z = tw.fz + (tw.tz - tw.fz) * e;
       tw.obj.position.y = tw.fy + (tw.ty - tw.fy) * e + Math.sin(k * Math.PI) * 0.45;
+      if (tw.q) tw.obj.quaternion.slerp(tw.q, Math.min(1, dt * 9));
       if (k >= 1) tweens.splice(i, 1);
     }
 
@@ -7489,8 +7755,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Подвести камеру к гексу (для кнопки «показать» в тревоге). */
   function focusTile(col, row) {
-    const w = H.worldPos(col, row);
-    if (SF.camera && SF.camera.focusOn) SF.camera.focusOn(w.x, w.z);
+    const st = SF.game && SF.game.state;
+    const t = st ? SF.state.tileAt(st, col, row) : null;
+    const p = tilePoint(col, t ? tileTopY(t) : 0);
+    if (SF.camera && SF.camera.focusOn) SF.camera.focusOn(p.x, p.y, p.z);
   }
 
   function setContrast(v) {
@@ -8035,6 +8303,552 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   SF.ai = { planTurn, planActions, apply, economyTick };
+})(window);
+
+</script>
+<script>
+/* ============================================================
+   Stellar Frontier: Exodus — орбитальный вид планеты
+   Своя сцена на Three.js: шар с процедурной текстурой, облака,
+   атмосфера, кольца, луна. Отсюда — высадка на карту.
+   ============================================================ */
+(function (root) {
+  'use strict';
+  const SF = root.SF;
+  const T = root.THREE;
+
+  let screenEl = null;
+  let canvas = null;
+  let renderer = null;
+  let scene = null;
+  let cam = null;
+  let planet = null;
+  let clouds = null;
+  let atmo = null;
+  let ring = null;
+  let moon = null;
+  let stars = null;
+  let sun = null;
+
+  let raf = 0;
+  let lastT = 0;
+  let running = false;
+  let landing = 0;
+
+  const view = { spin: 0, tilt: 0.18, zoom: 3.1, targetZoom: 3.1, auto: true };
+  let pending = null;
+
+  /* ---------------- текстуры ---------------- */
+
+  function hex(n) { return '#' + (n & 0xffffff).toString(16).padStart(6, '0'); }
+
+  function seededRnd(key) {
+    let seed = 1;
+    for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) >>> 0;
+    return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  }
+
+  /** Многооктавный value-noise, замыкается по долготе. */
+  function noiseSampler(key) {
+    const rnd = seededRnd(key);
+    const fields = [4, 8, 16, 32, 64].map((s) => {
+      const gw = s * 2, gh = s;
+      const arr = new Float32Array(gw * gh);
+      for (let i = 0; i < arr.length; i++) arr[i] = rnd();
+      return { gw, gh, arr };
+    });
+    const smooth = (t) => t * t * (3 - 2 * t);
+    const at = (f, x, y) => f.arr[y * f.gw + ((x % f.gw) + f.gw) % f.gw];
+    return (u, v) => {
+      let sum = 0, norm = 0, amp = 0.56;
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i];
+        const fx = u * f.gw, fy = v * (f.gh - 1);
+        const x0 = Math.floor(fx), y0 = Math.floor(fy);
+        const tx = smooth(fx - x0), ty = smooth(fy - y0);
+        const y1 = Math.min(f.gh - 1, y0 + 1);
+        const a = at(f, x0, y0) * (1 - tx) + at(f, x0 + 1, y0) * tx;
+        const b = at(f, x0, y1) * (1 - tx) + at(f, x0 + 1, y1) * tx;
+        sum += (a * (1 - ty) + b * ty) * amp;
+        norm += amp;
+        amp *= 0.52;
+      }
+      return sum / norm;
+    };
+  }
+
+  function rgb(n) { return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  /** Процедурная карта планеты: шум по палитре и весам рельефа. */
+  function planetTexture(def) {
+    const W = 768, H = 384;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const pal = def.pal;
+
+    const height = noiseSampler(def.id + '|h');
+    const detail = noiseSampler(def.id + '|d');
+    const tintN = noiseSampler(def.id + '|t');
+
+    // взвешенный список цветов суши
+    const keys = Object.keys(def.weights).filter((k) => pal[k] && k !== 'ocean');
+    const total = keys.reduce((a, k) => a + def.weights[k], 0) || 1;
+    const landPal = keys.map((k) => ({ k, w: def.weights[k] / total, rgb: rgb(pal[k][0]), rgb2: rgb(pal[k][1]) }));
+    const pickLand = (t) => {
+      let acc = 0;
+      for (let i = 0; i < landPal.length; i++) {
+        acc += landPal[i].w;
+        if (t <= acc) return landPal[i];
+      }
+      return landPal[landPal.length - 1];
+    };
+
+    const oceanDeep = rgb(pal.ocean[1]);
+    const oceanShallow = rgb(pal.ocean[0]);
+    const ice = rgb(pal.ice[0]);
+    const iceDark = rgb(pal.ice[1]);
+    const seaLevel = def.water ? 0.54 : 0.0;
+    const hot = def.temp >= 285 || def.rad >= 50;
+
+    const img = g.createImageData(W, H);
+    const d = img.data;
+    for (let y = 0; y < H; y++) {
+      const v = y / (H - 1);
+      const lat = Math.abs(v - 0.5) * 2;
+      for (let x = 0; x < W; x++) {
+        const u = x / W;
+        const h = height(u, v);
+        const det = detail(u, v);
+        const tt = tintN(u, v);
+        let r, gg, b;
+
+        if (def.water && h < seaLevel) {
+          const k = Math.min(1, h / seaLevel);
+          r = oceanDeep[0] + (oceanShallow[0] - oceanDeep[0]) * k;
+          gg = oceanDeep[1] + (oceanShallow[1] - oceanDeep[1]) * k;
+          b = oceanDeep[2] + (oceanShallow[2] - oceanDeep[2]) * k;
+        } else {
+          const land = pickLand(tt);
+          // высота над уровнем моря: светлее к «горам»
+          const up = def.water ? Math.min(1, (h - seaLevel) / (1 - seaLevel)) : h;
+          const mix = 0.1 + up * 0.62;
+          r = land.rgb2[0] + (land.rgb[0] - land.rgb2[0]) * mix;
+          gg = land.rgb2[1] + (land.rgb[1] - land.rgb2[1]) * mix;
+          b = land.rgb2[2] + (land.rgb[2] - land.rgb2[2]) * mix;
+          const shade = 0.72 + det * 0.3;
+          r *= shade; gg *= shade; b *= shade;
+        }
+
+        // полярные шапки
+        const iceEdge = hot ? 0.93 : 0.74;
+        if (lat > iceEdge) {
+          const k = Math.min(1, (lat - iceEdge) / (1 - iceEdge));
+          const ic = k > 0.5 ? ice : iceDark;
+          r = r + (ic[0] - r) * k;
+          gg = gg + (ic[1] - gg) * k;
+          b = b + (ic[2] - b) * k;
+        }
+
+        // раскалённые жилы у горячих миров
+        if (hot && h > 0.42) {
+          const vein = Math.abs(Math.sin((u * 11 + tt * 2.4 + det * 1.6) * Math.PI * 2));
+          if (vein < 0.11) {
+            const glowK = 1 - vein / 0.11;
+            r = r + (255 - r) * glowK;
+            gg = gg + (120 + det * 80 - gg) * glowK;
+            b = b + (40 - b) * glowK;
+          }
+        }
+
+        const o = (y * W + x) * 4;
+        d[o] = Math.max(0, Math.min(255, r));
+        d[o + 1] = Math.max(0, Math.min(255, gg));
+        d[o + 2] = Math.max(0, Math.min(255, b));
+        d[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+
+    const tex = new T.CanvasTexture(c);
+    tex.wrapS = T.RepeatWrapping;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  /** Полупрозрачные облака: только у миров с атмосферой. */
+  function cloudTexture(def) {
+    const W = 1024, H = 512;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const rnd = seededRnd(def.id + '|clouds');
+    const n = Math.round(10 + (def.atmo || 0) * 12);
+    for (let i = 0; i < n; i++) {
+      const cx = rnd() * W, cy = H * (0.1 + rnd() * 0.8), r = 40 + rnd() * 120;
+      for (let j = 0; j < 6; j++) {
+        const x = cx + (rnd() - 0.5) * r * 1.8;
+        const y = cy + (rnd() - 0.5) * r * 0.7;
+        const rr = r * (0.3 + rnd() * 0.6);
+        const grd = g.createRadialGradient(x, y, 0, x, y, rr);
+        grd.addColorStop(0, 'rgba(255,255,255,' + (0.30 + rnd() * 0.3).toFixed(2) + ')');
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd;
+        g.beginPath();
+        g.arc(x, y, rr, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.wrapS = T.RepeatWrapping;
+    return tex;
+  }
+
+  function glowTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.25, 'rgba(255,255,255,0.7)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    return new T.CanvasTexture(c);
+  }
+
+  /* ---------------- сцена ---------------- */
+
+  function buildScene() {
+    scene = new T.Scene();
+    scene.background = new T.Color(0x03040a);
+    cam = new T.PerspectiveCamera(46, 1, 0.1, 200);
+    cam.position.set(0, 0.4, view.zoom);
+
+    renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(2, root.devicePixelRatio || 1));
+    renderer.outputEncoding = T.sRGBEncoding;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+
+    scene.add(new T.AmbientLight(0x334466, 0.28));
+    const key = new T.DirectionalLight(0xfff4e2, 1.35);
+    key.position.set(4.2, 1.8, 1.1);
+    scene.add(key);
+    const rim = new T.DirectionalLight(0x5f8fff, 0.7);
+    rim.position.set(-3, -1.4, -2);
+    scene.add(rim);
+
+    // звёзды
+    const sg = new T.BufferGeometry();
+    const N = 1400;
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      const r = 60 + Math.random() * 60;
+      pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
+      pos[i * 3 + 1] = Math.cos(b) * r;
+      pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+    }
+    sg.setAttribute('position', new T.BufferAttribute(pos, 3));
+    stars = new T.Points(sg, new T.PointsMaterial({ color: 0xdfeaff, size: 0.32, sizeAttenuation: true, transparent: true, opacity: 0.9 }));
+    scene.add(stars);
+
+    sun = new T.Sprite(new T.SpriteMaterial({
+      map: glowTexture(), color: 0xfff0d0, transparent: true, blending: T.AdditiveBlending, depthWrite: false
+    }));
+    sun.scale.set(9, 9, 1);
+    sun.position.set(22, 12, -26);
+    scene.add(sun);
+  }
+
+  function buildPlanet(def) {
+    const group = new T.Group();
+    scene.add(group);
+
+    const tex = planetTexture(def);
+    const hot = def.temp >= 285 || def.rad >= 50;
+    const mat = new T.MeshStandardMaterial({
+      map: tex, roughness: 0.86, metalness: 0.05,
+      emissive: new T.Color(hot ? 0x8a2a00 : 0x000000),
+      emissiveMap: hot ? tex : null,
+      emissiveIntensity: hot ? 0.5 : 0
+    });
+    planet = new T.Mesh(new T.SphereGeometry(1, 96, 64), mat);
+    group.add(planet);
+
+    if ((def.atmo || 0) > 0) {
+      clouds = new T.Mesh(
+        new T.SphereGeometry(1.012, 64, 40),
+        new T.MeshStandardMaterial({
+          map: cloudTexture(def), transparent: true, opacity: 0.55,
+          roughness: 1, metalness: 0, depthWrite: false
+        })
+      );
+      group.add(clouds);
+    }
+
+    const glow = (def.sky && def.sky.glow) || 0x59e0ff;
+    atmo = new T.Mesh(
+      new T.SphereGeometry(1.055, 48, 32),
+      new T.MeshBasicMaterial({
+        color: glow, transparent: true, opacity: (def.atmo || 0) === 0 ? 0.06 : 0.16,
+        side: T.BackSide, blending: T.AdditiveBlending, depthWrite: false
+      })
+    );
+    group.add(atmo);
+
+    // Кольца — у части миров (газовые/ледяные).
+    const hasRing = def.id === 'gliese' || def.id === 'hd40307' || def.id === 'wolf';
+    if (hasRing) {
+      ring = new T.Mesh(
+        new T.RingGeometry(1.42, 2.15, 128, 1),
+        new T.MeshBasicMaterial({
+          color: 0xc9d8ff, transparent: true, opacity: 0.22,
+          side: T.DoubleSide, depthWrite: false
+        })
+      );
+      ring.rotation.x = Math.PI / 2.15;
+      ring.rotation.z = 0.22;
+      group.add(ring);
+    }
+
+    // Луна: маленький серый шар на орбите.
+    moon = new T.Mesh(
+      new T.SphereGeometry(0.075, 24, 16),
+      new T.MeshStandardMaterial({ color: 0xbfc4cc, roughness: 1, metalness: 0 })
+    );
+    group.add(moon);
+
+    group.rotation.z = view.tilt;
+    return group;
+  }
+
+  function clearPlanet() {
+    if (!scene) return;
+    for (let i = scene.children.length - 1; i >= 0; i--) {
+      const o = scene.children[i];
+      if (o.isLight || o === stars || o === sun) continue;
+      scene.remove(o);
+      o.traverse((m) => {
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) {
+          if (m.material.map) m.material.map.dispose();
+          m.material.dispose();
+        }
+      });
+    }
+    planet = clouds = atmo = ring = moon = null;
+  }
+
+  /* ---------------- экран ---------------- */
+
+  function buildScreen() {
+    screenEl = document.getElementById('screen-orbit');
+    if (!screenEl) return;
+    screenEl.innerHTML = `
+      <canvas id="orbitCanvas"></canvas>
+      <div class="orb-hud">
+        <div class="orb-card" id="orbCard"></div>
+        <div class="orb-actions">
+          <button class="btn-primary" id="orbLand">🛬 Высадиться</button>
+          <button class="btn-ghost" id="orbBack">↩ К перелёту</button>
+          <div class="orb-hint">Тяни мышью или пальцем — вращение · колесо / пинч — зум</div>
+        </div>
+      </div>
+      <div class="orb-fade" id="orbFade"></div>
+    `;
+    canvas = document.getElementById('orbitCanvas');
+    document.getElementById('orbLand').onclick = () => { if (SF.game.audio) SF.game.audio.click(); doLand(); };
+    document.getElementById('orbBack').onclick = () => {
+      if (SF.game.audio) SF.game.audio.click();
+      const p = pending;
+      close();
+      if (p && SF.flight) SF.flight.open(p.id, p.opts);
+    };
+    bindInput();
+  }
+
+  function paintCard(def) {
+    const card = document.getElementById('orbCard');
+    if (!card) return;
+    const bar = (v, max) => '<i style="width:' + Math.max(4, Math.min(100, (v / max) * 100)).toFixed(0) + '%"></i>';
+    const res = def.res || {};
+    card.innerHTML = `
+      <div class="orb-title">
+        <span class="orb-icon">${def.icon || '🪐'}</span>
+        <div><b>${def.name}</b><small>${def.tag || ''}</small></div>
+      </div>
+      <div class="orb-row"><span>Атмосфера</span><div class="orb-bar">${bar(def.atmo || 0, 4)}</div><em>${def.atmo || 0}/4</em></div>
+      <div class="orb-row"><span>Температура</span><div class="orb-bar hot">${bar(Math.max(0, (def.temp || 0) - 220), 100)}</div><em>${def.temp || 0}K</em></div>
+      <div class="orb-row"><span>Радиация</span><div class="orb-bar rad">${bar(def.rad || 0, 100)}</div><em>${def.rad || 0}</em></div>
+      <div class="orb-row"><span>Гравитация</span><div class="orb-bar">${bar(def.grav || 1, 2)}</div><em>${(def.grav || 1).toFixed(1)}g</em></div>
+      <p class="orb-desc">${def.desc || ''}</p>
+      <div class="orb-res">
+        <span>⛓ ${res.metal || 0}</span>
+        <span>🌿 ${res.bio || 0}</span>
+        <span>💎 ${res.rare || 0}</span>
+      </div>`;
+  }
+
+  /* ---------------- ввод ---------------- */
+
+  let drag = null;
+  let pinch = 0;
+
+  function onDown(e) {
+    drag = { x: e.clientX, y: e.clientY };
+    view.auto = false;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+  }
+  function onMove(e) {
+    if (drag) {
+      view.spin += (e.clientX - drag.x) * 0.006;
+      view.tilt = Math.max(-0.9, Math.min(0.9, view.tilt + (e.clientY - drag.y) * 0.004));
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    }
+  }
+  function onUp(e) {
+    drag = null;
+    if (e && e.pointerId !== undefined) {
+      try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    }
+    clearTimeout(view.idle);
+    view.idle = setTimeout(() => { view.auto = true; }, 2600);
+  }
+  function onWheel(e) {
+    e.preventDefault();
+    view.targetZoom = Math.max(1.45, Math.min(6.5, view.targetZoom * (e.deltaY > 0 ? 1.1 : 0.9)));
+  }
+
+  function bindInput() {
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (pinch) view.targetZoom = Math.max(1.45, Math.min(6.5, view.targetZoom * (pinch / d)));
+        pinch = d;
+      }
+    }, { passive: true });
+    canvas.addEventListener('touchend', () => { pinch = 0; });
+  }
+
+  /* ---------------- цикл ---------------- */
+
+  function resize() {
+    if (!renderer) return;
+    const w = root.innerWidth, h = root.innerHeight;
+    renderer.setSize(w, h, false);
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+  }
+
+  function loop(now) {
+    if (!running) return;
+    raf = root.requestAnimationFrame(loop);
+    const rawDt = lastT ? (now - lastT) / 1000 : 0.016;
+    const dt = Math.min(0.05, rawDt);
+    lastT = now;
+
+    if (view.auto) view.spin += dt * 0.06;
+    view.zoom += (view.targetZoom - view.zoom) * Math.min(1, dt * 5);
+    if (planet) {
+      planet.parent.rotation.y = view.spin;
+      planet.parent.rotation.z = view.tilt;
+      planet.rotation.y = 0;
+    }
+    if (clouds) clouds.rotation.y += dt * 0.012;
+    if (ring) ring.rotation.z += dt * 0.02;
+    if (moon) {
+      const a = now * 0.00016;
+      moon.position.set(Math.cos(a) * 4.6, Math.sin(a * 0.7) * 1.1, Math.sin(a) * 4.6);
+      moon.visible = moon.position.z < 2.2;   // не подлетаем к камере вплотную
+    }
+    if (stars) stars.rotation.y += dt * 0.004;
+
+    if (landing > 0) {
+      landing += Math.min(0.12, rawDt);
+      const k = Math.min(1, landing / 1.05);
+      view.zoom = view.zoom + (1.18 - view.zoom) * Math.min(1, dt * 3.2);
+      cam.position.z = view.zoom;
+      cam.position.y = 0.4 * (1 - k);
+      const fade = document.getElementById('orbFade');
+      if (fade) fade.style.opacity = String(Math.min(1, Math.max(0, (k - 0.45) / 0.45)));
+      if (k >= 1) {
+        const p = pending;
+        running = false;
+        root.cancelAnimationFrame(raf);
+        if (p) SF.game.landFromFlight(p.id, p.cargo, p.opts);
+        return;
+      }
+    } else {
+      cam.position.z = view.zoom;
+      cam.lookAt(0, 0, 0);
+    }
+
+    renderer.render(scene, cam);
+  }
+
+  /* ---------------- открытие/закрытие ---------------- */
+
+  function open(planetId, cargo, opts) {
+    if (!T) { SF.ui.toast('Three.js не загрузился', 'warn'); return; }
+    const def = (SF.PLANETS || []).find((p) => p.id === planetId) || (SF.PLANETS || [])[0];
+    if (!def) return;
+    pending = { id: planetId, cargo: cargo || {}, opts: opts || {} };
+    if (!screenEl) buildScreen();
+    if (!screenEl) return;
+    SF.ui.showScreen('orbit');
+    if (!scene) buildScene();
+    clearPlanet();
+    buildPlanet(def);
+    paintCard(def);
+    const fade = document.getElementById('orbFade');
+    if (fade) fade.style.opacity = '0';
+
+    view.spin = 0.6;
+    view.tilt = 0.18;
+    view.zoom = 4.4;
+    view.targetZoom = 3.1;
+    view.auto = true;
+    landing = 0;
+
+    resize();
+    running = true;
+    lastT = 0;
+    root.cancelAnimationFrame(raf);
+    raf = root.requestAnimationFrame(loop);
+    if (SF.game.audio && SF.game.audio.arrive) SF.game.audio.arrive();
+  }
+
+  function doLand() {
+    if (landing > 0) return;
+    landing = 0.0001;
+    view.auto = false;
+  }
+
+  function close() {
+    running = false;
+    landing = 0;
+    root.cancelAnimationFrame(raf);
+    raf = 0;
+    pending = null;
+    const fade = document.getElementById('orbFade');
+    if (fade) fade.style.opacity = '0';
+  }
+
+  function isOpen() { return running; }
+
+  SF.orbit = {
+    open, close, isOpen, resize,
+    debug: () => ({ running, landing, raf, spin: view.spin, zoom: view.zoom, pending: !!pending })
+  };
 })(window);
 
 </script>
@@ -8902,7 +9716,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       SF.game.audio.click();
       const cargo = { metal: run.cargo.metal, bio: run.cargo.bio, sci: run.cargo.sci, crystals: run.gems };
       close();
-      SF.game.landFromFlight(planetId, cargo, opts);
+      if (SF.orbit) SF.orbit.open(planetId, cargo, opts);
+      else SF.game.landFromFlight(planetId, cargo, opts);
     };
     document.getElementById('flyAgain').onclick = () => {
       SF.game.audio.click();
@@ -9243,8 +10058,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.render3d.setAttackTargets(st, acts.indexOf('attack') >= 0 ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
     if (focus) {
-      const w = H.worldPos(unit.col, unit.row);
-      SF.camera.focusOn(w.x, w.z);
+      SF.render3d.focusTile(unit.col, unit.row);
     }
   }
 
@@ -9602,8 +10416,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             || (act.col !== undefined ? { col: act.col, row: act.row } : (f.colony || f.ship));
 
         if (followAI && focusTile) {
-          const w = H.worldPos(focusTile.col, focusTile.row);
-          SF.camera.focusOn(w.x, w.z);
+          SF.render3d.focusTile(focusTile.col, focusTile.row);
           peekAround(st, focusTile.col, focusTile.row, 3);
           SF.ui.setAIBanner(true, f.name);
           await delay(CONFIG.AI_FOCUS_DELAY);
@@ -9653,8 +10466,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (SF.ui.raidAlert) SF.ui.raidAlert(st, threats);
     if (threats.length) audio.alarm();
     if (followAI) {
-      const w = H.worldPos(st.ship.col, st.ship.row);
-      SF.camera.focusOn(w.x, w.z);
+      SF.render3d.focusTile(st.ship.col, st.ship.row);
     }
     st.aiBusy = false;
     SF.ui.setAIBanner(false);
@@ -9751,8 +10563,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   function showScreen(name) {
     // Любой переход с экрана полёта гасит его игровой цикл.
     if (name !== 'flight' && SF.flight && SF.flight.isOpen()) SF.flight.close();
+    if (name !== 'orbit' && SF.orbit && SF.orbit.isOpen()) SF.orbit.close();
     currentScreen = name;
-    ['galaxy', 'mission', 'flight', 'result'].forEach((s) => {
+    ['galaxy', 'mission', 'flight', 'orbit', 'result'].forEach((s) => {
       const el = $('screen-' + s);
       if (el) el.classList.toggle('active', s === name);
     });
@@ -10115,7 +10928,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (rivalShip && fog === 2) rivalHtml += `<div class="tp-sec" style="color:${rivalShip.css}">🚀 КОРАБЛЬ «${rivalShip.short.toUpperCase()}»</div>`;
 
     rp.innerHTML = `
-      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
+      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>сектор ${tile.col + 1}${fog === 0 ? ' · не разведано' : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
       ${improveHtml}
@@ -10243,7 +11056,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     rp.innerHTML = `
       <div class="tp-head"><span>🏘</span>
-        <div><b>Поселение</b><small>гекс ${o.col}, ${o.row}${tile ? ' · ' + SF.TILES[tile.type].name : ''}</small></div>
+        <div><b>Поселение</b><small>сектор ${o.col + 1}${tile ? ' · ' + SF.TILES[tile.type].name : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
         <div class="op-stats">
@@ -10390,7 +11203,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     rp.innerHTML = `
       <div class="tp-head"><span>${U.icon}</span>
-        <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
+        <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · сектор ${unit.col + 1}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">${hpBlock}${body}</div>`;
     rp.classList.add('on');
@@ -10597,7 +11410,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     modal.innerHTML = `
       <div class="modal-card roulette-card">
         <div class="modal-head"><h3>🎰 АНОМАЛИЯ</h3>
-          <span class="sci-pill">гекс ${tile.col}, ${tile.row}</span></div>
+          <span class="sci-pill">сектор ${tile.col + 1}</span></div>
         <p class="modal-sub">Сканер поймал сигнал. Крутите — что найдёте, то ваше.</p>
         <div class="rw-wrap">
           <div class="rw-pointer">▼</div>
@@ -10702,7 +11515,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '2.3';
+  const VERSION = '3.0';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -10739,7 +11552,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.3.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-3.0.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -11607,6 +12420,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     try {
       SF.render3d.init(canvas);
       if (SF.settings) SF.settings.apply();
+      SF.camera.setMode('space');
       SF.camera.setBounds({ x: SF.CONFIG.COLS * 0.84, z: SF.CONFIG.ROWS * 0.69 });
 
       SF.camera.onTapTile((x, y) => {

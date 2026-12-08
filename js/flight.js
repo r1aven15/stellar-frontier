@@ -861,7 +861,8 @@
       SF.game.audio.click();
       const cargo = { metal: run.cargo.metal, bio: run.cargo.bio, sci: run.cargo.sci, crystals: run.gems };
       close();
-      SF.game.landFromFlight(planetId, cargo, opts);
+      if (SF.orbit) SF.orbit.open(planetId, cargo, opts);
+      else SF.game.landFromFlight(planetId, cargo, opts);
     };
     document.getElementById('flyAgain').onclick = () => {
       SF.game.audio.click();

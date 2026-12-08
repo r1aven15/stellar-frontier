@@ -20,6 +20,16 @@
   // Половина размеров карты в мировых единицах — панорама не уходит в пустоту.
   let mapHalfX = 11.7, mapHalfZ = 8.3;
   let onTap = null;
+  let viewMode = 'globe';   // 'globe' — камера вокруг планеты, 'space' — галактика
+
+  function setMode(m) {
+    viewMode = m === 'space' ? 'space' : 'globe';
+    stopInertia();
+  }
+
+  function globeR() {
+    return (SF.hex && SF.hex.GLOBE) ? SF.hex.GLOBE.R : 6;
+  }
 
   function init(canvas) {
     canvasEl = canvas;
@@ -42,11 +52,22 @@
     mapHalfX = v.x; mapHalfZ = v.z;
   }
 
-  function focusOn(x, z, instant) {
+  /** Навести камеру на точку мира (x, y, z) — на глобусе это точка на поверхности. */
+  function focusOn(x, y, z, instant) {
+    if (typeof z === 'boolean') { instant = z; z = 0; }      // старый вызов (x, z, instant)
+    if (y === undefined) y = 0;
     stopInertia();
-    targetDst.set(x, 0, z);
-    if (camera) clampTarget();
+    targetDst.set(x, y, z || 0);
+    if (viewMode === 'globe') projectToGlobe(targetDst);
     if (instant) target.copy(targetDst);
+  }
+
+  /** Прижать точку к поверхности планеты. */
+  function projectToGlobe(v) {
+    const R = globeR();
+    const l = v.length();
+    if (l < 1e-4) { v.set(0, R, 0); return; }
+    v.multiplyScalar(R / l);
   }
 
   /** В портретной ориентации отодвигаем камеру, иначе видно слишком мало карты. */
@@ -55,15 +76,36 @@
     return Math.min(1.8, Math.pow(1 / camera.aspect, 0.55));
   }
 
+  /** На вертикальном экране шар должен влезать по ширине — иначе он обрезан. */
+  function globeFit() {
+    if (!camera || camera.aspect >= 1) return 1;
+    const R = globeR();
+    const vfov = camera.fov * Math.PI / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    const need = R + (R * 1.06) / Math.sin(Math.min(vfov, hfov) / 2);
+    return Math.max(1, Math.min(2.1, need / (R * 3.2)));
+  }
+
+  const _aim = new THREE.Vector3();
+
   function apply() {
-    const d = cur.dist * aspectFactor();
+    const d = cur.dist * (viewMode === 'globe' ? globeFit() : aspectFactor());
     const cp = Math.cos(cur.pitch), sp = Math.sin(cur.pitch);
     camera.position.set(
       target.x + Math.cos(cur.yaw) * d * cp,
       target.y + d * sp,
       target.z + Math.sin(cur.yaw) * d * cp
     );
-    camera.lookAt(target);
+    if (viewMode === 'globe') {
+      // Чем дальше камера, тем сильнее смотрим на центр планеты: шар остаётся
+      // в кадре, а вблизи взгляд всё равно приходится на выбранный гекс.
+      const R = globeR();
+      const k = Math.max(0, Math.min(0.82, (d - R * 1.25) / (R * 2.4)));
+      _aim.copy(target).multiplyScalar(1 - k);
+      camera.lookAt(_aim);
+    } else {
+      camera.lookAt(target);
+    }
   }
 
   function update(dt) {
@@ -99,8 +141,15 @@
   let shakeAmt = 0;
   function shake(v) { shakeAmt = Math.max(shakeAmt, v || 0.4); }
 
+  function distRange() {
+    if (viewMode !== 'globe') return [CONFIG.CAM_MIN_DIST, CONFIG.CAM_MAX_DIST];
+    const R = globeR();
+    return [R * 1.05, R * 6.5];
+  }
+
   function zoomBy(factor) {
-    dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dst.dist * factor));
+    const [lo, hi] = distRange();
+    dst.dist = Math.max(lo, Math.min(hi, dst.dist * factor));
   }
 
   /** Сколько мировых единиц приходится на один пиксель экрана. */
@@ -126,6 +175,7 @@
   }
 
   function clampTarget() {
+    if (viewMode === 'globe') { projectToGlobe(targetDst); return; }
     const l = limits();
     targetDst.x = Math.max(-l.x, Math.min(l.x, targetDst.x));
     targetDst.z = Math.max(-l.z, Math.min(l.z, targetDst.z));
@@ -138,6 +188,23 @@
 
   function panPixels(dx, dy) {
     const wpp = worldPerPixel() * CONFIG.PAN_SPEED;
+    if (viewMode === 'globe' && camera) {
+      const n = targetDst.clone().normalize();
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const upv = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const r = right.addScaledVector(n, -right.dot(n));
+      if (r.lengthSq() < 1e-6) r.set(1, 0, 0);
+      r.normalize();
+      const u = upv.addScaledVector(n, -upv.dot(n));
+      if (u.lengthSq() < 1e-6) u.set(0, 0, 1);
+      u.normalize();
+      targetDst
+        .addScaledVector(r, -dx * wpp)
+        .addScaledVector(u, dy * wpp);
+      projectToGlobe(targetDst);
+      target.copy(targetDst);
+      return;
+    }
     const cosY = Math.cos(dst.yaw), sinY = Math.sin(dst.yaw);
     // По вертикали плоскость наклонена — чтобы палец «держал» гекс, делим на sin наклона.
     const kY = 0.74 / Math.max(0.45, Math.sin(Math.max(0.3, cur.pitch)));
@@ -269,12 +336,13 @@
 
   function setView(pitch, dist) {
     dst.pitch = Math.max(CONFIG.CAM_PITCH_MIN, Math.min(CONFIG.CAM_PITCH_MAX, pitch));
-    dst.dist = Math.max(CONFIG.CAM_MIN_DIST, Math.min(CONFIG.CAM_MAX_DIST, dist));
+    const [lo, hi] = distRange();
+    dst.dist = Math.max(lo, Math.min(hi, dist));
   }
 
   SF.camera = {
     init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile, shake,
-    raycasterFrom, setView,
+    raycasterFrom, setView, setMode, projectToGlobe,
     get camera() { return camera; },
     get yaw() { return cur.yaw; },
     get dist() { return cur.dist; }

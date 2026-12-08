@@ -122,12 +122,33 @@
   /* ================= аномалии и рулетка ================= */
 
   /** Раскидать по карте гексы-аномалии (рулетка при наступании). */
+  /** Точки старта ИИ: далеко от игрока и равномерно по планете. */
+  function factionSpots(state, cc, cr) {
+    const out = [];
+    const far = [];
+    for (let i = 0; i < state.tiles.length; i++) {
+      const d = H.distance({ col: i, row: 0 }, { col: cc, row: cr });
+      if (d >= 6) far.push({ col: i, row: 0, d });
+    }
+    far.sort((a, b) => b.d - a.d);
+    for (let i = 0; i < far.length && out.length < 4; i++) {
+      const p = far[i];
+      if (out.every((q) => H.distance(q, p) >= 4)) out.push({ col: p.col, row: 0 });
+    }
+    let k = 0;
+    while (out.length < 4 && state.tiles.length) {
+      const c = (cc + 37 * (++k)) % state.tiles.length;
+      if (out.every((q) => q.col !== c)) out.push({ col: c, row: 0 });
+    }
+    return out;
+  }
+
   function spawnAnomalies(state) {
     const n = 8;
     let placed = 0, guard = 0;
     while (placed < n && guard++ < 600) {
-      const col = 1 + Math.floor(Math.random() * (CONFIG.COLS - 2));
-      const row = 1 + Math.floor(Math.random() * (CONFIG.ROWS - 2));
+      const col = Math.floor(Math.random() * CONFIG.COLS);
+      const row = 0;
       const t = tileAt(state, col, row);
       if (!t || !TILES[t.type].walk || t.reward) continue;
       if (H.distance(t, state.ship) < 2) continue;
@@ -350,11 +371,8 @@
 
     state.planet.water = tiles.filter((t) => t.type === 'ocean').length;
 
-    // ИИ-фракции: корабли на дальних краях карты.
-    const corners = [
-      { col: 1, row: 1 }, { col: CONFIG.COLS - 2, row: CONFIG.ROWS - 2 },
-      { col: CONFIG.COLS - 2, row: 1 }, { col: 1, row: CONFIG.ROWS - 2 }
-    ];
+    // ИИ-фракции: корабли подальше от высадки и врозь друг от друга.
+    const corners = factionSpots(state, cc, cr);
     for (let i = 0; i < Math.min(CONFIG.AI_COUNT, FACTIONS.length); i++) {
       const f = FACTIONS[i];
       const spot = corners[i % corners.length];
@@ -1562,7 +1580,7 @@
   function save(state) {
     try {
       const data = {
-        v: 2,
+        v: 3,
         galaxy: state.galaxy,
         mission: state.screen === 'mission' ? state : (state.pendingMission || null),
         screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
@@ -1576,7 +1594,9 @@
       const raw = root.localStorage.getItem(CONFIG.SAVE_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw);
-      if (!data || data.v !== 2) return null;
+      // Сейв другой раскладки (плоская карта ↔ глобус) несовместим — начинаем заново.
+      if (!data || data.v !== 3) return null;
+      if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return null;
       return data;
     } catch (e) { return null; }
   }

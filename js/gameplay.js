@@ -319,8 +319,7 @@
     SF.render3d.setAttackTargets(st, acts.indexOf('attack') >= 0 ? SF.state.attackTargets(st, unit) : []);
     SF.ui.showUnitPanel(st, unit);
     if (focus) {
-      const w = H.worldPos(unit.col, unit.row);
-      SF.camera.focusOn(w.x, w.z);
+      SF.render3d.focusTile(unit.col, unit.row);
     }
   }
 
@@ -678,8 +677,7 @@
             || (act.col !== undefined ? { col: act.col, row: act.row } : (f.colony || f.ship));
 
         if (followAI && focusTile) {
-          const w = H.worldPos(focusTile.col, focusTile.row);
-          SF.camera.focusOn(w.x, w.z);
+          SF.render3d.focusTile(focusTile.col, focusTile.row);
           peekAround(st, focusTile.col, focusTile.row, 3);
           SF.ui.setAIBanner(true, f.name);
           await delay(CONFIG.AI_FOCUS_DELAY);
@@ -729,8 +727,7 @@
     if (SF.ui.raidAlert) SF.ui.raidAlert(st, threats);
     if (threats.length) audio.alarm();
     if (followAI) {
-      const w = H.worldPos(st.ship.col, st.ship.row);
-      SF.camera.focusOn(w.x, w.z);
+      SF.render3d.focusTile(st.ship.col, st.ship.row);
     }
     st.aiBusy = false;
     SF.ui.setAIBanner(false);

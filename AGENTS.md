@@ -164,3 +164,20 @@ EOF
   при смене планеты (`nebulaKey`); `buildAtmoHalo()` — аддитивное кольцо по кромке планеты;
   `buildAtmosphere()` — оболочка-свечение; `sunGlow`/`skyPlanet`/`skyMoon` — панорама.
 - Камера: far-плоскость 900, иначе небула и звёзды обрезаются.
+
+## Глобус (v3.0) — не ломать
+
+- `js/hex.js`: геодезический шар из икосаэдра, `CONFIG.GLOBE_SUB = 2` → `GLOBE.N = 162`.
+  `col` = индекс вершины, `row` всегда `0`; `CONFIG.COLS = GLOBE.N`, `CONFIG.ROWS = 1`.
+  Соседи и расстояния — по графу рёбер (`neighbors`, `distance`), плоских формул куба больше нет.
+- Экспорт: `worldPos(col,row)` (точка на сфере), `globeCenter(col)` (единичная нормаль),
+  `globeCorners(col)` (углы в касательной плоскости), `planePos`, `domeY`, `isGlobe()`.
+- `render3d.js`: `tileBaseY`/`tileTopY` — высота над поверхностью, `writeTileVerts` проецирует
+  вершины на сферу, `tilePoint(col,h)` — точка на радиусе `R+h`, `placeOnTile(obj,tile,h)` ставит
+  объект и разворачивает его по нормали (`quaternion.setFromUnitVectors(UP, normal)`).
+  Все юниты/корабли/колонии/турели/улучшения/награды/частицы идут через эти хелперы.
+- `camera.js`: режимы `globe` (камера вокруг шара, панорама по касательной, `focusOn(x,y,z)`)
+  и `space` (экран галактики, старые плоские границы). `setMode()` вызывается из `showGalaxy`/`showMission`.
+- `js/orbit.js`: экран `#screen-orbit` (своя сцена + рендерер), открывается из `flight.js` после
+  прибытия, «Высадиться» → `SF.game.landFromFlight`. Текстура планеты — value-noise по палитре мира.
+- Сейв: `v: 3`; сейв с другим числом тайлов отбрасывается (плоская карта ↔ глобус несовместимы).

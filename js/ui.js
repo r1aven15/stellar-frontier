@@ -29,8 +29,9 @@
   function showScreen(name) {
     // Любой переход с экрана полёта гасит его игровой цикл.
     if (name !== 'flight' && SF.flight && SF.flight.isOpen()) SF.flight.close();
+    if (name !== 'orbit' && SF.orbit && SF.orbit.isOpen()) SF.orbit.close();
     currentScreen = name;
-    ['galaxy', 'mission', 'flight', 'result'].forEach((s) => {
+    ['galaxy', 'mission', 'flight', 'orbit', 'result'].forEach((s) => {
       const el = $('screen-' + s);
       if (el) el.classList.toggle('active', s === name);
     });
@@ -393,7 +394,7 @@
     if (rivalShip && fog === 2) rivalHtml += `<div class="tp-sec" style="color:${rivalShip.css}">🚀 КОРАБЛЬ «${rivalShip.short.toUpperCase()}»</div>`;
 
     rp.innerHTML = `
-      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>${tile.col}, ${tile.row}${fog === 0 ? ' · не разведано' : ''}</small></div>
+      <div class="tp-head"><span>${def.icon}</span><div><b>${def.name}</b><small>сектор ${tile.col + 1}${fog === 0 ? ' · не разведано' : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
       ${improveHtml}
@@ -521,7 +522,7 @@
 
     rp.innerHTML = `
       <div class="tp-head"><span>🏘</span>
-        <div><b>Поселение</b><small>гекс ${o.col}, ${o.row}${tile ? ' · ' + SF.TILES[tile.type].name : ''}</small></div>
+        <div><b>Поселение</b><small>сектор ${o.col + 1}${tile ? ' · ' + SF.TILES[tile.type].name : ''}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
         <div class="op-stats">
@@ -668,7 +669,7 @@
 
     rp.innerHTML = `
       <div class="tp-head"><span>${U.icon}</span>
-        <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · гекс ${unit.col}, ${unit.row}</small></div>
+        <div><b>${U.name}</b><small>ходов: ${unit.moves} / ${unit.maxMoves} · сектор ${unit.col + 1}</small></div>
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">${hpBlock}${body}</div>`;
     rp.classList.add('on');
@@ -875,7 +876,7 @@
     modal.innerHTML = `
       <div class="modal-card roulette-card">
         <div class="modal-head"><h3>🎰 АНОМАЛИЯ</h3>
-          <span class="sci-pill">гекс ${tile.col}, ${tile.row}</span></div>
+          <span class="sci-pill">сектор ${tile.col + 1}</span></div>
         <p class="modal-sub">Сканер поймал сигнал. Крутите — что найдёте, то ваше.</p>
         <div class="rw-wrap">
           <div class="rw-pointer">▼</div>
@@ -980,7 +981,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '2.3';
+  const VERSION = '3.0';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -1017,7 +1018,7 @@
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-2.3.0.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-3.0.0.apk', '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
