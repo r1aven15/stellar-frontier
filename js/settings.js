@@ -16,6 +16,7 @@
     music: 0.5,
     track: 'file',      // file | ambient | synth | custom | off
     muted: false,
+    tutorialDone: false,
     settingsVersion: 2
   };
 
@@ -250,6 +251,7 @@
 
   SF.settings = {
     get value() { return cur; },
+    get: (key) => cur[key],
     set, apply, resetAll, wipeProgress, open, DEFAULTS, KEY
   };
 
