@@ -90,14 +90,48 @@
   }
 
   /** Множители добычи: фракция × сложность. */
+  /** Предел запаса воды: база + водокачки. */
+  function waterCap(state) {
+    const W = SF.WATER;
+    const pumps = (state.colony && state.colony.buildings && state.colony.buildings.pump) || 0;
+    return W.capBase + pumps * W.capPerPump;
+  }
+
+  /** Сколько гексов с открытой водой на планете. */
+  function waterTiles(state) {
+    let n = 0;
+    (state.tiles || []).forEach((t) => { if (TILES[t.type] && TILES[t.type].water) n++; });
+    return n;
+  }
+
+  /** Сколько воды в ход нужно колонии на полив. */
+  function waterNeed(state) {
+    const W = SF.WATER;
+    const b = (state.colony && state.colony.buildings) || {};
+    return (b.farm || 0) * W.farmCost + (b.hydro || 0) * W.hydroCost;
+  }
+
   function ecoMul(state) {
     const f = factionMods(state);
     const d = diffOf(state);
+    const spec = state.colony && state.colony.spec && SF.COLONY_SPECS[state.colony.spec];
+    const sm = (spec && spec.mods) || {};
     return {
-      metal: (1 + (f.metal || 0)) * d.resMul,
-      bio: (1 + (f.bio || 0)) * d.resMul,
-      sci: (1 + (f.sci || 0)) * d.resMul
+      metal: Math.max(0.1, 1 + (f.metal || 0) + (sm.metal || 0)) * d.resMul,
+      bio: Math.max(0.1, 1 + (f.bio || 0) + (sm.bio || 0)) * d.resMul,
+      sci: Math.max(0.1, 1 + (f.sci || 0) + (sm.sci || 0)) * d.resMul
     };
+  }
+
+  /** Выбрать специализацию колонии (один раз за партию). */
+  function setColonySpec(state, key) {
+    if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
+    if (state.colony.spec) return { ok: false, message: 'Специализация уже выбрана' };
+    const S = SF.COLONY_SPECS[key];
+    if (!S) return { ok: false, message: 'Неизвестная специализация' };
+    state.colony.spec = key;
+    log(state, `🏛 Специализация колонии: ${S.name} — ${S.desc}`);
+    return { ok: true, message: `🏛 ${S.name}: ${S.desc}` };
   }
 
   /** Стоимость юнита с учётом скидки фракции. */
@@ -271,6 +305,22 @@
 
   /* ================= генерация планеты ================= */
 
+  /** Запас ресурса в гексе: сколько можно выкачать, прежде чем жила опустеет. */
+  const DEPOSIT_BASE = {
+    vein: 180, crater: 120, rock: 90, desert: 50,
+    biome: 140, toxic: 80, ice: 70
+  };
+
+  function makeDeposit(type, planet, rng) {
+    const base = DEPOSIT_BASE[type];
+    if (!base) return null;
+    const res = (type === 'biome' || type === 'toxic' || type === 'ice') ? 'bio' : 'metal';
+    const P = (SF.survey && SF.survey.profile) ? SF.survey.profile(planet) : { metal: 1, bio: 1 };
+    const mul = res === 'metal' ? P.metal : P.bio;
+    const max = Math.max(20, Math.round(base * mul * (0.85 + rng() * 0.3)));
+    return { res, left: max, max };
+  }
+
   function generateTiles(planet, seed) {
     const rng = makeRng(seed);
     // Ресурсы планеты правят раскладкой: жилы, биомы и скалы зависят от профиля.
@@ -281,11 +331,13 @@
         const type = pickWeighted(rng, weights);
         // Высоты задаются типом рельефа: соседи одного типа — идеально плоско.
         const elev = 0;
+        const dep = makeDeposit(type, planet, rng);
         tiles.push({
           col, row, type,
           elev,
           work: null,
           rich: +(0.82 + rng() * 0.36).toFixed(2),   // богатство залежи на гексе
+          dep,
           tint: 0.95 + rng() * 0.1
         });
       }
@@ -364,6 +416,8 @@
         bio: 30 + (reserve ? reserve.bio || 0 : 0),
         sci: reserve ? reserve.sci || 0 : 0
       },
+      water: def.water ? SF.WATER.startWet : SF.WATER.startDry,
+      waterMax: SF.WATER.capBase,
       techs: reserve && reserve.techs ? reserve.techs.slice() : [],
       factions: [],
       fog: new Array(tiles.length).fill(0),
@@ -380,6 +434,11 @@
       siteAggro: 1,      // множитель агрессии ИИ от площадки
       scanBonus: 0       // бонус обзора (высота площадки)
     };
+
+    // Стартовая площадка и окрестности уже осмотрены экипажем.
+    tiles.forEach((t) => {
+      if (H.distance({ col: cc, row: cr }, t) <= 2) t.seen = true;
+    });
 
     // Фракция, сложность и админ-режим берутся из галактики (или из opts).
     const G = (SF.game && SF.game.state && SF.game.state.galaxy) || {};
@@ -815,6 +874,7 @@
 
   /** Что даёт разработка жилы на этом гексе. */
   function mineYield(tile) {
+    if (tile && tile.dep && tile.dep.left <= 0) return null;
     const y = mineYieldBase(tile);
     if (!y) return y;
     const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
@@ -895,8 +955,7 @@
     }
     if (key === 'mine') {
       const y = t && mineYield(t);
-      if (!y) off('здесь нечего добывать');
-      else if ((t.mineLeft === undefined ? 3 : t.mineLeft) <= 0) off('жила истощена');
+      if (!y) off(t && t.dep && t.dep.left <= 0 ? 'залежь истощена' : 'здесь нечего добывать');
     }
     if (key === 'heal') {
       const hurtUnit = (state.units || []).some((u) => u !== unit && u.alive !== false
@@ -907,6 +966,11 @@
     if (key === 'green') {
       if (t && t.type === 'biome') off('здесь уже биом');
       if (t && !TILES[t.type].walk) off('океан не озеленить');
+      if ((state.water || 0) < SF.WATER.greenCost) off('нужно ' + SF.WATER.greenCost + ' 💧 на полив');
+    }
+    if (key === 'melt') {
+      if (!t || t.type !== 'ice') off('растапливать можно только лёд');
+      else if ((state.water || 0) >= waterCap(state)) off('запас воды уже полон');
     }
     if (key === 'fortify') {
       if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
@@ -941,17 +1005,27 @@
     if (key === 'mine') {
       const y = mineYield(t);
       state.res[y.res] = (state.res[y.res] || 0) + y.amount;
-      t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
+      if (t.dep) t.dep.left = Math.max(0, t.dep.left - y.amount);
+      else t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
       unit.moves = 0;
-      log(state, `⛏ Экскаватор: ${y.text}`);
-      return { ok: true, message: `⛏ ${y.text}` };
+      const left = t.dep ? ` (осталось ${t.dep.left})` : '';
+      log(state, `⛏ Экскаватор: ${y.text}${left}`);
+      return { ok: true, message: `⛏ ${y.text}${left}` };
     }
     if (key === 'scout') {
       const r = unit.type === 'drone' ? 3 : 2;
       const n = revealAround(state, unit.col, unit.row, r);
+      // Сканирование: вскрываем точные запасы залежей вокруг (радиус +1).
+      let found = 0;
+      state.tiles.forEach((t2) => {
+        if (t2.seen || H.distance(unit, t2) > r + 1) return;
+        t2.seen = true;
+        if (t2.dep) found++;
+      });
+      if (found) state.res.sci = (state.res.sci || 0) + Math.min(3, found);
       unit.moves = Math.max(0, unit.moves - 1);
-      log(state, `👁 Разведка: открыто гексов — ${n}`);
-      return { ok: true, message: `👁 Открыто гексов: ${n}` };
+      log(state, `👁 Разведка: открыто ${n} гексов, залежей изучено ${found}`);
+      return { ok: true, message: `👁 Гексов: ${n} · залежей: ${found}${found ? ' · +' + Math.min(3, found) + ' 🔬' : ''}` };
     }
     if (key === 'heal') {
       let healed = 0;
@@ -975,7 +1049,20 @@
       log(state, '📘 Савант: +5 🔬');
       return { ok: true, message: '📘 +5 🔬' };
     }
+    if (key === 'melt') {
+      const W = SF.WATER;
+      state.waterMax = waterCap(state);
+      const add = Math.min(W.meltAmount, state.waterMax - (state.water || 0));
+      state.water = (state.water || 0) + add;
+      t.type = 'desert';
+      t.h = TILES.desert.h;
+      t.mineLeft = undefined;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🧊 Лёд растоплен: +${add} 💧, гекс стал проталиной`);
+      return { ok: true, message: `🧊 +${add} 💧` };
+    }
     if (key === 'green') {
+      state.water = Math.max(0, (state.water || 0) - SF.WATER.greenCost);
       const from = TILES[t.type].name;
       t.type = 'biome';
       t.h = TILES.biome.h;
@@ -1426,11 +1513,37 @@
       if (t.improve.owner && t.improve.owner !== 'player') return;
       const y = (improveSpec(t) || {}).yield || {};
       const M = ecoMul(state);
+      // Шахта выкачивает залежь: кончилась — кончился доход.
+      if (t.improve.key === 'mine' && t.dep) {
+        if (t.dep.left <= 0) return;
+        t.dep.left = Math.max(0, t.dep.left - Math.max(1, y.metal || 0));
+        if (t.dep.left === 0) log(state, '⛏ Залежь на гексе исчерпана');
+      }
       if (y.food) state.res.bio += Math.round(y.food * 0.5 * M.bio);
       if (y.metal) state.res.metal += Math.round(y.metal * M.metal);
       if (y.sci) state.res.sci += Math.round(y.sci * M.sci);
       if (y.energy) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + y.energy);
     });
+
+    // 1c2. Вода: приток (водокачки, берег, лёд под улучшением).
+    const W = SF.WATER;
+    state.waterMax = waterCap(state);
+    let waterIn = 0;
+    if (state.colony) {
+      waterIn += ((state.colony.buildings && state.colony.buildings.pump) || 0) * W.pumpYield;
+      if (waterTiles(state) > 0) waterIn += 1;
+    }
+    (state.outposts || []).forEach((o) => {
+      const near = H.neighbors(o.col, o.row).some((p) => {
+        const t = tileAt(state, p.col, p.row);
+        return t && TILES[t.type] && TILES[t.type].water;
+      });
+      if (near) waterIn += 1;
+    });
+    state.tiles.forEach((t) => {
+      if (t.type === 'ice' && t.improve && t.improve.done && (!t.improve.owner || t.improve.owner === 'player')) waterIn += 1;
+    });
+    state.water = Math.min(state.waterMax, (state.water || 0) + waterIn);
 
     // 1d. Поселения растут и работают по специализации.
     (state.outposts || []).forEach((o) => {
@@ -1446,7 +1559,23 @@
       }
       const info = outpostInfo(state, o);
       const M = ecoMul(state);
+      const ot = tileAt(state, o.col, o.row);
+      if (ot && ot.dep) {
+        if (ot.dep.left <= 0) { o.dry = true; return; }
+        ot.dep.left = Math.max(0, ot.dep.left - Math.max(1, info.output));
+      }
       state.res[info.res] = (state.res[info.res] || 0) + Math.max(1, Math.round(info.output * (M[info.res] || 1)));
+    });
+
+    // Гексы, где стоят свои юниты и поселения, считаются изученными.
+    (state.units || []).forEach((u) => {
+      if (u.owner && u.owner !== 'player') return;
+      const t = tileAt(state, u.col, u.row);
+      if (t) t.seen = true;
+    });
+    (state.outposts || []).forEach((o) => {
+      const t = tileAt(state, o.col, o.row);
+      if (t) t.seen = true;
     });
 
     // 1e. Юниты восстанавливают очки движения.
@@ -1462,10 +1591,20 @@
     // 3. Колония.
     if (state.colony) {
       const c = state.colony;
+      const need = waterNeed(state);
+      const wet = (state.water || 0) >= need;
+      if (wet) state.water = Math.max(0, state.water - need);
+      if (!wet && need > 0 && !state.drought) {
+        state.drought = true;
+        log(state, '💧 Нет воды на полив: фермы и гидропоника дают половину');
+      } else if (wet) {
+        state.drought = false;
+      }
       const farmBonus = hasTech(state, 'agro') ? 2 : 0;
-      const grow = 1 + ((c.buildings.clinic || 0) + (c.buildings.hydro || 0)) * 0.5 + (factionMods(state).pop || 0);
+      const grow = (1 + ((c.buildings.clinic || 0) + (c.buildings.hydro || 0)) * 0.5 + (factionMods(state).pop || 0))
+        * (wet && state.water >= 5 ? 1.15 : 1);
       const food = (CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus)
-        - c.pop * CONFIG.COLONY_FOOD_PER_POP) * grow;
+        - c.pop * CONFIG.COLONY_FOOD_PER_POP) * grow * (wet ? 1 : W.dryMul);
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
@@ -1691,6 +1830,7 @@
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
     techById, techAvailable, popCap, buildingCost,

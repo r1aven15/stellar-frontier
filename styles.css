@@ -1414,3 +1414,47 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .dep { font-size: 10.5px; font-weight: 700; padding: 1px 5px; border-radius: 7px; background: rgba(255, 255, 255, .07); }
 .dep.ok { color: #9dffb6; background: rgba(125, 255, 154, .12); }
 .dep.bad { color: #ffb0a0; background: rgba(255, 122, 122, .12); }
+
+/* ---------------- Вода ---------------- */
+.water-row {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px;
+  margin: 6px 0 8px; font-size: 11.5px; color: var(--text-dim);
+}
+.water-row b { text-align: right; color: var(--text); }
+.water-row small { grid-column: 1 / -1; font-size: 10.5px; opacity: .8; }
+.water-row small.warn { color: #ffc98a; opacity: 1; }
+.water-row.dry b { color: #ffb0a0; }
+.water-bar { grid-column: 1 / -1; height: 5px; border-radius: 4px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+.water-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3ea6ff, #7ee0ff); }
+.res.dry span, .res.dry i { color: #ffb0a0; }
+.dep-row { color: var(--text); }
+.dep-row.dim { color: var(--text-dim); opacity: .8; }
+.dep-row .warn { color: #ffc98a; }
+
+/* ---------------- Биржа и специализация ---------------- */
+.tr-group {
+  display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: center;
+  padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .07);
+}
+.tr-from { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.tr-from i { font-style: normal; font-size: 15px; }
+.tr-from span { margin-left: auto; color: var(--text-dim); font-size: 11.5px; }
+.tr-opts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tr-give { font-size: 10.5px; color: var(--text-dim); margin-right: 2px; }
+.tr-opt {
+  display: inline-flex; align-items: baseline; gap: 4px; cursor: pointer;
+  padding: 6px 10px; border-radius: 9px; font-size: 12.5px;
+  background: rgba(89, 224, 255, .1); border: 1px solid rgba(89, 224, 255, .28); color: var(--text);
+}
+.tr-opt b { color: #8fe8ff; }
+.tr-opt small { font-size: 10px; opacity: .7; }
+.tr-opt:hover { background: rgba(89, 224, 255, .2); }
+.tr-opt.off { opacity: .35; cursor: default; }
+.spec-grid { display: grid; gap: 6px; margin: 6px 0 4px; }
+.spec-done {
+  display: flex; align-items: center; gap: 6px; margin: 8px 0; padding: 7px 10px;
+  border-radius: 10px; background: rgba(125, 255, 154, .08); border: 1px solid rgba(125, 255, 154, .28);
+  font-size: 12px;
+}
+.spec-done small { color: var(--text-dim); font-size: 10.5px; }
+.trade-btn { margin-bottom: 6px; }
