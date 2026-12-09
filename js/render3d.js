@@ -16,6 +16,8 @@
   const BASE_Y = -1.0;
   const WATER_Y = 0.15;
   const FOG_COLOR = new THREE.Color(0x8397b0);   // облачная дымка: неразведанное не «дыра в космос»
+  const COAST_FOAM = new THREE.Color(0xdff3ff);  // пена у кромки воды
+  const COAST_SAND = new THREE.Color(0xf2e2b8);  // песок у кромки суши
 
   let scene = null;
   let renderer = null;
@@ -808,6 +810,20 @@
     idx.needsUpdate = true;
   }
 
+  const _isWater = (t) => !!(TILES[t.type] && TILES[t.type].water);
+
+  /** Гекс граничит с водой другого типа — рисуем пену/песок на стыке. */
+  function coastFlags(state, t) {
+    let water = false;
+    let land = false;
+    H.neighbors(t.col, t.row).forEach((p) => {
+      const n = SF.state.tileAt(state, p.col, p.row);
+      if (!n) return;
+      if (_isWater(n)) water = true; else land = true;
+    });
+    return { water, land };
+  }
+
   function writeTileColor(state, i) {
     const t = state.tiles[i];
     if (!t) return;
@@ -819,13 +835,30 @@
     const fog = fogAmt[i];
     const tmp = new THREE.Color();
     const rim = base.clone().lerp(nb, 0.55);
+    const water = _isWater(t);
+    const coast = coastFlags(state, t);
+
+    // Берег: пена у воды, светлый песок у суши. Читаемость карты без лишней геометрии.
+    if (water && coast.land) {
+      base.lerp(COAST_FOAM, 0.34);
+      rim.lerp(COAST_FOAM, 0.2);
+    } else if (!water && coast.water) {
+      base.lerp(COAST_SAND, 0.22);
+      rim.lerp(COAST_SAND, 0.12);
+    }
+
+    // Центр гекса: у кратера — тёмная чаша, у жилы — блеск кристаллов.
+    const center = base.clone();
+    if (t.type === 'crater') center.multiplyScalar(0.82);
+    else if (t.type === 'vein') center.offsetHSL(0.02, 0.05, 0.06);
+    else if (t.type === 'biome') center.offsetHSL(0.01, 0.04, 0.02);
 
     const put = (vi, color) => {
       tmp.copy(color).lerp(FOG_COLOR, fog);
       colAttr.setXYZ(vi, tmp.r, tmp.g, tmp.b);
     };
 
-    put(v, base);
+    put(v, center);
     for (let k = 0; k < 6; k++) {
       put(v + 1 + k, rim);
       put(v + 7 + k, rim);
