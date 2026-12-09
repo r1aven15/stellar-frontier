@@ -149,6 +149,11 @@
         : 'Обычная равнина: ровный старт без перекосов'
     };
 
+    // Что планета сама подсказывает: специализация колонии.
+    const spec = bio >= 6 ? 'agro' : metal >= 6 ? 'industry'
+      : rad >= 45 ? 'science' : (bio >= metal ? 'agro' : 'industry');
+    verdict.spec = spec;
+
     // --- оценка пригодности ---
     const score = Math.max(0, Math.min(100, Math.round(
       28 + atmo * 9 + (water ? 8 : 0) + bio * 3.2 + metal * 2.2 +

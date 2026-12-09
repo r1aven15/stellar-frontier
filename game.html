@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.7">
+<meta name="game-version" content="3.8">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1424,6 +1424,50 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 .dep.ok { color: #9dffb6; background: rgba(125, 255, 154, .12); }
 .dep.bad { color: #ffb0a0; background: rgba(255, 122, 122, .12); }
 
+/* ---------------- Вода ---------------- */
+.water-row {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px;
+  margin: 6px 0 8px; font-size: 11.5px; color: var(--text-dim);
+}
+.water-row b { text-align: right; color: var(--text); }
+.water-row small { grid-column: 1 / -1; font-size: 10.5px; opacity: .8; }
+.water-row small.warn { color: #ffc98a; opacity: 1; }
+.water-row.dry b { color: #ffb0a0; }
+.water-bar { grid-column: 1 / -1; height: 5px; border-radius: 4px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+.water-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3ea6ff, #7ee0ff); }
+.res.dry span, .res.dry i { color: #ffb0a0; }
+.dep-row { color: var(--text); }
+.dep-row.dim { color: var(--text-dim); opacity: .8; }
+.dep-row .warn { color: #ffc98a; }
+
+/* ---------------- Биржа и специализация ---------------- */
+.tr-group {
+  display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: center;
+  padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .07);
+}
+.tr-from { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.tr-from i { font-style: normal; font-size: 15px; }
+.tr-from span { margin-left: auto; color: var(--text-dim); font-size: 11.5px; }
+.tr-opts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tr-give { font-size: 10.5px; color: var(--text-dim); margin-right: 2px; }
+.tr-opt {
+  display: inline-flex; align-items: baseline; gap: 4px; cursor: pointer;
+  padding: 6px 10px; border-radius: 9px; font-size: 12.5px;
+  background: rgba(89, 224, 255, .1); border: 1px solid rgba(89, 224, 255, .28); color: var(--text);
+}
+.tr-opt b { color: #8fe8ff; }
+.tr-opt small { font-size: 10px; opacity: .7; }
+.tr-opt:hover { background: rgba(89, 224, 255, .2); }
+.tr-opt.off { opacity: .35; cursor: default; }
+.spec-grid { display: grid; gap: 6px; margin: 6px 0 4px; }
+.spec-done {
+  display: flex; align-items: center; gap: 6px; margin: 8px 0; padding: 7px 10px;
+  border-radius: 10px; background: rgba(125, 255, 154, .08); border: 1px solid rgba(125, 255, 154, .28);
+  font-size: 12px;
+}
+.spec-done small { color: var(--text-dim); font-size: 10.5px; }
+.trade-btn { margin-bottom: 6px; }
+
 </style>
 </head>
 <body>
@@ -1465,6 +1509,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <div class="res"><i>⛓</i><span id="hudMetal">0</span><small>металл</small></div>
           <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
           <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
+          <div class="res" id="hudWaterWrap" title="Вода: полив ферм и гидропоники"><i>💧</i><span id="hudWater">0</span><small>вода</small></div>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
           <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
@@ -1523,6 +1568,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   <div id="techModal" class="modal"></div>
   <div id="diploModal" class="modal"></div>
   <div id="flightModal" class="modal"></div>
+  <div id="tradeModal" class="modal"></div>
   <div id="rouletteModal" class="modal"></div>
   <div id="promoModal" class="modal"></div>
   <div id="menuModal" class="modal"></div>
@@ -2662,13 +2708,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const IMPROVE_MAX_LEVEL = 3;
 
   const BUILDINGS = {
-    farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход' },
+    farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход, пьёт 1 💧' },
+    pump:   { name: 'Водокачка', icon: '🚰', era: 0, cost: { metal: 16 }, desc: '+3 воды/ход, +10 к запасу' },
     mine:   { name: 'Шахта',    icon: '⛏️', era: 0, cost: { metal: 22 }, desc: '+2 металла/ход' },
     lab:    { name: 'Лаборатория', icon: '🔬', era: 0, cost: { metal: 26, bio: 8 }, desc: '+2 науки, −1 радиация/ход' },
     dome:   { name: 'Купол',    icon: '⛺', era: 0, cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
     housing: { name: 'Жилой блок', icon: '🏘️', era: 1, cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
     turret: { name: 'Турель',   icon: '🔫', era: 1, cost: { metal: 28 }, desc: '+6 защиты колонии' },
-    hydro:  { name: 'Гидропоника', icon: '💧', era: 1, cost: { metal: 26, bio: 6 }, desc: '+3 биомассы и +1 к росту' },
+    hydro:  { name: 'Гидропоника', icon: '💧', era: 1, cost: { metal: 26, bio: 6 }, desc: '+3 биомассы и +1 к росту, пьёт 2 💧' },
     foundry: { name: 'Литейная', icon: '🏭', era: 2, cost: { metal: 38, bio: 10 }, desc: '+3 металла/ход' },
     reactor: { name: 'Реактор',  icon: '⚛️', era: 2, cost: { metal: 34, sci: 12 }, desc: '+5 энергии кораблю каждый ход' },
     clinic: { name: 'Клиника',   icon: '🏥', era: 2, cost: { metal: 30, bio: 24 }, desc: '+2 к росту населения' },
@@ -2680,6 +2727,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   };
 
   /** Эпохи развития колонии. Порог — очки развития. */
+  /** Специализация колонии: выбор один раз, задаёт перекос экономики. */
+  const COLONY_SPECS = {
+    industry: { icon: '🏭', name: 'Промышленность', desc: '+25% металла, −10% биомассы', mods: { metal: 0.25, bio: -0.1 } },
+    agro:     { icon: '🌾', name: 'Агросектор',     desc: '+25% биомассы, −10% металла', mods: { bio: 0.25, metal: -0.1 } },
+    science:  { icon: '🔬', name: 'Научный центр',  desc: '+30% науки, −5% металла',     mods: { sci: 0.3, metal: -0.05 } }
+  };
+
+  /** Вода: запас, добыча, расход. */
+  const WATER = {
+    capBase: 30, capPerPump: 10,
+    pumpYield: 3,          // 💧 за водокачку в ход
+    farmCost: 1,           // 💧 на ферму в ход
+    hydroCost: 2,          // 💧 на гидропонику в ход
+    dryMul: 0.5,           // урожай без полива
+    greenCost: 3,          // 💧 на озеленение гекса
+    meltAmount: 8,         // 💧 с растопленного льда
+    startWet: 12,          // стартовый запас на планете с океаном
+    startDry: 0
+  };
+
   const ERAS = [
     { id: 0, name: 'Выживание',    icon: '⛺', score: 0,   bonus: null,                        desc: 'Купол, фермы, шахты. Главное — не замёрзнуть.' },
     { id: 1, name: 'Заселение',    icon: '🏘', score: 45,  bonus: { metal: 40, bio: 25 },       desc: 'Жилые блоки, гидропоника, разведчики.' },
@@ -2928,14 +2995,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     heal:    { icon: '💚', name: 'Лечить', hint: 'Соседним юнитам и колонии +5 HP' },
     study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
-    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' }
+    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
+    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' }
   };
 
   const UNIT_ACTIONS = {
     settler: ['found'],
     worker: ['improve'],
-    engineer: ['improve', 'turret', 'repair'],
-    excavator: ['improve', 'mine'],
+    engineer: ['improve', 'turret', 'repair', 'melt'],
+    excavator: ['improve', 'mine', 'melt'],
     scout: ['scout'],
     drone: ['scout'],
     medic: ['heal'],
@@ -2992,6 +3060,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
   };
 
+  SF.WATER = WATER;
+  SF.COLONY_SPECS = COLONY_SPECS;
   SF.SITE_TRAITS = SITE_TRAITS;
   SF.DIFFICULTY = DIFFICULTY;
   SF.PROMO = PROMO;
@@ -3152,6 +3222,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         : 'Обычная равнина: ровный старт без перекосов'
     };
 
+    // Что планета сама подсказывает: специализация колонии.
+    const spec = bio >= 6 ? 'agro' : metal >= 6 ? 'industry'
+      : rad >= 45 ? 'science' : (bio >= metal ? 'agro' : 'industry');
+    verdict.spec = spec;
+
     // --- оценка пригодности ---
     const score = Math.max(0, Math.min(100, Math.round(
       28 + atmo * 9 + (water ? 8 : 0) + bio * 3.2 + metal * 2.2 +
@@ -3219,6 +3294,69 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     COST, LEVELS, LEVEL_ICON,
     profile, tileWeights, build, get, isScanned, canAfford, scan
   };
+})(window);
+
+</script>
+<script>
+/**
+ * Биржа: обмен ресурсов внутри колонии.
+ *
+ * Курс зависит от планеты: чего на ней много — то дёшево. На Проксиме
+ * металл уходит за бесценок, на Кеплере за него дают втрое больше биомассы.
+ * Это делает торговлю между планетами осмысленной.
+ */
+(function (window) {
+  'use strict';
+
+  const SF = window.SF;
+
+  const ICON = { metal: '⛓', bio: '🌿', sci: '🔬', water: '💧' };
+  const NAME = { metal: 'металл', bio: 'биомасса', sci: 'наука', water: 'вода' };
+  const SPREAD = 0.8;   // наценка биржи
+
+  /** Ценность единицы ресурса на этой планете (чем больше — тем дороже). */
+  function valueOf(state, res) {
+    if (res === 'water') return 1.0;
+    const P = state.profile || { metal: 1, bio: 1, sci: 1 };
+    const m = P[res] || 1;
+    return 1 / m;   // избыток → дешевле
+  }
+
+  /** Сколько единиц to дадут за amount единиц from. */
+  function rate(state, from, to, amount) {
+    const a = amount || 10;
+    const v = valueOf(state, from) / valueOf(state, to);
+    return Math.max(1, Math.round(a * v * SPREAD));
+  }
+
+  function have(state, res) {
+    return res === 'water' ? Math.floor(state.water || 0) : Math.floor(state.res[res] || 0);
+  }
+
+  function give(state, res, n) {
+    if (res === 'water') {
+      state.water = Math.max(0, (state.water || 0) + n);
+      state.water = Math.min(SF.state.waterCap(state), state.water);
+    } else {
+      state.res[res] = Math.max(0, (state.res[res] || 0) + n);
+    }
+  }
+
+  function exchange(state, from, to, amount) {
+    const a = amount || 10;
+    if (!ICON[from] || !ICON[to] || from === to) return { ok: false, message: 'Такой обмен невозможен' };
+    if (have(state, from) < a) return { ok: false, message: 'Не хватает ' + NAME[from] };
+    const got = rate(state, from, to, a);
+    if (to === 'water' && (state.water || 0) + got > SF.state.waterCap(state)) {
+      return { ok: false, message: 'Резервуары полны — вода не влезет' };
+    }
+    give(state, from, -a);
+    give(state, to, got);
+    SF.state.log(state, `🛒 Биржа: ${a} ${ICON[from]} → ${got} ${ICON[to]}`);
+    return { ok: true, got, message: `🛒 ${a} ${ICON[from]} → ${got} ${ICON[to]}` };
+  }
+
+  SF.trade = { ICON, NAME, valueOf, rate, exchange, have };
 })(window);
 
 </script>
@@ -3515,14 +3653,48 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Множители добычи: фракция × сложность. */
+  /** Предел запаса воды: база + водокачки. */
+  function waterCap(state) {
+    const W = SF.WATER;
+    const pumps = (state.colony && state.colony.buildings && state.colony.buildings.pump) || 0;
+    return W.capBase + pumps * W.capPerPump;
+  }
+
+  /** Сколько гексов с открытой водой на планете. */
+  function waterTiles(state) {
+    let n = 0;
+    (state.tiles || []).forEach((t) => { if (TILES[t.type] && TILES[t.type].water) n++; });
+    return n;
+  }
+
+  /** Сколько воды в ход нужно колонии на полив. */
+  function waterNeed(state) {
+    const W = SF.WATER;
+    const b = (state.colony && state.colony.buildings) || {};
+    return (b.farm || 0) * W.farmCost + (b.hydro || 0) * W.hydroCost;
+  }
+
   function ecoMul(state) {
     const f = factionMods(state);
     const d = diffOf(state);
+    const spec = state.colony && state.colony.spec && SF.COLONY_SPECS[state.colony.spec];
+    const sm = (spec && spec.mods) || {};
     return {
-      metal: (1 + (f.metal || 0)) * d.resMul,
-      bio: (1 + (f.bio || 0)) * d.resMul,
-      sci: (1 + (f.sci || 0)) * d.resMul
+      metal: Math.max(0.1, 1 + (f.metal || 0) + (sm.metal || 0)) * d.resMul,
+      bio: Math.max(0.1, 1 + (f.bio || 0) + (sm.bio || 0)) * d.resMul,
+      sci: Math.max(0.1, 1 + (f.sci || 0) + (sm.sci || 0)) * d.resMul
     };
+  }
+
+  /** Выбрать специализацию колонии (один раз за партию). */
+  function setColonySpec(state, key) {
+    if (!state.colony) return { ok: false, message: 'Сначала основайте колонию' };
+    if (state.colony.spec) return { ok: false, message: 'Специализация уже выбрана' };
+    const S = SF.COLONY_SPECS[key];
+    if (!S) return { ok: false, message: 'Неизвестная специализация' };
+    state.colony.spec = key;
+    log(state, `🏛 Специализация колонии: ${S.name} — ${S.desc}`);
+    return { ok: true, message: `🏛 ${S.name}: ${S.desc}` };
   }
 
   /** Стоимость юнита с учётом скидки фракции. */
@@ -3696,6 +3868,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ================= генерация планеты ================= */
 
+  /** Запас ресурса в гексе: сколько можно выкачать, прежде чем жила опустеет. */
+  const DEPOSIT_BASE = {
+    vein: 180, crater: 120, rock: 90, desert: 50,
+    biome: 140, toxic: 80, ice: 70
+  };
+
+  function makeDeposit(type, planet, rng) {
+    const base = DEPOSIT_BASE[type];
+    if (!base) return null;
+    const res = (type === 'biome' || type === 'toxic' || type === 'ice') ? 'bio' : 'metal';
+    const P = (SF.survey && SF.survey.profile) ? SF.survey.profile(planet) : { metal: 1, bio: 1 };
+    const mul = res === 'metal' ? P.metal : P.bio;
+    const max = Math.max(20, Math.round(base * mul * (0.85 + rng() * 0.3)));
+    return { res, left: max, max };
+  }
+
   function generateTiles(planet, seed) {
     const rng = makeRng(seed);
     // Ресурсы планеты правят раскладкой: жилы, биомы и скалы зависят от профиля.
@@ -3706,11 +3894,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         const type = pickWeighted(rng, weights);
         // Высоты задаются типом рельефа: соседи одного типа — идеально плоско.
         const elev = 0;
+        const dep = makeDeposit(type, planet, rng);
         tiles.push({
           col, row, type,
           elev,
           work: null,
           rich: +(0.82 + rng() * 0.36).toFixed(2),   // богатство залежи на гексе
+          dep,
           tint: 0.95 + rng() * 0.1
         });
       }
@@ -3789,6 +3979,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         bio: 30 + (reserve ? reserve.bio || 0 : 0),
         sci: reserve ? reserve.sci || 0 : 0
       },
+      water: def.water ? SF.WATER.startWet : SF.WATER.startDry,
+      waterMax: SF.WATER.capBase,
       techs: reserve && reserve.techs ? reserve.techs.slice() : [],
       factions: [],
       fog: new Array(tiles.length).fill(0),
@@ -3805,6 +3997,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       siteAggro: 1,      // множитель агрессии ИИ от площадки
       scanBonus: 0       // бонус обзора (высота площадки)
     };
+
+    // Стартовая площадка и окрестности уже осмотрены экипажем.
+    tiles.forEach((t) => {
+      if (H.distance({ col: cc, row: cr }, t) <= 2) t.seen = true;
+    });
 
     // Фракция, сложность и админ-режим берутся из галактики (или из opts).
     const G = (SF.game && SF.game.state && SF.game.state.galaxy) || {};
@@ -4240,6 +4437,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Что даёт разработка жилы на этом гексе. */
   function mineYield(tile) {
+    if (tile && tile.dep && tile.dep.left <= 0) return null;
     const y = mineYieldBase(tile);
     if (!y) return y;
     const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
@@ -4320,8 +4518,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     if (key === 'mine') {
       const y = t && mineYield(t);
-      if (!y) off('здесь нечего добывать');
-      else if ((t.mineLeft === undefined ? 3 : t.mineLeft) <= 0) off('жила истощена');
+      if (!y) off(t && t.dep && t.dep.left <= 0 ? 'залежь истощена' : 'здесь нечего добывать');
     }
     if (key === 'heal') {
       const hurtUnit = (state.units || []).some((u) => u !== unit && u.alive !== false
@@ -4332,6 +4529,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (key === 'green') {
       if (t && t.type === 'biome') off('здесь уже биом');
       if (t && !TILES[t.type].walk) off('океан не озеленить');
+      if ((state.water || 0) < SF.WATER.greenCost) off('нужно ' + SF.WATER.greenCost + ' 💧 на полив');
+    }
+    if (key === 'melt') {
+      if (!t || t.type !== 'ice') off('растапливать можно только лёд');
+      else if ((state.water || 0) >= waterCap(state)) off('запас воды уже полон');
     }
     if (key === 'fortify') {
       if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
@@ -4366,17 +4568,27 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (key === 'mine') {
       const y = mineYield(t);
       state.res[y.res] = (state.res[y.res] || 0) + y.amount;
-      t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
+      if (t.dep) t.dep.left = Math.max(0, t.dep.left - y.amount);
+      else t.mineLeft = (t.mineLeft === undefined ? 3 : t.mineLeft) - 1;
       unit.moves = 0;
-      log(state, `⛏ Экскаватор: ${y.text}`);
-      return { ok: true, message: `⛏ ${y.text}` };
+      const left = t.dep ? ` (осталось ${t.dep.left})` : '';
+      log(state, `⛏ Экскаватор: ${y.text}${left}`);
+      return { ok: true, message: `⛏ ${y.text}${left}` };
     }
     if (key === 'scout') {
       const r = unit.type === 'drone' ? 3 : 2;
       const n = revealAround(state, unit.col, unit.row, r);
+      // Сканирование: вскрываем точные запасы залежей вокруг (радиус +1).
+      let found = 0;
+      state.tiles.forEach((t2) => {
+        if (t2.seen || H.distance(unit, t2) > r + 1) return;
+        t2.seen = true;
+        if (t2.dep) found++;
+      });
+      if (found) state.res.sci = (state.res.sci || 0) + Math.min(3, found);
       unit.moves = Math.max(0, unit.moves - 1);
-      log(state, `👁 Разведка: открыто гексов — ${n}`);
-      return { ok: true, message: `👁 Открыто гексов: ${n}` };
+      log(state, `👁 Разведка: открыто ${n} гексов, залежей изучено ${found}`);
+      return { ok: true, message: `👁 Гексов: ${n} · залежей: ${found}${found ? ' · +' + Math.min(3, found) + ' 🔬' : ''}` };
     }
     if (key === 'heal') {
       let healed = 0;
@@ -4400,7 +4612,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       log(state, '📘 Савант: +5 🔬');
       return { ok: true, message: '📘 +5 🔬' };
     }
+    if (key === 'melt') {
+      const W = SF.WATER;
+      state.waterMax = waterCap(state);
+      const add = Math.min(W.meltAmount, state.waterMax - (state.water || 0));
+      state.water = (state.water || 0) + add;
+      t.type = 'desert';
+      t.h = TILES.desert.h;
+      t.mineLeft = undefined;
+      unit.moves = Math.max(0, unit.moves - 1);
+      log(state, `🧊 Лёд растоплен: +${add} 💧, гекс стал проталиной`);
+      return { ok: true, message: `🧊 +${add} 💧` };
+    }
     if (key === 'green') {
+      state.water = Math.max(0, (state.water || 0) - SF.WATER.greenCost);
       const from = TILES[t.type].name;
       t.type = 'biome';
       t.h = TILES.biome.h;
@@ -4851,11 +5076,37 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (t.improve.owner && t.improve.owner !== 'player') return;
       const y = (improveSpec(t) || {}).yield || {};
       const M = ecoMul(state);
+      // Шахта выкачивает залежь: кончилась — кончился доход.
+      if (t.improve.key === 'mine' && t.dep) {
+        if (t.dep.left <= 0) return;
+        t.dep.left = Math.max(0, t.dep.left - Math.max(1, y.metal || 0));
+        if (t.dep.left === 0) log(state, '⛏ Залежь на гексе исчерпана');
+      }
       if (y.food) state.res.bio += Math.round(y.food * 0.5 * M.bio);
       if (y.metal) state.res.metal += Math.round(y.metal * M.metal);
       if (y.sci) state.res.sci += Math.round(y.sci * M.sci);
       if (y.energy) state.ship.energy = Math.min(state.ship.maxEnergy, state.ship.energy + y.energy);
     });
+
+    // 1c2. Вода: приток (водокачки, берег, лёд под улучшением).
+    const W = SF.WATER;
+    state.waterMax = waterCap(state);
+    let waterIn = 0;
+    if (state.colony) {
+      waterIn += ((state.colony.buildings && state.colony.buildings.pump) || 0) * W.pumpYield;
+      if (waterTiles(state) > 0) waterIn += 1;
+    }
+    (state.outposts || []).forEach((o) => {
+      const near = H.neighbors(o.col, o.row).some((p) => {
+        const t = tileAt(state, p.col, p.row);
+        return t && TILES[t.type] && TILES[t.type].water;
+      });
+      if (near) waterIn += 1;
+    });
+    state.tiles.forEach((t) => {
+      if (t.type === 'ice' && t.improve && t.improve.done && (!t.improve.owner || t.improve.owner === 'player')) waterIn += 1;
+    });
+    state.water = Math.min(state.waterMax, (state.water || 0) + waterIn);
 
     // 1d. Поселения растут и работают по специализации.
     (state.outposts || []).forEach((o) => {
@@ -4871,7 +5122,23 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
       const info = outpostInfo(state, o);
       const M = ecoMul(state);
+      const ot = tileAt(state, o.col, o.row);
+      if (ot && ot.dep) {
+        if (ot.dep.left <= 0) { o.dry = true; return; }
+        ot.dep.left = Math.max(0, ot.dep.left - Math.max(1, info.output));
+      }
       state.res[info.res] = (state.res[info.res] || 0) + Math.max(1, Math.round(info.output * (M[info.res] || 1)));
+    });
+
+    // Гексы, где стоят свои юниты и поселения, считаются изученными.
+    (state.units || []).forEach((u) => {
+      if (u.owner && u.owner !== 'player') return;
+      const t = tileAt(state, u.col, u.row);
+      if (t) t.seen = true;
+    });
+    (state.outposts || []).forEach((o) => {
+      const t = tileAt(state, o.col, o.row);
+      if (t) t.seen = true;
     });
 
     // 1e. Юниты восстанавливают очки движения.
@@ -4887,10 +5154,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     // 3. Колония.
     if (state.colony) {
       const c = state.colony;
+      const need = waterNeed(state);
+      const wet = (state.water || 0) >= need;
+      if (wet) state.water = Math.max(0, state.water - need);
+      if (!wet && need > 0 && !state.drought) {
+        state.drought = true;
+        log(state, '💧 Нет воды на полив: фермы и гидропоника дают половину');
+      } else if (wet) {
+        state.drought = false;
+      }
       const farmBonus = hasTech(state, 'agro') ? 2 : 0;
-      const grow = 1 + ((c.buildings.clinic || 0) + (c.buildings.hydro || 0)) * 0.5 + (factionMods(state).pop || 0);
+      const grow = (1 + ((c.buildings.clinic || 0) + (c.buildings.hydro || 0)) * 0.5 + (factionMods(state).pop || 0))
+        * (wet && state.water >= 5 ? 1.15 : 1);
       const food = (CONFIG.COLONY_BASE_FOOD + c.buildings.farm * (CONFIG.COLONY_FOOD_PER_FARM + farmBonus)
-        - c.pop * CONFIG.COLONY_FOOD_PER_POP) * grow;
+        - c.pop * CONFIG.COLONY_FOOD_PER_POP) * grow * (wet ? 1 : W.dryMul);
       c.food += food;
       if (c.food >= CONFIG.COLONY_POP_FOOD_COST) {
         c.food -= CONFIG.COLONY_POP_FOOD_COST;
@@ -5116,6 +5393,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
     techById, techAvailable, popCap, buildingCost,
@@ -5561,6 +5839,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let terrain = null;
   let terrainGeo = null;
   let waterMesh = null;
+  let glowMesh = null;    // свечение токсичных гексов (лава, кислотные разломы)
+  let cloudMesh = null;   // облачный слой планеты
   let waterGeo = null;
   let propGroup = null;
   let unitGroup = null;
@@ -5953,7 +6233,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       blob(rnd() * w, 40 + rnd() * (h - 80), 130 + rnd() * 260, col, 0.22 + rnd() * 0.24);
     }
     // звёздная пыль
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 110; i++) {
       const a = 0.25 + rnd() * 0.6;
       g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')';
       const r = rnd() < 0.9 ? 1 : 1.8;
@@ -6456,6 +6736,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       waterMesh = null;
       waterGeo = null;
     }
+    if (glowMesh) {
+      scene.remove(glowMesh);
+      glowMesh.geometry.dispose();
+      glowMesh.material.dispose();
+      glowMesh = null;
+    }
+    if (cloudMesh) {
+      scene.remove(cloudMesh);
+      cloudMesh.geometry.dispose();
+      if (cloudMesh.material.map) cloudMesh.material.map.dispose();
+      cloudMesh.material.dispose();
+      cloudMesh = null;
+    }
   }
 
   /* ================= вода ================= */
@@ -6494,6 +6787,76 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     waterMesh.userData.count = water.length;
     waterMesh.receiveShadow = false;
     scene.add(waterMesh);
+  }
+
+  /* ================= свечение и облака ================= */
+
+  /** Токсичные гексы светятся: лава и кислотные разломы видны с орбиты. */
+  function buildGlow(state) {
+    if (glowMesh) return;
+    const hot = state.tiles.filter((t) => t.type === 'toxic');
+    if (!hot.length) return;
+    const pos = new Float32Array(hot.length * 7 * 3);
+    const idxs = [];
+    hot.forEach((t, i) => {
+      const c = H.globeCenter(t.col);
+      const cs = corners6(t.col);
+      const rw = H.GLOBE.R + WATER_Y + 0.006;
+      const v = i * 7;
+      pos[v * 3] = c[0] * rw; pos[v * 3 + 1] = c[1] * rw; pos[v * 3 + 2] = c[2] * rw;
+      for (let k = 0; k < 6; k++) {
+        pos[(v + 1 + k) * 3] = cs[k][0] * rw;
+        pos[(v + 1 + k) * 3 + 1] = cs[k][1] * rw;
+        pos[(v + 1 + k) * 3 + 2] = cs[k][2] * rw;
+      }
+      for (let k = 0; k < 6; k++) idxs.push(v, v + 1 + ((k + 1) % 6), v + 1 + k);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idxs);
+    fixWinding(geo);
+    geo.computeVertexNormals();
+    glowMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: 0xff5a1a, transparent: true, opacity: 0.1,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    scene.add(glowMesh);
+  }
+
+  /** Облачный слой: процедурная текстура, медленно плывёт над картой. */
+  function makeCloudTexture() {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 110; i++) {
+      const x = Math.random() * 1024;
+      const y = Math.random() * 512;
+      const r = 22 + Math.random() * 62;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, 'rgba(255,255,255,0.62)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  function buildClouds() {
+    if (cloudMesh) return;
+    const geo = new THREE.SphereGeometry(H.GLOBE.R + 0.6, 48, 32);
+    const mat = new THREE.MeshBasicMaterial({
+      map: makeCloudTexture(), transparent: true, opacity: 0.13,
+      depthWrite: false, color: 0xdfefff
+    });
+    cloudMesh = new THREE.Mesh(geo, mat);
+    cloudMesh.visible = quality >= 1;
+    scene.add(cloudMesh);
   }
 
   /* ================= декор ================= */
@@ -8126,6 +8489,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     globeCenter = null;
     applyPlanetTheme(state);
     buildTerrain(state);
+    buildGlow(state);
+    buildClouds();
     buildProps(state);
     buildUnits(state);
     setFogTargets(state);
@@ -8229,11 +8594,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
     }
 
-    // Вода
+    // Вода: дышит и переливается
     if (waterMesh) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
+      waterMesh.material.opacity = 0.72 + Math.sin(time * 0.8 + 1.1) * 0.04;
       waterMesh.position.y = Math.sin(time * 0.9) * 0.012;
     }
+
+    // Лава и кислотные разломы: медленное дыхание
+    if (glowMesh) glowMesh.material.opacity = 0.08 + Math.sin(time * 1.1) * 0.035;
+
+    // Облака плывут
+    if (cloudMesh && cloudMesh.visible) cloudMesh.rotation.y += dt * 0.014;
 
     // Подсветка хода: дышит, чтобы её точно заметили
     for (let i = 0; i < rangePool.length; i++) {
@@ -8431,6 +8803,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (composer) composer.setSize(root.innerWidth, root.innerHeight);
 
     const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
+    if (cloudMesh) cloudMesh.visible = quality >= 1;
     renderer.shadowMap.enabled = quality > 0;
     if (sun) {
       sun.castShadow = quality > 0;
@@ -11958,6 +12331,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.state.save(st);
   }
 
+  /** Выбор специализации колонии. */
+  function chooseSpec(key) {
+    const st = game.state;
+    if (!st) return;
+    const r = SF.state.setColonySpec(st, key);
+    if (!r.ok) { SF.ui.toast(r.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(r.message, 'ok');
+    if (game.selected) SF.ui.showTilePanel(st, game.selected);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
   function buildBuilding(key) {
     const st = game.state;
     if (!st) return;
@@ -12269,7 +12655,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
@@ -12406,7 +12792,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         (rep.fauna.present ? '🐾 ' : '· ') + rep.fauna.note + '</div>' +
       '<div class="sv-sec">⛏ Ресурсы</div>' + resBlock +
       '<div class="sv-sec">⚠ Опасности</div>' + haz +
-      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div>' +
+      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text +
+        (rep.verdict.spec && SF.COLONY_SPECS && SF.COLONY_SPECS[rep.verdict.spec]
+          ? ' · специализация: ' + SF.COLONY_SPECS[rep.verdict.spec].name : '') + '</div>' +
       '</div>';
   }
 
@@ -12547,6 +12935,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('hudMetal').textContent = Math.round(state.res.metal);
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
+    const wEl = $('hudWater');
+    if (wEl) {
+      const w = Math.round(state.water || 0);
+      const cap = SF.state.waterCap ? SF.state.waterCap(state) : 30;
+      wEl.textContent = w;
+      const wrap = $('hudWaterWrap');
+      if (wrap) {
+        wrap.classList.toggle('dry', w < (SF.state.waterNeed ? SF.state.waterNeed(state) : 0));
+        wrap.title = 'Вода: ' + w + ' / ' + cap + ' · полив ' +
+          (SF.state.waterNeed ? SF.state.waterNeed(state) : 0) + ' 💧/ход';
+      }
+    }
     $('hudTurn').textContent = state.turn;
     syncNextUnit(state);
 
@@ -12722,6 +13122,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>`;
     }
 
+    let depHtml = '';
+    if (tile.dep) {
+      const ic = tile.dep.res === 'metal' ? '⛓' : '🌿';
+      depHtml = tile.seen
+        ? `<div class="tp-work dep-row">${ic} Залежь: <b>${tile.dep.left}</b> / ${tile.dep.max}
+             ${tile.dep.left <= 0 ? '· <span class="warn">истощена</span>' : ''}
+             ${bar(tile.dep.left, tile.dep.max, 'dep')}</div>`
+        : `<div class="tp-work dep-row dim">${ic} Залежь не разведана — нужен разведчик (👁)</div>`;
+    }
+    if (tile.type === 'ice') depHtml += `<div class="tp-hint">🧊 Лёд можно растопить экскаватором или инженером: +${SF.WATER.meltAmount} 💧</div>`;
+
     let improveHtml = '';
     if (tile.improve) {
       const sp = SF.state.improveSpec(tile);
@@ -12769,6 +13180,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
       ${improveHtml}
+      ${depHtml}
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
@@ -12789,6 +13201,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span class="act-c">${avail ? costText(cost) : '—'}</span></button>`;
         }).join('')}</div>
         <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} / ${SF.state.popCap(state)} чел.</div>
+        ${waterHtml(state)}
+        <button class="act trade-btn" id="btnTrade"><span class="act-i">🛒</span>
+          <span class="act-n">Биржа</span><span class="act-c">обмен ресурсов</span></button>
+        ${specHtml(state)}
         <div class="builds">${Object.keys(BUILDINGS).filter((k) => k !== 'spaceport').map((k) => {
           const B = BUILDINGS[k];
           const locked = (B.era || 0) > era.index;
@@ -12807,6 +13223,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     rp.querySelectorAll('[data-act]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.doAction(el.getAttribute('data-act')); };
     });
+    if ($('btnTrade')) $('btnTrade').onclick = () => { SF.game.audio.click(); showTrade(state); };
+    rp.querySelectorAll('[data-spec]').forEach((el) => {
+      el.onclick = () => SF.game.chooseSpec(el.getAttribute('data-spec'));
+    });
     rp.querySelectorAll('[data-build]').forEach((el) => {
       el.onclick = () => SF.game.buildBuilding(el.getAttribute('data-build'));
     });
@@ -12814,6 +13234,73 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.hireUnit(el.getAttribute('data-hire')); };
     });
     if ($('btnColony')) $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
+  }
+
+  /** Биржа: обмен ресурсов по курсу планеты. */
+  function showTrade(state) {
+    const modal = $('tradeModal');
+    if (!modal || !SF.trade) return;
+    const res = ['metal', 'bio', 'sci', 'water'];
+    const groups = res.map((from) => {
+      const opts = res.filter((to) => to !== from).map((to) => {
+        const got = SF.trade.rate(state, from, to, 10);
+        const can = SF.trade.have(state, from) >= 10;
+        return `<button class="tr-opt ${can ? '' : 'off'}" data-from="${from}" data-to="${to}">
+          <b>${got}</b> ${SF.trade.ICON[to]} <small>${SF.trade.NAME[to]}</small></button>`;
+      }).join('');
+      return `<div class="tr-group">
+        <div class="tr-from"><i>${SF.trade.ICON[from]}</i><b>${SF.trade.NAME[from]}</b>
+          <span>${Math.floor(SF.trade.have(state, from))}</span></div>
+        <div class="tr-opts"><small class="tr-give">отдать 10 →</small>${opts}</div>
+      </div>`;
+    }).join('');
+    modal.innerHTML = `<div class="modal-card wide">
+      <div class="modal-head"><h3>🛒 Биржа</h3><button class="modal-x" id="trClose">✕</button></div>
+      <p class="modal-sub">Курс зависит от планеты: чего здесь в избытке — то дёшево.
+        Меняйте излишки на то, чего не хватает.</p>
+      ${groups}
+    </div>`;
+    modal.classList.add('on');
+    $('trClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+    modal.querySelectorAll('[data-from]').forEach((el) => {
+      el.onclick = () => {
+        const r = SF.trade.exchange(state, el.getAttribute('data-from'), el.getAttribute('data-to'), 10);
+        if (!r.ok) { toast(r.message, 'warn'); if (SF.game.audio) SF.game.audio.error(); return; }
+        if (SF.game.audio) SF.game.audio.click();
+        toast(r.message, 'ok');
+        syncMission(state);
+        showTrade(state);
+        if (SF.state.save) SF.state.save(state);
+      };
+    });
+  }
+
+  /** Специализация колонии в панели колонии. */
+  function specHtml(state) {
+    const S = SF.COLONY_SPECS;
+    if (!S) return '';
+    const cur = state.colony && state.colony.spec;
+    if (cur && S[cur]) {
+      return `<div class="spec-done">🏛 ${S[cur].icon} <b>${S[cur].name}</b><small>${S[cur].desc}</small></div>`;
+    }
+    return `<div class="tp-sec">СПЕЦИАЛИЗАЦИЯ КОЛОНИИ · выбор один раз</div>
+      <div class="spec-grid">${Object.keys(S).map((k) => `<button class="act" data-spec="${k}" title="${S[k].desc}">
+        <span class="act-i">${S[k].icon}</span><span class="act-n">${S[k].name}</span>
+        <span class="act-c">${S[k].desc}</span></button>`).join('')}</div>`;
+  }
+
+  /** Строка воды в панели колонии. */
+  function waterHtml(state) {
+    const cap = SF.state.waterCap(state);
+    const w = Math.round(state.water || 0);
+    const need = SF.state.waterNeed(state);
+    const dry = w < need;
+    return `<div class="water-row ${dry ? 'dry' : ''}">
+      <span>💧 Вода</span><b>${w} / ${cap}</b>
+      <small>${need ? 'полив ' + need + ' 💧/ход' : 'полив не нужен'}</small>
+      <div class="water-bar"><i style="width:${Math.min(100, Math.round((w / cap) * 100))}%"></i></div>
+      ${dry ? '<small class="warn">Полива не хватает — урожай вдвое ниже. Постройте водокачку.</small>' : ''}
+    </div>`;
   }
 
   /** Блок космодрома в панели колонии. */
@@ -13352,7 +13839,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.7';
+  const VERSION = '3.8';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -13605,7 +14092,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.ui = {
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

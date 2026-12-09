@@ -451,6 +451,19 @@
     SF.state.save(st);
   }
 
+  /** Выбор специализации колонии. */
+  function chooseSpec(key) {
+    const st = game.state;
+    if (!st) return;
+    const r = SF.state.setColonySpec(st, key);
+    if (!r.ok) { SF.ui.toast(r.message, 'warn'); audio.error(); return; }
+    audio.action();
+    SF.ui.toast(r.message, 'ok');
+    if (game.selected) SF.ui.showTilePanel(st, game.selected);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
   function buildBuilding(key) {
     const st = game.state;
     if (!st) return;
@@ -762,7 +775,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },

@@ -27,6 +27,8 @@
   let terrain = null;
   let terrainGeo = null;
   let waterMesh = null;
+  let glowMesh = null;    // свечение токсичных гексов (лава, кислотные разломы)
+  let cloudMesh = null;   // облачный слой планеты
   let waterGeo = null;
   let propGroup = null;
   let unitGroup = null;
@@ -419,7 +421,7 @@
       blob(rnd() * w, 40 + rnd() * (h - 80), 130 + rnd() * 260, col, 0.22 + rnd() * 0.24);
     }
     // звёздная пыль
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 110; i++) {
       const a = 0.25 + rnd() * 0.6;
       g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')';
       const r = rnd() < 0.9 ? 1 : 1.8;
@@ -922,6 +924,19 @@
       waterMesh = null;
       waterGeo = null;
     }
+    if (glowMesh) {
+      scene.remove(glowMesh);
+      glowMesh.geometry.dispose();
+      glowMesh.material.dispose();
+      glowMesh = null;
+    }
+    if (cloudMesh) {
+      scene.remove(cloudMesh);
+      cloudMesh.geometry.dispose();
+      if (cloudMesh.material.map) cloudMesh.material.map.dispose();
+      cloudMesh.material.dispose();
+      cloudMesh = null;
+    }
   }
 
   /* ================= вода ================= */
@@ -960,6 +975,76 @@
     waterMesh.userData.count = water.length;
     waterMesh.receiveShadow = false;
     scene.add(waterMesh);
+  }
+
+  /* ================= свечение и облака ================= */
+
+  /** Токсичные гексы светятся: лава и кислотные разломы видны с орбиты. */
+  function buildGlow(state) {
+    if (glowMesh) return;
+    const hot = state.tiles.filter((t) => t.type === 'toxic');
+    if (!hot.length) return;
+    const pos = new Float32Array(hot.length * 7 * 3);
+    const idxs = [];
+    hot.forEach((t, i) => {
+      const c = H.globeCenter(t.col);
+      const cs = corners6(t.col);
+      const rw = H.GLOBE.R + WATER_Y + 0.006;
+      const v = i * 7;
+      pos[v * 3] = c[0] * rw; pos[v * 3 + 1] = c[1] * rw; pos[v * 3 + 2] = c[2] * rw;
+      for (let k = 0; k < 6; k++) {
+        pos[(v + 1 + k) * 3] = cs[k][0] * rw;
+        pos[(v + 1 + k) * 3 + 1] = cs[k][1] * rw;
+        pos[(v + 1 + k) * 3 + 2] = cs[k][2] * rw;
+      }
+      for (let k = 0; k < 6; k++) idxs.push(v, v + 1 + ((k + 1) % 6), v + 1 + k);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idxs);
+    fixWinding(geo);
+    geo.computeVertexNormals();
+    glowMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: 0xff5a1a, transparent: true, opacity: 0.1,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    scene.add(glowMesh);
+  }
+
+  /** Облачный слой: процедурная текстура, медленно плывёт над картой. */
+  function makeCloudTexture() {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 110; i++) {
+      const x = Math.random() * 1024;
+      const y = Math.random() * 512;
+      const r = 22 + Math.random() * 62;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, 'rgba(255,255,255,0.62)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  function buildClouds() {
+    if (cloudMesh) return;
+    const geo = new THREE.SphereGeometry(H.GLOBE.R + 0.6, 48, 32);
+    const mat = new THREE.MeshBasicMaterial({
+      map: makeCloudTexture(), transparent: true, opacity: 0.13,
+      depthWrite: false, color: 0xdfefff
+    });
+    cloudMesh = new THREE.Mesh(geo, mat);
+    cloudMesh.visible = quality >= 1;
+    scene.add(cloudMesh);
   }
 
   /* ================= декор ================= */
@@ -2592,6 +2677,8 @@
     globeCenter = null;
     applyPlanetTheme(state);
     buildTerrain(state);
+    buildGlow(state);
+    buildClouds();
     buildProps(state);
     buildUnits(state);
     setFogTargets(state);
@@ -2695,11 +2782,18 @@
       });
     }
 
-    // Вода
+    // Вода: дышит и переливается
     if (waterMesh) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
+      waterMesh.material.opacity = 0.72 + Math.sin(time * 0.8 + 1.1) * 0.04;
       waterMesh.position.y = Math.sin(time * 0.9) * 0.012;
     }
+
+    // Лава и кислотные разломы: медленное дыхание
+    if (glowMesh) glowMesh.material.opacity = 0.08 + Math.sin(time * 1.1) * 0.035;
+
+    // Облака плывут
+    if (cloudMesh && cloudMesh.visible) cloudMesh.rotation.y += dt * 0.014;
 
     // Подсветка хода: дышит, чтобы её точно заметили
     for (let i = 0; i < rangePool.length; i++) {
@@ -2897,6 +2991,7 @@
     if (composer) composer.setSize(root.innerWidth, root.innerHeight);
 
     const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
+    if (cloudMesh) cloudMesh.visible = quality >= 1;
     renderer.shadowMap.enabled = quality > 0;
     if (sun) {
       sun.castShadow = quality > 0;

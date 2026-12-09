@@ -194,13 +194,14 @@
   const IMPROVE_MAX_LEVEL = 3;
 
   const BUILDINGS = {
-    farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход' },
+    farm:   { name: 'Ферма',    icon: '🌾', era: 0, cost: { metal: 18 }, desc: '+4 биомассы/ход, пьёт 1 💧' },
+    pump:   { name: 'Водокачка', icon: '🚰', era: 0, cost: { metal: 16 }, desc: '+3 воды/ход, +10 к запасу' },
     mine:   { name: 'Шахта',    icon: '⛏️', era: 0, cost: { metal: 22 }, desc: '+2 металла/ход' },
     lab:    { name: 'Лаборатория', icon: '🔬', era: 0, cost: { metal: 26, bio: 8 }, desc: '+2 науки, −1 радиация/ход' },
     dome:   { name: 'Купол',    icon: '⛺', era: 0, cost: { metal: 30, bio: 6 }, desc: 'Защита от чужой атмосферы' },
     housing: { name: 'Жилой блок', icon: '🏘️', era: 1, cost: { metal: 34, bio: 14 }, desc: '+6 к лимиту населения' },
     turret: { name: 'Турель',   icon: '🔫', era: 1, cost: { metal: 28 }, desc: '+6 защиты колонии' },
-    hydro:  { name: 'Гидропоника', icon: '💧', era: 1, cost: { metal: 26, bio: 6 }, desc: '+3 биомассы и +1 к росту' },
+    hydro:  { name: 'Гидропоника', icon: '💧', era: 1, cost: { metal: 26, bio: 6 }, desc: '+3 биомассы и +1 к росту, пьёт 2 💧' },
     foundry: { name: 'Литейная', icon: '🏭', era: 2, cost: { metal: 38, bio: 10 }, desc: '+3 металла/ход' },
     reactor: { name: 'Реактор',  icon: '⚛️', era: 2, cost: { metal: 34, sci: 12 }, desc: '+5 энергии кораблю каждый ход' },
     clinic: { name: 'Клиника',   icon: '🏥', era: 2, cost: { metal: 30, bio: 24 }, desc: '+2 к росту населения' },
@@ -212,6 +213,26 @@
   };
 
   /** Эпохи развития колонии. Порог — очки развития. */
+  /** Специализация колонии: выбор один раз, задаёт перекос экономики. */
+  const COLONY_SPECS = {
+    industry: { icon: '🏭', name: 'Промышленность', desc: '+25% металла, −10% биомассы', mods: { metal: 0.25, bio: -0.1 } },
+    agro:     { icon: '🌾', name: 'Агросектор',     desc: '+25% биомассы, −10% металла', mods: { bio: 0.25, metal: -0.1 } },
+    science:  { icon: '🔬', name: 'Научный центр',  desc: '+30% науки, −5% металла',     mods: { sci: 0.3, metal: -0.05 } }
+  };
+
+  /** Вода: запас, добыча, расход. */
+  const WATER = {
+    capBase: 30, capPerPump: 10,
+    pumpYield: 3,          // 💧 за водокачку в ход
+    farmCost: 1,           // 💧 на ферму в ход
+    hydroCost: 2,          // 💧 на гидропонику в ход
+    dryMul: 0.5,           // урожай без полива
+    greenCost: 3,          // 💧 на озеленение гекса
+    meltAmount: 8,         // 💧 с растопленного льда
+    startWet: 12,          // стартовый запас на планете с океаном
+    startDry: 0
+  };
+
   const ERAS = [
     { id: 0, name: 'Выживание',    icon: '⛺', score: 0,   bonus: null,                        desc: 'Купол, фермы, шахты. Главное — не замёрзнуть.' },
     { id: 1, name: 'Заселение',    icon: '🏘', score: 45,  bonus: { metal: 40, bio: 25 },       desc: 'Жилые блоки, гидропоника, разведчики.' },
@@ -460,14 +481,15 @@
     heal:    { icon: '💚', name: 'Лечить', hint: 'Соседним юнитам и колонии +5 HP' },
     study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
-    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' }
+    fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
+    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' }
   };
 
   const UNIT_ACTIONS = {
     settler: ['found'],
     worker: ['improve'],
-    engineer: ['improve', 'turret', 'repair'],
-    excavator: ['improve', 'mine'],
+    engineer: ['improve', 'turret', 'repair', 'melt'],
+    excavator: ['improve', 'mine', 'melt'],
     scout: ['scout'],
     drone: ['scout'],
     medic: ['heal'],
@@ -524,6 +546,8 @@
     }
   };
 
+  SF.WATER = WATER;
+  SF.COLONY_SPECS = COLONY_SPECS;
   SF.SITE_TRAITS = SITE_TRAITS;
   SF.DIFFICULTY = DIFFICULTY;
   SF.PROMO = PROMO;

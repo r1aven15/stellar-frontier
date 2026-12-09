@@ -121,7 +121,9 @@
         (rep.fauna.present ? '🐾 ' : '· ') + rep.fauna.note + '</div>' +
       '<div class="sv-sec">⛏ Ресурсы</div>' + resBlock +
       '<div class="sv-sec">⚠ Опасности</div>' + haz +
-      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div>' +
+      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text +
+        (rep.verdict.spec && SF.COLONY_SPECS && SF.COLONY_SPECS[rep.verdict.spec]
+          ? ' · специализация: ' + SF.COLONY_SPECS[rep.verdict.spec].name : '') + '</div>' +
       '</div>';
   }
 
@@ -262,6 +264,18 @@
     $('hudMetal').textContent = Math.round(state.res.metal);
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
+    const wEl = $('hudWater');
+    if (wEl) {
+      const w = Math.round(state.water || 0);
+      const cap = SF.state.waterCap ? SF.state.waterCap(state) : 30;
+      wEl.textContent = w;
+      const wrap = $('hudWaterWrap');
+      if (wrap) {
+        wrap.classList.toggle('dry', w < (SF.state.waterNeed ? SF.state.waterNeed(state) : 0));
+        wrap.title = 'Вода: ' + w + ' / ' + cap + ' · полив ' +
+          (SF.state.waterNeed ? SF.state.waterNeed(state) : 0) + ' 💧/ход';
+      }
+    }
     $('hudTurn').textContent = state.turn;
     syncNextUnit(state);
 
@@ -437,6 +451,17 @@
         ${bar(tile.work.total - tile.work.left, tile.work.total, 'work')}</div>`;
     }
 
+    let depHtml = '';
+    if (tile.dep) {
+      const ic = tile.dep.res === 'metal' ? '⛓' : '🌿';
+      depHtml = tile.seen
+        ? `<div class="tp-work dep-row">${ic} Залежь: <b>${tile.dep.left}</b> / ${tile.dep.max}
+             ${tile.dep.left <= 0 ? '· <span class="warn">истощена</span>' : ''}
+             ${bar(tile.dep.left, tile.dep.max, 'dep')}</div>`
+        : `<div class="tp-work dep-row dim">${ic} Залежь не разведана — нужен разведчик (👁)</div>`;
+    }
+    if (tile.type === 'ice') depHtml += `<div class="tp-hint">🧊 Лёд можно растопить экскаватором или инженером: +${SF.WATER.meltAmount} 💧</div>`;
+
     let improveHtml = '';
     if (tile.improve) {
       const sp = SF.state.improveSpec(tile);
@@ -484,6 +509,7 @@
         ${panelToggleHtml()}<button class="tp-x" id="tpClose">✕</button></div>
       <div class="tp-body">
       ${improveHtml}
+      ${depHtml}
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
@@ -504,6 +530,10 @@
             <span class="act-c">${avail ? costText(cost) : '—'}</span></button>`;
         }).join('')}</div>
         <div class="tp-sec">КОЛОНИЯ · ${state.colony.pop} / ${SF.state.popCap(state)} чел.</div>
+        ${waterHtml(state)}
+        <button class="act trade-btn" id="btnTrade"><span class="act-i">🛒</span>
+          <span class="act-n">Биржа</span><span class="act-c">обмен ресурсов</span></button>
+        ${specHtml(state)}
         <div class="builds">${Object.keys(BUILDINGS).filter((k) => k !== 'spaceport').map((k) => {
           const B = BUILDINGS[k];
           const locked = (B.era || 0) > era.index;
@@ -522,6 +552,10 @@
     rp.querySelectorAll('[data-act]').forEach((el) => {
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.doAction(el.getAttribute('data-act')); };
     });
+    if ($('btnTrade')) $('btnTrade').onclick = () => { SF.game.audio.click(); showTrade(state); };
+    rp.querySelectorAll('[data-spec]').forEach((el) => {
+      el.onclick = () => SF.game.chooseSpec(el.getAttribute('data-spec'));
+    });
     rp.querySelectorAll('[data-build]').forEach((el) => {
       el.onclick = () => SF.game.buildBuilding(el.getAttribute('data-build'));
     });
@@ -529,6 +563,73 @@
       el.onclick = () => { if (!el.classList.contains('off')) SF.game.hireUnit(el.getAttribute('data-hire')); };
     });
     if ($('btnColony')) $('btnColony').onclick = () => { if (canBuild) SF.game.buildColony(); };
+  }
+
+  /** Биржа: обмен ресурсов по курсу планеты. */
+  function showTrade(state) {
+    const modal = $('tradeModal');
+    if (!modal || !SF.trade) return;
+    const res = ['metal', 'bio', 'sci', 'water'];
+    const groups = res.map((from) => {
+      const opts = res.filter((to) => to !== from).map((to) => {
+        const got = SF.trade.rate(state, from, to, 10);
+        const can = SF.trade.have(state, from) >= 10;
+        return `<button class="tr-opt ${can ? '' : 'off'}" data-from="${from}" data-to="${to}">
+          <b>${got}</b> ${SF.trade.ICON[to]} <small>${SF.trade.NAME[to]}</small></button>`;
+      }).join('');
+      return `<div class="tr-group">
+        <div class="tr-from"><i>${SF.trade.ICON[from]}</i><b>${SF.trade.NAME[from]}</b>
+          <span>${Math.floor(SF.trade.have(state, from))}</span></div>
+        <div class="tr-opts"><small class="tr-give">отдать 10 →</small>${opts}</div>
+      </div>`;
+    }).join('');
+    modal.innerHTML = `<div class="modal-card wide">
+      <div class="modal-head"><h3>🛒 Биржа</h3><button class="modal-x" id="trClose">✕</button></div>
+      <p class="modal-sub">Курс зависит от планеты: чего здесь в избытке — то дёшево.
+        Меняйте излишки на то, чего не хватает.</p>
+      ${groups}
+    </div>`;
+    modal.classList.add('on');
+    $('trClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+    modal.querySelectorAll('[data-from]').forEach((el) => {
+      el.onclick = () => {
+        const r = SF.trade.exchange(state, el.getAttribute('data-from'), el.getAttribute('data-to'), 10);
+        if (!r.ok) { toast(r.message, 'warn'); if (SF.game.audio) SF.game.audio.error(); return; }
+        if (SF.game.audio) SF.game.audio.click();
+        toast(r.message, 'ok');
+        syncMission(state);
+        showTrade(state);
+        if (SF.state.save) SF.state.save(state);
+      };
+    });
+  }
+
+  /** Специализация колонии в панели колонии. */
+  function specHtml(state) {
+    const S = SF.COLONY_SPECS;
+    if (!S) return '';
+    const cur = state.colony && state.colony.spec;
+    if (cur && S[cur]) {
+      return `<div class="spec-done">🏛 ${S[cur].icon} <b>${S[cur].name}</b><small>${S[cur].desc}</small></div>`;
+    }
+    return `<div class="tp-sec">СПЕЦИАЛИЗАЦИЯ КОЛОНИИ · выбор один раз</div>
+      <div class="spec-grid">${Object.keys(S).map((k) => `<button class="act" data-spec="${k}" title="${S[k].desc}">
+        <span class="act-i">${S[k].icon}</span><span class="act-n">${S[k].name}</span>
+        <span class="act-c">${S[k].desc}</span></button>`).join('')}</div>`;
+  }
+
+  /** Строка воды в панели колонии. */
+  function waterHtml(state) {
+    const cap = SF.state.waterCap(state);
+    const w = Math.round(state.water || 0);
+    const need = SF.state.waterNeed(state);
+    const dry = w < need;
+    return `<div class="water-row ${dry ? 'dry' : ''}">
+      <span>💧 Вода</span><b>${w} / ${cap}</b>
+      <small>${need ? 'полив ' + need + ' 💧/ход' : 'полив не нужен'}</small>
+      <div class="water-bar"><i style="width:${Math.min(100, Math.round((w / cap) * 100))}%"></i></div>
+      ${dry ? '<small class="warn">Полива не хватает — урожай вдвое ниже. Постройте водокачку.</small>' : ''}
+    </div>`;
   }
 
   /** Блок космодрома в панели колонии. */
@@ -1067,7 +1168,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.7';
+  const VERSION = '3.8';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1320,7 +1421,7 @@
   SF.ui = {
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
