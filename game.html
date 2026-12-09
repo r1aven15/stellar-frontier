@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.9">
+<meta name="game-version" content="3.10">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -605,7 +605,7 @@ html, body {
 .fc-rec { font-size: 9.5px; color: var(--text-dim); margin-top: 5px; }
 
 /* ---------- цель игры в панели планеты ---------- */
-.goal-row { margin: 6px 0 4px; padding: 7px 9px; border-radius: 10px; background: rgba(255, 196, 92, .08); border: 1px solid rgba(255, 196, 92, .22); }
+.sgoal-row { margin: 6px 0 4px; padding: 7px 9px; border-radius: 10px; background: rgba(255, 196, 92, .08); border: 1px solid rgba(255, 196, 92, .22); }
 .gr-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; }
 .gr-top b { color: #ffc45c; font-size: 10px; }
 .gr-top b.ok { color: #5ce08a; }
@@ -1512,6 +1512,79 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .tut-layer.docked .tut-card { top: 62px !important; }
 }
 
+/* ================= 3.10: советник, цели, «сок» ================= */
+
+.hud-bottom { flex-direction: column; gap: 8px; }
+
+.advisor-chip {
+  display: inline-flex; align-items: center; gap: 8px; max-width: min(600px, 88vw);
+  padding: 7px 15px; border-radius: 999px; cursor: pointer; font-family: inherit;
+  font-size: 12.5px; line-height: 1.35; text-align: left; color: #cfe9ff;
+  background: rgba(10, 20, 34, .8); border: 1px solid rgba(89, 224, 255, .28);
+  backdrop-filter: blur(10px); box-shadow: 0 6px 20px rgba(0, 0, 0, .38);
+  transition: border-color .15s ease, transform .12s ease;
+  animation: advIn .3s ease;
+}
+.advisor-chip:hover { border-color: rgba(89, 224, 255, .7); transform: translateY(-1px); }
+.advisor-chip i { font-style: normal; font-size: 14px; flex: 0 0 auto; }
+@keyframes advIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.res-btn { cursor: pointer; font-family: inherit; color: inherit; }
+.res-btn:hover { border-color: rgba(89, 224, 255, .5); }
+.res-btn.done { border-color: rgba(120, 255, 170, .5); background: rgba(16, 44, 30, .8); }
+
+.juice-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.juice-float {
+  position: absolute; white-space: nowrap; font-weight: 900; font-size: 15px; color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, .8);
+  animation: juiceUp 1.15s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes juiceUp {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); }
+  18% { opacity: 1; transform: translate(-50%, -70%) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -190%) scale(1); }
+}
+
+.juice-flash {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 58;
+  mix-blend-mode: screen;
+}
+.juice-flash.on { animation: juiceFlash .45s ease-out; }
+@keyframes juiceFlash { 0% { opacity: 0; } 18% { opacity: var(--a, .22); } 100% { opacity: 0; } }
+
+.pulse { animation: uiPulse .35s ease; }
+@keyframes uiPulse { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+.modal-x {
+  margin-left: auto; width: 26px; height: 26px; border-radius: 8px; cursor: pointer;
+  background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1);
+  color: var(--text-dim); font-size: 13px; line-height: 1;
+}
+.modal-x:hover { background: rgba(255, 106, 106, .18); color: #fff; }
+
+.sgoal-row {
+  display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin-bottom: 8px;
+  border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07);
+}
+.sgoal-row > i { font-style: normal; font-size: 20px; flex: 0 0 auto; }
+.sgoal-body { flex: 1; min-width: 0; }
+.sgoal-name { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 700; }
+.sgoal-name span { color: var(--text-dim); font-size: 11.5px; font-weight: 600; }
+.sgoal-desc { font-size: 11.5px; color: var(--text-dim); margin: 2px 0 6px; }
+.sgoal-bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+.sgoal-bar b {
+  display: block; height: 100%; border-radius: 3px;
+  background: linear-gradient(90deg, #38b6e0, #8ff2ff); transition: width .35s ease;
+}
+.sgoal-row.done { border-color: rgba(120, 255, 170, .35); background: rgba(120, 255, 170, .07); }
+.sgoal-row.done .sgoal-bar b { background: #7dffb0; }
+.sgoal-reward { font-size: 11.5px; color: #ffd98a; white-space: nowrap; }
+.sgoal-row.done .sgoal-reward { color: #7dffb0; font-size: 16px; }
+
+@media (max-width: 720px) {
+  .advisor-chip { font-size: 11.5px; padding: 6px 12px; }
+}
+
 </style>
 </head>
 <body>
@@ -1554,6 +1627,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
           <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
           <div class="res" id="hudWaterWrap" title="Вода: полив ферм и гидропоники"><i>💧</i><span id="hudWater">0</span><small>вода</small></div>
+          <button class="res res-btn" id="hudGoalsBtn" title="Цели партии">
+            <i>🎯</i><span id="hudGoals">0/3</span><small>цели</small></button>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
           <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
@@ -1590,6 +1665,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       </div>
 
       <div class="hud-bottom">
+        <button id="advisorChip" class="advisor-chip" style="display:none">
+          <i id="advisorIcon">💡</i><span id="advisorText"></span>
+        </button>
         <button id="btnTurn" class="btn-primary">Следующий ход <kbd>␣</kbd></button>
       </div>
 
@@ -1619,6 +1697,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   <div id="settingsModal" class="modal"></div>
   <div id="factionModal" class="modal"></div>
   <div id="eraModal" class="modal"></div>
+  <div id="goalsModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -3406,6 +3485,353 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 </script>
 <script>
 /* ============================================================
+   Stellar Frontier: Exodus — «сок» (game feel)
+   Всплывающие числа, тряска камеры, вспышки, вибро, пульс кнопок.
+   Всё уважает настройку «меньше эффектов» (settings.motion = reduced).
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+  const MAX_ALIVE = 16;
+  let layer = null;
+  let flashEl = null;
+  let alive = 0;
+
+  function reduced() {
+    const v = SF.settings && SF.settings.value;
+    return !!(v && v.motion === 'reduced');
+  }
+
+  function ensureLayer() {
+    if (layer) return;
+    layer = document.createElement('div');
+    layer.className = 'juice-layer';
+    document.body.appendChild(layer);
+  }
+
+  /** Всплывающее число в экранных координатах. */
+  function float(text, x, y, color) {
+    if (reduced() || alive >= MAX_ALIVE) return;
+    ensureLayer();
+    const el = document.createElement('div');
+    el.className = 'juice-float';
+    el.textContent = text;
+    if (color) el.style.color = color;
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    layer.appendChild(el);
+    alive++;
+    root.setTimeout(() => { el.remove(); alive--; }, 1200);
+  }
+
+  /** Всплывающее число над гексом. */
+  function floatAt(tile, text, color) {
+    if (!tile || !SF.render3d || !SF.render3d.tileToScreen) return;
+    const p = SF.render3d.tileToScreen(tile.col, tile.row);
+    if (!p) return;
+    float(text, p.x, p.y, color);
+  }
+
+  /** Доход за ход: по одному числу на каждый пришедший ресурс. */
+  function income(state, before) {
+    if (!state || !before || reduced()) return;
+    const tile = state.colony || { col: state.ship.col, row: state.ship.row };
+    const items = [
+      ['metal', '⛓', '#9fe0ff'],
+      ['bio', '🌿', '#9df58f'],
+      ['sci', '🔬', '#d9b3ff'],
+      ['water', '💧', '#7fd0ff']
+    ];
+    const lines = [];
+    items.forEach(([k, icon, color]) => {
+      const d = Math.round(((state.res && state.res[k]) || 0) - (before[k] || 0));
+      if (d > 0) lines.push({ text: '+' + d + ' ' + icon, color, d });
+    });
+    const dw = Math.round((state.water || 0) - (before.water || 0));
+    if (dw !== 0) lines.push({ text: (dw > 0 ? '+' : '') + dw + ' 💧', color: dw > 0 ? '#7fd0ff' : '#ff9a9a', d: dw });
+    lines.slice(0, 4).forEach((l, i) => {
+      root.setTimeout(() => floatAt(tile, l.text, l.color), i * 90);
+    });
+  }
+
+  /** Короткая вспышка экрана. */
+  function flash(color, alpha) {
+    if (reduced()) return;
+    if (!flashEl) {
+      flashEl = document.createElement('div');
+      flashEl.className = 'juice-flash';
+      document.body.appendChild(flashEl);
+    }
+    flashEl.style.background = color || '#ffffff';
+    flashEl.style.setProperty('--a', String(alpha === undefined ? 0.22 : alpha));
+    flashEl.classList.remove('on');
+    void flashEl.offsetWidth;
+    flashEl.classList.add('on');
+  }
+
+  function shake(power) {
+    if (reduced()) return;
+    if (SF.camera && SF.camera.shake) SF.camera.shake(power || 0.4);
+  }
+
+  function vibrate(ms) {
+    if (reduced()) return;
+    try {
+      if (root.navigator && root.navigator.vibrate) root.navigator.vibrate(ms);
+    } catch (e) { /* вибрация не критична */ }
+  }
+
+  /** Пульс элемента интерфейса — отклик на нажатие. */
+  function pulse(el) {
+    if (!el || reduced()) return;
+    el.classList.remove('pulse');
+    void el.offsetWidth;
+    el.classList.add('pulse');
+  }
+
+  SF.juice = { float, floatAt, income, flash, shake, vibrate, pulse, reduced };
+})(window);
+
+</script>
+<script>
+/* ============================================================
+   Stellar Frontier: Exodus — советник
+   Одна строка «что сделать дальше». Не приказ, а подсказка:
+   правило срабатывает только если действие реально полезно сейчас.
+   Отключается в настройках (settings.advisor = false).
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+
+  const ICON = { colony: '🏠', water: '💧', build: '🔧', scout: '🔭', move: '🛰', turn: '⏭', era: '🕰' };
+
+  function has(state, type) {
+    return (state.units || []).some((u) => u.type === type && u.alive !== false);
+  }
+
+  function buildings(state) {
+    return (state.colony && state.colony.buildings) || {};
+  }
+
+  function unseenDeposits(state) {
+    return (state.tiles || []).filter((t) => t.dep && !t.seen).length;
+  }
+
+  /** Что мешает колонизации — та же логика, что в обучении. */
+  function blockerText(state) {
+    const c = SF.state.canColonize(state);
+    const p = state.planet;
+    if (!c.atmoOk) return 'Атмосфера ' + p.atmo.toFixed(1).replace('.', ',') + ' из 3 — озелените гекс';
+    if (!c.tempOk) return 'Температура ' + Math.round(p.temp) + 'K — ' +
+      (p.temp > SF.CONFIG.TARGET_TEMP ? 'охладите' : 'нагрейте') + ' планету';
+    return 'Радиация ' + Math.round(p.rad) + ' — очистите токсичный гекс';
+  }
+
+  /** Следующее полезное действие. Возвращает {icon, text, kind} или null. */
+  function next(state) {
+    if (!state || state.screen !== 'mission') return null;
+    const b = buildings(state);
+    const need = SF.state.waterNeed(state);
+    const cap = SF.state.waterCap(state);
+    const water = state.water || 0;
+
+    if (!state.colony) {
+      const c = SF.state.canColonize(state);
+      if (c.ok) return { icon: ICON.colony, text: 'Планета готова — оснуйте колонию', kind: 'colony' };
+      return { icon: ICON.build, text: blockerText(state), kind: 'terraform' };
+    }
+
+    if (!b.pump && need > 0 && water < need * 3) {
+      return { icon: ICON.water, text: 'Постройте водокачку: воды хватит на ' +
+        Math.max(0, Math.floor(water / Math.max(1, need))) + ' ход(а)', kind: 'pump' };
+    }
+    if (need > 0 && water < need) {
+      return { icon: ICON.water, text: 'Воды не хватает — засуха. Растопите лёд или постройте водокачку', kind: 'water' };
+    }
+    if (!has(state, 'worker') && (state.res.metal || 0) >= 18) {
+      return { icon: ICON.build, text: 'Наймите рабочего — он строит фермы, шахты и генераторы', kind: 'worker' };
+    }
+    if ((b.farm || 0) < 2 && state.colony.pop >= 1 && (state.res.metal || 0) >= 16) {
+      return { icon: ICON.build, text: 'Постройте ферму: еда кормит население и открывает эпохи', kind: 'farm' };
+    }
+    if (!has(state, 'scout') && (state.res.metal || 0) >= 16) {
+      return { icon: ICON.scout, text: 'Наймите разведчика — он вскроет залежи и принесёт науку', kind: 'scout' };
+    }
+    if (unseenDeposits(state) > 0 && has(state, 'scout')) {
+      return { icon: ICON.scout, text: 'Разведайте залежи: ' + unseenDeposits(state) + ' ещё не изучено', kind: 'scout' };
+    }
+    const lvl = SF.state.levelInfo ? SF.state.levelInfo(state) : null;
+    if (lvl && lvl.next) {
+      const left = Math.max(0, lvl.next.score - lvl.score);
+      if (left > 0 && left <= 8) {
+        return { icon: ICON.era, text: 'Ещё ' + left + ' очка развития до «' + lvl.next.name + '»', kind: 'era' };
+      }
+    }
+    if ((state.ship.energy || 0) >= 40) {
+      return { icon: ICON.move, text: 'Энергии хватает на перелёт — осмотрите соседние гексы', kind: 'move' };
+    }
+    return { icon: ICON.turn, text: 'Всё в порядке: вода ' + water + '/' + cap + ' 💧 — завершайте ход', kind: 'turn' };
+  }
+
+  /** Клик по подсказке: открыть нужную панель или завершить ход. */
+  function act(state, sug) {
+    if (!sug) return;
+    if (sug.kind === 'turn' && SF.game && SF.game.endTurn) { SF.game.endTurn(); return; }
+    if (sug.kind === 'colony' || sug.kind === 'pump' || sug.kind === 'terraform' ||
+        sug.kind === 'worker' || sug.kind === 'farm' || sug.kind === 'scout') {
+      const t = state.colony || SF.state.tileAt(state, state.ship.col, state.ship.row);
+      if (SF.ui && SF.ui.showTilePanel) SF.ui.showTilePanel(state, t);
+    }
+  }
+
+  SF.advisor = { next, act };
+})(window);
+
+</script>
+<script>
+/* ============================================================
+   Stellar Frontier: Exodus — цели партии
+   Три цели на планету. Дают направление новичку и повод вернуться
+   на уже освоенную планету. Прогресс считается из состояния,
+   награда выдаётся один раз.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+
+  const POOL = [
+    {
+      id: 'colony', icon: '🏠', name: 'Основать колонию',
+      desc: 'Найти пригодную площадку и поставить купол',
+      reward: { crystals: 2 },
+      have: (st) => (st.colony ? 1 : 0), need: () => 1
+    },
+    {
+      id: 'pump', icon: '💧', name: 'Водокачка',
+      desc: 'Обеспечить колонию водой',
+      reward: { metal: 20 },
+      have: (st) => ((st.colony && st.colony.buildings.pump) || 0), need: () => 1
+    },
+    {
+      id: 'farms', icon: '🌾', name: 'Две фермы',
+      desc: 'Еда — топливо населения',
+      reward: { bio: 25 },
+      have: (st) => ((st.colony && st.colony.buildings.farm) || 0), need: () => 2
+    },
+    {
+      id: 'mine', icon: '⛏', name: 'Шахта',
+      desc: 'Добывать металл из жилы',
+      reward: { metal: 25 },
+      have: (st) => ((st.colony && st.colony.buildings.mine) || 0), need: () => 1
+    },
+    {
+      id: 'scout', icon: '🔭', name: 'Разведать 5 залежей',
+      desc: 'Разведчик вскрывает запасы жил',
+      reward: { sci: 12 },
+      have: (st) => (st.tiles || []).filter((t) => t.dep && t.seen).length, need: () => 5
+    },
+    {
+      id: 'pop', icon: '👥', name: 'Население 4',
+      desc: 'Купола и жилые блоки растят колонию',
+      reward: { bio: 20 },
+      have: (st) => (st.colony ? st.colony.pop || 0 : 0), need: () => 4
+    },
+    {
+      id: 'era', icon: '🕰', name: 'Эпоха «Индустрия»',
+      desc: 'Открывается очками развития',
+      reward: { crystals: 3 },
+      have: (st) => st.era || 0, need: () => 1
+    },
+    {
+      id: 'water', icon: '💧', name: 'Запас воды 30',
+      desc: 'Водокачки и лёд поднимают предел',
+      reward: { metal: 15 },
+      have: (st) => Math.floor(st.water || 0), need: () => 30
+    }
+  ];
+
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return Math.abs(h);
+  }
+
+  /** Три цели: колония всегда первая, две другие — детерминированно от планеты. */
+  function init(state) {
+    const rest = POOL.filter((g) => g.id !== 'colony');
+    const seed = hash(String(state.planetId || 'kepler') + ':' + (state.planet && state.planet.name));
+    const a = rest[seed % rest.length];
+    const b = rest[(seed + 3) % rest.length];
+    const ids = ['colony', a.id, b.id === a.id ? rest[(seed + 5) % rest.length].id : b.id];
+    return ids.map((id) => ({ id, done: false }));
+  }
+
+  function ensure(state) {
+    if (!state.goals || !state.goals.length) state.goals = init(state);
+    return state.goals;
+  }
+
+  const byId = (id) => POOL.find((g) => g.id === id);
+
+  function progress(state, goal) {
+    const def = byId(goal.id);
+    if (!def) return { have: 0, need: 1, pct: 0, name: '?', icon: '•', desc: '', reward: {} };
+    const have = def.have(state);
+    const need = def.need(state);
+    return {
+      have: Math.min(have, need), need, pct: Math.min(1, need ? have / need : 1),
+      name: def.name, icon: def.icon, desc: def.desc, reward: def.reward
+    };
+  }
+
+  function rewardText(r) {
+    const parts = [];
+    if (r.metal) parts.push(r.metal + ' ⛓');
+    if (r.bio) parts.push(r.bio + ' 🌿');
+    if (r.sci) parts.push(r.sci + ' 🔬');
+    if (r.crystals) parts.push(r.crystals + ' 💎');
+    return parts.join(' ');
+  }
+
+  /** Проверить цели; вернуть список только что закрытых. */
+  function check(state) {
+    if (!state) return [];
+    const list = ensure(state);
+    const done = [];
+    list.forEach((g) => {
+      if (g.done) return;
+      const p = progress(state, g);
+      if (p.pct < 1) return;
+      g.done = true;
+      const def = byId(g.id);
+      const r = def.reward || {};
+      ['metal', 'bio', 'sci'].forEach((k) => { if (r[k]) state.res[k] = (state.res[k] || 0) + r[k]; });
+      if (r.crystals && state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + r.crystals;
+      if (SF.state && SF.state.log) SF.state.log(state, '🎯 Цель выполнена: ' + def.name + ' — ' + rewardText(r));
+      done.push(def);
+    });
+    if (done.length) {
+      if (SF.ui && SF.ui.toast) {
+        SF.ui.toast('🎯 Цель: ' + done.map((d) => d.name).join(', '), 'ok');
+      }
+      if (SF.juice) { SF.juice.flash('#59e0ff', 0.16); SF.juice.vibrate(40); }
+      if (SF.game && SF.game.audio && SF.game.audio.upgrade) SF.game.audio.upgrade();
+    }
+    return done;
+  }
+
+  const count = (state) => (ensure(state).filter((g) => g.done).length);
+
+  SF.goals = { POOL, init, ensure, progress, check, count, rewardText, byId };
+})(window);
+
+</script>
+<script>
+/* ============================================================
    Stellar Frontier: Exodus — обучение «Первая экспедиция»
    Восемь шагов, каждый заканчивается действием игрока.
    Подсказка подсвечивает элемент, но не блокирует клики.
@@ -5070,7 +5496,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if ((f.relation || 0) < CONFIG.DIPLOMACY.raidRelation) f.hostile = true;
     if (f.colony) f.colony.buildings.turret = f.colony.buildings.turret || 0;
     checkFactionDefeat(state);
-    return { ok: true, message: 'Атака' };
+    return { ok: true, message: 'Атака', damage: dmg };
   }
 
   /** Фракция выбывает, если у неё нет ни колонии, ни корабля. */
@@ -6221,6 +6647,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let particleSpeed = 0.3;
 
   let highlight = null;
+  let hoverRing = null;
+  let weather = null;
+  let envMap = null;
+  let envSweep = 0;
   const rangePool = [];
   const targetPool = [];
   const particles = [];
@@ -6398,6 +6828,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     highlight = makeHexRing(1.06, 1.24, 0x59e0ff);
     scene.add(highlight);
+
+    hoverRing = makeHexRing(0.97, 1.05, 0xe8f6ff);
+    hoverRing.material.opacity = 0.3;
+    scene.add(hoverRing);
     for (let i = 0; i < 72; i++) {
       const q = makeHexDisc(0.9, 0x59e0ff, 0.2);
       q.visible = false;
@@ -6431,7 +6865,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     if (THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
-        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.16, 0.45, 0.95
+        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.24, 0.5, 0.9
       );
       composer.addPass(bloomPass);
     }
@@ -7428,6 +7862,28 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     });
   }
 
+  /** Кольцо под курсором: подсветка гекса до клика. */
+  function setHover(tile) {
+    if (!hoverRing) return;
+    if (!tile || mode !== 'mission') { hoverRing.visible = false; return; }
+    placeOnTile(hoverRing, tile, tileTopY(tile) + 0.05);
+    hoverRing.visible = true;
+  }
+
+  /** Экранные координаты гекса — для всплывающих чисел. */
+  function tileToScreen(col, row) {
+    const cam = SF.camera && SF.camera.camera;
+    if (!cam) return null;
+    const c = H.globeCenter(col);
+    const r = H.GLOBE.R + (tileTopY({ type: 'rock' }) || 0) + 0.55;
+    _pc.set(c[0] * r, c[1] * r, c[2] * r).project(cam);
+    if (_pc.z > 1) return null;
+    return {
+      x: (_pc.x * 0.5 + 0.5) * root.innerWidth,
+      y: (-_pc.y * 0.5 + 0.5) * root.innerHeight
+    };
+  }
+
   function clearRange() {
     rangePool.forEach((q) => { q.visible = false; });
     targetPool.forEach((q) => { q.visible = false; });
@@ -7777,7 +8233,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /** Матовый материал «как на концепте»: почти без блеска, гранёный. */
   function unitMat(color, opts) {
     return new THREE.MeshStandardMaterial(Object.assign({
-      color, roughness: 0.85, metalness: 0.12, flatShading: true
+      color, roughness: 0.85, metalness: 0.12, flatShading: true, envMapIntensity: 0.3
     }, opts || {}));
   }
 
@@ -8841,9 +9297,96 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST);
   }
 
+  /** IBL: карта окружения из градиента, чтобы металл и лёд перестали быть пластиком. */
+  function buildEnvironment() {
+    if (!THREE.PMREMGenerator || !renderer || envMap) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 64;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 0, 64);
+      grd.addColorStop(0, '#0a1630');
+      grd.addColorStop(0.45, '#4f7fb8');
+      grd.addColorStop(0.55, '#b9d8f5');
+      grd.addColorStop(1, '#1b2436');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 64);
+      const sun = g.createRadialGradient(96, 18, 2, 96, 18, 22);
+      sun.addColorStop(0, '#fff6dd');
+      sun.addColorStop(1, 'rgba(255,246,221,0)');
+      g.fillStyle = sun;
+      g.fillRect(70, 0, 60, 44);
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envMap = pmrem.fromEquirectangular(tex).texture;
+      scene.environment = envMap;
+      tex.dispose();
+      pmrem.dispose();
+    } catch (e) { envMap = null; }
+  }
+
+  /** Отражения из IBL на r128 включаются только через envMapIntensity,
+   *  а по умолчанию 1.0 — сцена выгорает. Держим их деликатными. */
+  function applyEnvIntensity(v) {
+    const seen = new Set();
+    const touch = (m) => {
+      if (!m || seen.has(m)) return;
+      seen.add(m);
+      if (m.envMapIntensity !== undefined) m.envMapIntensity = v;
+    };
+    if (scene) {
+      scene.traverse((o) => {
+        if (!o.material) return;
+        if (Array.isArray(o.material)) o.material.forEach(touch);
+        else touch(o.material);
+      });
+    }
+    Object.keys(matCache).forEach((k) => touch(matCache[k]));
+  }
+
+  /** Погода планеты: пыль, снег или споры — висит вокруг глобуса и дрейфует. */
+  function buildWeather(state) {
+    if (weather) {
+      scene.remove(weather);
+      weather.geometry.dispose();
+      weather.material.dispose();
+      weather = null;
+    }
+    if (!state || !state.planet) return;
+    const p = state.planet;
+    let color = 0xd9c79a;
+    let size = 0.055;
+    let count = 340;
+    if (p.temp < 250) { color = 0xe8f6ff; size = 0.05; count = 420; }
+    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; size = 0.045; count = 300; }
+    else if ((p.water || 0) > 12) { color = 0xcfe9ff; size = 0.04; count = 260; }
+
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    const R = H.isGlobe() ? H.GLOBE.R : 6;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      const r = R * (1.02 + Math.random() * 0.16);
+      pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
+      pos[i * 3 + 1] = Math.cos(b) * r;
+      pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    weather = new THREE.Points(g, new THREE.PointsMaterial({
+      color, size, transparent: true, opacity: 0.55, depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    weather.userData.spin = 0.012 + Math.random() * 0.01;
+    scene.add(weather);
+  }
+
   function buildScene(state) {
     globeCenter = null;
     applyPlanetTheme(state);
+    buildEnvironment();
+    buildWeather(state);
     buildTerrain(state);
     buildGlow(state);
     buildClouds();
@@ -8860,6 +9403,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     lastFogHash = state.fog.join('');
     buildProps(state);
+    applyEnvIntensity(0.3);
   }
 
   /* ================= цикл ================= */
@@ -8894,6 +9438,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function tick(dt) {
     time += dt;
+    // Материалы создаются и после buildScene (юниты, постройки, эффекты) —
+    // раз в секунду выравниваем отражения, иначе новые объекты выжигают кадр.
+    const nowMs = performance.now();
+    if (nowMs - envSweep > 1000) { envSweep = nowMs; if (envMap) applyEnvIntensity(0.3); }
     const state = SF.game && SF.game.state && SF.game.state.screen === 'mission' ? SF.game.state : null;
 
     if (stars) stars.rotation.y += dt * 0.006;
@@ -8986,6 +9534,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
 
     // Выделение
+    if (hoverRing && hoverRing.visible) {
+      hoverRing.material.opacity = 0.24 + Math.sin(time * 6) * 0.08;
+    }
+    if (weather) {
+      weather.rotation.y += dt * (weather.userData.spin || 0.012);
+      weather.rotation.x = Math.sin(time * 0.1) * 0.04;
+    }
     if (highlight && highlight.visible) {
       const s = 1 + Math.sin(time * 4) * 0.04;
       highlight.scale.set(s, 1, s);
@@ -9330,12 +9885,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     team: () => TEAM,
     buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards, syncTurrets,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
-    setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
+    setSelection, setHover, tileToScreen, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
     get scene() { return scene; },
     get renderer() { return renderer; },
-    get terrain() { return terrain; }
+    get terrain() { return terrain; },
+    get envDebug() { return { env: !!envMap, intensity: 0.3 }; },
   };
 })(window);
 
@@ -12349,6 +12905,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     st.galaxy = galaxy;
     game.state = st;
     game.selected = null;
+    if (SF.goals) st.goals = SF.goals.init(st);
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
@@ -12576,6 +13133,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     audio.hit();
     SF.camera.shake && SF.camera.shake(0.5);
     SF.render3d.burstAt(tg.col, tg.row, 0xff6a4a, 26);
+    if (SF.juice) {
+      SF.juice.shake(0.55);
+      SF.juice.vibrate(45);
+      SF.juice.flash('#ff5a3d', 0.12);
+      if (res.damage) SF.juice.floatAt(tg, '−' + res.damage, '#ff9a7a');
+    }
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
     // Панель связи — только после удара по колонии или кораблю.
@@ -12878,11 +13441,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (!st || st.screen !== 'mission' || st.aiBusy) return;
 
     audio.turn();
+    const before = { metal: st.res.metal, bio: st.res.bio, sci: st.res.sci, water: st.water || 0 };
     st.aiBusy = true;
     SF.ui.setTurnBusy(true);
 
     // 1. Ход игрока: работы, производство, события.
     const res = SF.state.endTurn(st);
+    if (SF.juice) SF.juice.income(st, before);
+    if (SF.goals) SF.goals.check(st);
     SF.render3d.refreshAll(st);
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
@@ -13286,6 +13852,64 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
   }
 
+  /** Чип целей в HUD: сколько закрыто из трёх. */
+  function syncGoals(state) {
+    const el = $('hudGoals');
+    if (!el || !SF.goals) return;
+    const list = SF.goals.ensure(state);
+    el.textContent = SF.goals.count(state) + '/' + list.length;
+    const btn = $('hudGoalsBtn');
+    if (btn) {
+      const all = list.every((g) => g.done);
+      btn.classList.toggle('done', all);
+    }
+  }
+
+  /** Строка советника над кнопкой хода. */
+  function syncAdvisor(state) {
+    const chip = $('advisorChip');
+    if (!chip || !SF.advisor) return;
+    const cfg = SF.settings && SF.settings.value;
+    if (cfg && cfg.advisor === false) { chip.style.display = 'none'; return; }
+    const sug = SF.advisor.next(state);
+    if (!sug) { chip.style.display = 'none'; return; }
+    chip.style.display = 'inline-flex';
+    const icon = $('advisorIcon');
+    const text = $('advisorText');
+    if (icon) icon.textContent = sug.icon;
+    if (text) text.textContent = sug.text;
+    chip.dataset.kind = sug.kind || '';
+    chip.title = 'Подсказка советника — нажмите, чтобы перейти к делу';
+  }
+
+  /** Модалка целей партии. */
+  function showGoals(state) {
+    const modal = $('goalsModal');
+    if (!modal || !SF.goals) return;
+    const list = SF.goals.ensure(state);
+    const rows = list.map((g) => {
+      const p = SF.goals.progress(state, g);
+      const pct = Math.round(p.pct * 100);
+      return `<div class="sgoal-row ${g.done ? 'done' : ''}">
+        <i>${p.icon}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${p.name}<span>${p.have}/${p.need}</span></div>
+          <div class="sgoal-desc">${p.desc}</div>
+          <div class="sgoal-bar"><b style="width:${pct}%"></b></div>
+        </div>
+        <small class="sgoal-reward">${g.done ? '✓' : SF.goals.rewardText(p.reward)}</small>
+      </div>`;
+    }).join('');
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>🎯 ЦЕЛИ ПАРТИИ</h3><button class="modal-x" id="goalsClose">✕</button></div>
+      <p class="modal-sub">Три задачи на эту планету. Награда выдаётся один раз — за остальное
+        отвечает свободная игра.</p>
+      ${rows}
+    </div>`;
+    modal.classList.add('on');
+    $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+  }
+
   function syncMission(state) {
     if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
@@ -13307,6 +13931,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     $('hudTurn').textContent = state.turn;
     syncNextUnit(state);
+    syncGoals(state);
+    syncAdvisor(state);
 
     const ratio = SF.fog.exploredRatio(state);
     $('hudFog').style.display = 'flex';
@@ -14197,7 +14823,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.9';
+  const VERSION = '3.10';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -14395,6 +15021,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (eraBtn) eraBtn.onclick = () => { SF.game.audio.click(); showEra(SF.game.state); };
     const menuBtn = $('btnMenu');
     if (menuBtn) menuBtn.onclick = () => { SF.game.audio.click(); showMenu(SF.game.state); };
+    const goalsBtn = $('hudGoalsBtn');
+    if (goalsBtn) goalsBtn.onclick = () => { SF.game.audio.click(); showGoals(SF.game.state); };
+    const advChip = $('advisorChip');
+    if (advChip) advChip.onclick = () => {
+      const st = SF.game.state;
+      if (!st || !SF.advisor) return;
+      SF.game.audio.click();
+      SF.advisor.act(st, SF.advisor.next(st));
+    };
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
@@ -14458,6 +15093,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
+    showGoals,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
@@ -14914,6 +15550,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     track: 'file',      // file | ambient | synth | custom | off
     muted: false,
     tutorialDone: false,
+    advisor: true,      // подсказка «что дальше» над кнопкой хода
+    motion: 'full',     // full | reduced — меньше тряски, вспышек и вибро
     settingsVersion: 2
   };
 
@@ -15039,6 +15677,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         </div>
 
         <div class="set-group">
+          <div class="set-label">Помощь и эффекты</div>
+          <button class="menu-btn" id="setAdvisor"><i>💡</i>
+            <b>${cur.advisor === false ? 'Советник выключен' : 'Советник включён'}</b>
+            <small>подсказка «что сделать дальше» над кнопкой хода</small></button>
+          <button class="menu-btn" id="setMotion"><i>${cur.motion === 'reduced' ? '🌿' : '✨'}</i>
+            <b>${cur.motion === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены'}</b>
+            <small>тряска камеры, вспышки, вибрация и всплывающие числа</small></button>
+          <button class="menu-btn" id="setTutorial"><i>🎓</i><b>Пройти обучение</b>
+            <small>восемь шагов на первой миссии</small></button>
+        </div>
+
+        <div class="set-group">
           <div class="set-label">Прогресс</div>
           <button class="menu-btn danger" id="setReset"><i>🧹</i><b>Начать заново</b>
             <small>стереть все планеты, ресурсы и открытия</small></button>
@@ -15092,6 +15742,30 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         syncCustomUi();
       };
     });
+
+    const advBtn = document.getElementById('setAdvisor');
+    if (advBtn) advBtn.onclick = () => {
+      const v = !(cur.advisor !== false);
+      set('advisor', v);
+      advBtn.querySelector('b').textContent = v ? 'Советник включён' : 'Советник выключен';
+      if (SF.ui && SF.ui.syncMission && SF.game.state && SF.game.state.screen === 'mission') {
+        SF.ui.syncMission(SF.game.state);
+      }
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const motBtn = document.getElementById('setMotion');
+    if (motBtn) motBtn.onclick = () => {
+      const v = cur.motion === 'reduced' ? 'full' : 'reduced';
+      set('motion', v);
+      motBtn.querySelector('i').textContent = v === 'reduced' ? '🌿' : '✨';
+      motBtn.querySelector('b').textContent = v === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const tutBtn = document.getElementById('setTutorial');
+    if (tutBtn) tutBtn.onclick = () => {
+      close();
+      if (SF.tutorial && SF.tutorial.restart) SF.tutorial.restart();
+    };
 
     const fileInput = document.getElementById('setCustomInput');
     document.getElementById('setCustomFile').onclick = () => fileInput.click();
@@ -15209,6 +15883,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         const tile = SF.render3d.pickTile(x, y, st);
         if (tile) SF.game.clickTile(tile);
       });
+
+      // Подсветка гекса под курсором. На тач-устройствах не нужна, а рейкаст
+      // на каждом пикселе движения — расточителен, поэтому 18 раз в секунду.
+      let lastHover = 0;
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        const now = performance.now();
+        if (now - lastHover < 55) return;
+        lastHover = now;
+        const st = SF.game.state;
+        if (!st || st.screen !== 'mission') { SF.render3d.setHover(null); return; }
+        SF.render3d.setHover(SF.render3d.pickTile(e.clientX, e.clientY, st));
+      });
+      canvas.addEventListener('pointerleave', () => SF.render3d.setHover(null));
 
       const saved = SF.state.load();
       SF.game.init(saved);

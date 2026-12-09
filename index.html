@@ -47,6 +47,8 @@
           <div class="res"><i>🌿</i><span id="hudBio">0</span><small>биомасса</small></div>
           <div class="res"><i>🔬</i><span id="hudSci">0</span><small>наука</small></div>
           <div class="res" id="hudWaterWrap" title="Вода: полив ферм и гидропоники"><i>💧</i><span id="hudWater">0</span><small>вода</small></div>
+          <button class="res res-btn" id="hudGoalsBtn" title="Цели партии">
+            <i>🎯</i><span id="hudGoals">0/3</span><small>цели</small></button>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
           <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
@@ -83,6 +85,9 @@
       </div>
 
       <div class="hud-bottom">
+        <button id="advisorChip" class="advisor-chip" style="display:none">
+          <i id="advisorIcon">💡</i><span id="advisorText"></span>
+        </button>
         <button id="btnTurn" class="btn-primary">Следующий ход <kbd>␣</kbd></button>
       </div>
 
@@ -112,6 +117,7 @@
   <div id="settingsModal" class="modal"></div>
   <div id="factionModal" class="modal"></div>
   <div id="eraModal" class="modal"></div>
+  <div id="goalsModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -127,6 +133,9 @@
 <script src="js/config.js"></script>
 <script src="js/survey.js"></script>
 <script src="js/trade.js"></script>
+<script src="js/juice.js"></script>
+<script src="js/advisor.js"></script>
+<script src="js/goals.js"></script>
 <script src="js/tutorial.js"></script>
 <script src="js/hex.js"></script>
 <script src="js/state.js"></script>

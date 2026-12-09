@@ -258,6 +258,64 @@
     }
   }
 
+  /** Чип целей в HUD: сколько закрыто из трёх. */
+  function syncGoals(state) {
+    const el = $('hudGoals');
+    if (!el || !SF.goals) return;
+    const list = SF.goals.ensure(state);
+    el.textContent = SF.goals.count(state) + '/' + list.length;
+    const btn = $('hudGoalsBtn');
+    if (btn) {
+      const all = list.every((g) => g.done);
+      btn.classList.toggle('done', all);
+    }
+  }
+
+  /** Строка советника над кнопкой хода. */
+  function syncAdvisor(state) {
+    const chip = $('advisorChip');
+    if (!chip || !SF.advisor) return;
+    const cfg = SF.settings && SF.settings.value;
+    if (cfg && cfg.advisor === false) { chip.style.display = 'none'; return; }
+    const sug = SF.advisor.next(state);
+    if (!sug) { chip.style.display = 'none'; return; }
+    chip.style.display = 'inline-flex';
+    const icon = $('advisorIcon');
+    const text = $('advisorText');
+    if (icon) icon.textContent = sug.icon;
+    if (text) text.textContent = sug.text;
+    chip.dataset.kind = sug.kind || '';
+    chip.title = 'Подсказка советника — нажмите, чтобы перейти к делу';
+  }
+
+  /** Модалка целей партии. */
+  function showGoals(state) {
+    const modal = $('goalsModal');
+    if (!modal || !SF.goals) return;
+    const list = SF.goals.ensure(state);
+    const rows = list.map((g) => {
+      const p = SF.goals.progress(state, g);
+      const pct = Math.round(p.pct * 100);
+      return `<div class="sgoal-row ${g.done ? 'done' : ''}">
+        <i>${p.icon}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${p.name}<span>${p.have}/${p.need}</span></div>
+          <div class="sgoal-desc">${p.desc}</div>
+          <div class="sgoal-bar"><b style="width:${pct}%"></b></div>
+        </div>
+        <small class="sgoal-reward">${g.done ? '✓' : SF.goals.rewardText(p.reward)}</small>
+      </div>`;
+    }).join('');
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>🎯 ЦЕЛИ ПАРТИИ</h3><button class="modal-x" id="goalsClose">✕</button></div>
+      <p class="modal-sub">Три задачи на эту планету. Награда выдаётся один раз — за остальное
+        отвечает свободная игра.</p>
+      ${rows}
+    </div>`;
+    modal.classList.add('on');
+    $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+  }
+
   function syncMission(state) {
     if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
@@ -279,6 +337,8 @@
     }
     $('hudTurn').textContent = state.turn;
     syncNextUnit(state);
+    syncGoals(state);
+    syncAdvisor(state);
 
     const ratio = SF.fog.exploredRatio(state);
     $('hudFog').style.display = 'flex';
@@ -1169,7 +1229,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.9';
+  const VERSION = '3.10';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1367,6 +1427,15 @@
     if (eraBtn) eraBtn.onclick = () => { SF.game.audio.click(); showEra(SF.game.state); };
     const menuBtn = $('btnMenu');
     if (menuBtn) menuBtn.onclick = () => { SF.game.audio.click(); showMenu(SF.game.state); };
+    const goalsBtn = $('hudGoalsBtn');
+    if (goalsBtn) goalsBtn.onclick = () => { SF.game.audio.click(); showGoals(SF.game.state); };
+    const advChip = $('advisorChip');
+    if (advChip) advChip.onclick = () => {
+      const st = SF.game.state;
+      if (!st || !SF.advisor) return;
+      SF.game.audio.click();
+      SF.advisor.act(st, SF.advisor.next(st));
+    };
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
@@ -1430,6 +1499,7 @@
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
+    showGoals,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
