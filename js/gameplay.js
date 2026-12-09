@@ -121,6 +121,7 @@
     SF.ui.hidePanels();
     SF.ui.syncMission(st);
     SF.ui.toast('Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
+    if (SF.tutorial && SF.tutorial.maybeStart) SF.tutorial.maybeStart(st);
     SF.state.save(st);
   }
 

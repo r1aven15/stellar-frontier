@@ -259,6 +259,7 @@
   }
 
   function syncMission(state) {
+    if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
     $('hudEnergy').textContent = Math.round(state.ship.energy);
     $('hudMetal').textContent = Math.round(state.res.metal);
@@ -1168,7 +1169,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.8';
+  const VERSION = '3.9';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1192,6 +1193,7 @@
           ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
           <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
+          <button class="menu-btn" id="menuTutorial"><i>🎓</i><b>Обучение</b><small>${SF.tutorial && SF.tutorial.isDone() ? 'пройдено · пройти заново' : 'не пройдено'}</small></button>
           <button class="menu-btn danger" id="menuReset"><i>🧹</i><b>Сбросить прогресс</b><small>начать заново</small></button>
         </div>
         <div class="menu-update" id="menuUpdateMsg"></div>
@@ -1204,6 +1206,12 @@
     $('menuDiff').onclick = () => { close(); showFactionPick(state); };
     $('menuPromo').onclick = () => { close(); showPromo(state); };
     $('menuHelp').onclick = () => { close(); showHelp(); };
+    const tutBtn = $('menuTutorial');
+    if (tutBtn) tutBtn.onclick = () => {
+      close();
+      if (SF.tutorial) SF.tutorial.restart();
+      if (SF.ui && SF.ui.toast) SF.ui.toast('Обучение: семь шагов от высадки до колонии', 'ok');
+    };
     const menuSet = $('menuSettings');
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
