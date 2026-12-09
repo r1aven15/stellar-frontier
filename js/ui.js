@@ -982,7 +982,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.2';
+  const VERSION = '3.3';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -1231,6 +1231,7 @@
     setTurnBusy, setAIBanner,
     showRoulette, showPromo, showMenu, showHelp, showFactionPick, showEra,
     raidAlert, focusThreat,
-    get currentScreen() { return currentScreen; }
+    get currentScreen() { return currentScreen; },
+    get version() { return VERSION; }
   };
 })(window);

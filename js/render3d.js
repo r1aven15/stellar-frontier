@@ -53,6 +53,8 @@
   const targetPool = [];
   const particles = [];
   const tweens = [];
+  const _camDir = new THREE.Vector3();
+  const _uDir = new THREE.Vector3();
 
   let fogAmt = null;
   let fogTarget = null;
@@ -613,11 +615,23 @@
   }
 
   /** Поставить объект на гекс и развернуть «вверх» по нормали планеты. */
+  const _qYaw = new THREE.Quaternion();
+
   function placeOnTile(obj, tile, h) {
     const c = H.globeCenter(tile.col);
     const r = H.GLOBE.R + (h || 0);
     obj.position.set(c[0] * r, c[1] * r, c[2] * r);
     obj.quaternion.setFromUnitVectors(UP, _tmpV.set(c[0], c[1], c[2]));
+    if (obj.userData) obj.userData.baseQuat = obj.quaternion.clone();
+  }
+
+  /** Развернуть объект вокруг его ЛОКАЛЬНОЙ вертикали.
+   *  Писать obj.rotation.y нельзя: это пересобирает кватернион из Эйлера
+   *  и рушит ориентацию по нормали планеты (юниты ложились плашмя). */
+  function applyYaw(obj, yaw) {
+    const bq = obj.userData && obj.userData.baseQuat;
+    if (!bq) { obj.rotation.y = yaw; return; }
+    obj.quaternion.copy(bq).multiply(_qYaw.setFromAxisAngle(UP, yaw));
   }
 
   /**
@@ -1430,6 +1444,41 @@
     orange: 0xd08a3c, white: 0xe8eef5, brown: 0x7a5a3a
   };
 
+  let contactTex = null;
+
+  /** Мягкое тёмное пятно под объектом: читаемость на любом рельефе. */
+  function contactShadowTexture() {
+    if (contactTex) return contactTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const rg = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+    rg.addColorStop(0, 'rgba(0,0,0,0.62)');
+    rg.addColorStop(0.45, 'rgba(0,0,0,0.34)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(32, 32, 31, 0, Math.PI * 2);
+    g.fill();
+    contactTex = new THREE.CanvasTexture(c);
+    return contactTex;
+  }
+
+  function contactShadow(r) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(r * 2, r * 2),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTexture(), transparent: true, opacity: 0.95,
+        depthWrite: false, side: THREE.DoubleSide
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.015;
+    m.renderOrder = 3;
+    m.userData.isHelper = true;
+    return m;
+  }
+
   /** Матовый материал «как на концепте»: почти без блеска, гранёный. */
   function unitMat(color, opts) {
     return new THREE.MeshStandardMaterial(Object.assign({
@@ -1950,6 +1999,7 @@
       g.add(teamSpot(ringColor));
       g.add(teamRing(ringColor));
     }
+    g.add(contactShadow(0.34));
     return g;
   }
 
@@ -2062,7 +2112,7 @@
       if (!mesh) {
         const team = (!u.owner || u.owner === 'player') ? TEAM.player : TEAM.rival;
         mesh = makeUnitMesh(u.type, team.body, team.accent, team.ring);
-        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.4);
+        mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.9);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
         const t0 = SF.state.tileAt(state, u.col, u.row);
@@ -2602,13 +2652,17 @@
       tw.obj.position.x = tw.fx + (tw.tx - tw.fx) * e;
       tw.obj.position.z = tw.fz + (tw.tz - tw.fz) * e;
       tw.obj.position.y = tw.fy + (tw.ty - tw.fy) * e + Math.sin(k * Math.PI) * 0.45;
-      if (tw.q) tw.obj.quaternion.slerp(tw.q, Math.min(1, dt * 9));
+      if (tw.q) {
+        const bq = tw.obj.userData && tw.obj.userData.baseQuat;
+        if (bq) bq.slerp(tw.q, Math.min(1, dt * 9));
+        else tw.obj.quaternion.slerp(tw.q, Math.min(1, dt * 9));
+      }
       if (k >= 1) tweens.splice(i, 1);
     }
 
     // Покачивание кораблей
     if (playerShip) {
-      playerShip.rotation.y = Math.sin(time * 0.6) * 0.14;
+      applyYaw(playerShip, Math.sin(time * 0.6) * 0.14);
       const halo = playerShip.userData.halo;
       if (halo) {
         const s = 1 + Math.sin(time * 2.4) * 0.1;
@@ -2621,7 +2675,7 @@
     Object.keys(aiShips).forEach((k, i) => {
       const s = aiShips[k];
       if (!s.visible) return;
-      s.rotation.y = Math.sin(time * 0.5 + i) * 0.16;
+      applyYaw(s, Math.sin(time * 0.5 + i) * 0.16);
       const halo = s.userData.halo;
       if (halo) halo.material.opacity = 0.2 + Math.sin(time * 2 + i) * 0.1;
     });
@@ -2649,9 +2703,13 @@
     });
 
     // Юниты: разворот по ходу движения, колёса, винты, покачивание
+    _camDir.copy(SF.camera.camera.position).normalize();
     Object.keys(unitMeshes).forEach((id, i) => {
       const m = unitMeshes[id];
-      if (!m.visible) return;
+      // За горизонтом модели не видно, а бейдж с depthTest:false висел бы в воздухе.
+      const facing = m.position.lengthSq() > 1e-6 ? _uDir.copy(m.position).normalize().dot(_camDir) : 1;
+      if (facing < 0.1) { m.visible = false; return; }
+      m.visible = true;
       const ud = m.userData;
       let tw = null;
       for (let k = 0; k < tweens.length; k++) if (tweens[k].obj === m) { tw = tweens[k]; break; }
@@ -2665,7 +2723,7 @@
         while (d < -Math.PI) d += Math.PI * 2;
         ud.face += d * Math.min(1, dt * 9);
       }
-      m.rotation.y = ud.face === undefined ? Math.sin(time * 0.8 + i) * 0.1 : ud.face;
+      applyYaw(m, ud.face === undefined ? Math.sin(time * 0.8 + i) * 0.1 : ud.face);
 
       if (ud.wheels) ud.wheels.forEach((w) => { w.rotation.x -= dt * (moving ? 11 : 0); });
       if (ud.rotors) ud.rotors.forEach((r) => { r.rotation.y += dt * 26; });

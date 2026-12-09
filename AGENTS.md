@@ -242,3 +242,26 @@ EOF
 - `doLand()` кладёт `startTrait` в `pending.opts` → `startMission` → `createMission` (`opts.startTrait`).
 - В миссии: `state.site`, `state.siteAggro` (множитель `diffOf().aiAggro` в рейдах), `state.scanBonus`
   (прибавка к радиусу обзора в `computeVisible`). Всё это сохраняется в сейве автоматически.
+
+## Ориентация объектов на сфере (не ломать)
+
+- Позицию и наклон объектов на глобусе задают ТОЛЬКО `placeOnTile()` и `tweenToTile()`:
+  они пишут `obj.quaternion` из нормали гекса и дублируют её в `obj.userData.baseQuat`.
+- Поворот «вокруг себя» (курс юнита, покачивание корабля) — только через `applyYaw(obj, yaw)`:
+  `quaternion = baseQuat * yaw`. Писать `obj.rotation.y = ...` нельзя — three.js пересобирает
+  кватернион из Эйлера и рушит наклон по нормали: юниты ложились плашмя и «исчезали»
+  на краю диска (баг 3.2 → 3.3).
+- Твин-анимация перелёта крутит именно `baseQuat` (`tw.q` → slerp в `baseQuat`), а не итоговый
+  кватернион, иначе конфликт с `applyYaw`.
+- Под каждым юнитом лежит `contactShadow()` — мягкое тёмное пятно (`userData.isHelper`),
+  чтобы юнит читался на светлом песке и при низком качестве (без теней).
+
+## Музыка (js/music.js)
+
+- `SF.music` — свой AudioContext, шина: master gain → компрессор → выход + шина эха (0.42 с, fb 0.42).
+- Треки: `ambient` (дрон 73.4 Гц ×2 пилы + суб, пэды Dm9–Bb–F–Am7 по 11.5 с, колокольчики,
+  шум-«ветер» через полосовой фильтр), `synth` (старый пэд), `custom` (файл из IndexedDB → `<audio loop>`), `off`.
+- Планировщик: `setInterval(250)` с опережением 2.2 с; ноты создаются только на будущее,
+  ничего не «догоняется» задним числом. При `ctx.state !== 'running'` не планирует.
+- Старт только после жеста: `pointerdown/touchstart/keydown` → `SF.music.resume()` (Android WebView).
+- Настройки: `SF.settings.track` (localStorage) → `SF.game.audio.applySettings()` → `SF.music.apply()`.

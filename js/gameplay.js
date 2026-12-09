@@ -45,49 +45,9 @@
     o.stop(ctx.currentTime + dur + 0.02);
   }
 
-  /* ---------- фоновая музыка: медленный процедурный пэд ---------- */
+  /* ---------- музыка живёт в js/music.js (SF.music) ---------- */
 
-  const MUSIC_CHORDS = [
-    [220.0, 277.18, 329.63],
-    [196.0, 246.94, 293.66],
-    [174.61, 220.0, 261.63],
-    [196.0, 246.94, 329.63]
-  ];
   let musicVol = 0.35;
-  let musicTimer = null;
-  let musicStep = 0;
-
-  function musicTick() {
-    if (sfx.muted || musicVol <= 0.001) return;
-    const ctx = ac();
-    if (!ctx) return;
-    const chord = MUSIC_CHORDS[musicStep % MUSIC_CHORDS.length];
-    musicStep++;
-    const t0 = ctx.currentTime;
-    const dur = 7.4;
-    chord.forEach((f, i) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = i === 0 ? 'sine' : 'triangle';
-      o.frequency.value = f;
-      g.gain.value = 0;
-      g.gain.linearRampToValueAtTime(0.028 * musicVol, t0 + 1.6);
-      g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g).connect(ctx.destination);
-      o.start(t0);
-      o.stop(t0 + dur + 0.1);
-    });
-  }
-
-  function startMusic() {
-    if (musicTimer) return;
-    musicTick();
-    musicTimer = setInterval(musicTick, 7200);
-  }
-
-  function stopMusic() {
-    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
-  }
 
   const audio = {
     click() { blip(660, 0.07, 'triangle', 0.035); },
@@ -120,9 +80,9 @@
       sfx.vol = cfg.sfx === undefined ? 0.8 : cfg.sfx;
       sfx.muted = !!cfg.muted;
       musicVol = cfg.music === undefined ? 0.35 : cfg.music;
-      if (musicVol > 0.001 && !sfx.muted) startMusic(); else stopMusic();
+      if (SF.music) SF.music.apply({ music: musicVol, muted: sfx.muted, track: cfg.track });
     },
-    get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted }; }
+    get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted, track: SF.music ? SF.music.track : 'ambient' }; }
   };
 
   /* ================= запуск ================= */

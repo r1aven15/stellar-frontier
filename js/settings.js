@@ -14,6 +14,7 @@
     contrast: 1,       // 0.8 … 1.4 (CSS-фильтр канваса)
     sfx: 0.8,
     music: 0.35,
+    track: 'ambient',   // ambient | synth | custom | off
     muted: false
   };
 
@@ -80,6 +81,12 @@
     { id: 'auto', name: 'Авто', hint: 'подстраивается под FPS' }
   ];
 
+  const TRACKS = [
+    { id: 'ambient', icon: '🌌', name: 'Эмбиент', hint: 'космический дрон и пэды' },
+    { id: 'synth', icon: '🎹', name: 'Синтвейв', hint: 'медленный пэд' },
+    { id: 'off', icon: '🔇', name: 'Тишина', hint: 'без музыки' }
+  ];
+
   function pct(v) { return Math.round(v * 100) + '%'; }
 
   function open() {
@@ -113,6 +120,14 @@
           <div class="set-row"><span>Музыка</span>
             <input type="range" id="setMusic" min="0" max="1" step="0.05" value="${cur.music}">
             <b id="setMusicVal">${pct(cur.music)}</b></div>
+          <div class="seg music-seg" id="setTrack">
+            ${TRACKS.map((t) => `<button data-t="${t.id}" class="${cur.track === t.id ? 'on' : ''}">
+              <b>${t.icon} ${t.name}</b><small>${t.hint}</small></button>`).join('')}
+          </div>
+          <button class="menu-btn" id="setCustomFile"><i>📁</i><b id="setCustomName">Загрузить свой трек</b>
+            <small>MP3/OGG, хранится в памяти устройства и играет по кругу</small></button>
+          <button class="menu-btn" id="setCustomClear" style="display:none"><i>🗑</i><b>Убрать свой трек</b>
+            <small>вернуться к процедурной музыке</small></button>
           <button class="menu-btn" id="setMute"><i>${cur.muted ? '🔇' : '🔊'}</i>
             <b>${cur.muted ? 'Звук выключен' : 'Звук включён'}</b><small>нажми, чтобы переключить</small></button>
         </div>
@@ -123,9 +138,19 @@
             <small>стереть все планеты, ресурсы и открытия</small></button>
         </div>
 
-        <div class="modal-foot">Настройки сохраняются автоматически и не сбрасываются вместе с прогрессом.</div>
+        <input type="file" id="setCustomInput" accept="audio/*" style="display:none">
+        <div class="modal-foot">Настройки сохраняются автоматически и не сбрасываются вместе с прогрессом.
+          <br>Версия ${(SF.ui && SF.ui.version) || ''} · <span id="setEngine">движок…</span></div>
       </div>`;
     modal.classList.add('on');
+
+    const eng = document.getElementById('setEngine');
+    if (eng) {
+      const gl = SF.render3d && SF.render3d.renderer && SF.render3d.renderer.getContext();
+      const kind = gl ? (gl instanceof WebGL2RenderingContext ? 'WebGL2' : 'WebGL1') : 'без WebGL';
+      eng.textContent = kind + ' · dpr ' + (root.devicePixelRatio || 1).toFixed(2)
+        + ' · ' + root.innerWidth + '×' + root.innerHeight;
+    }
 
     const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
     document.getElementById('setClose').onclick = close;
@@ -152,6 +177,51 @@
     bindRange('setSfx', 'sfx', 'setSfxVal');
     bindRange('setMusic', 'music', 'setMusicVal');
     document.getElementById('setSfx').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
+
+    modal.querySelectorAll('#setTrack [data-t]').forEach((btn) => {
+      btn.onclick = () => {
+        set('track', btn.getAttribute('data-t'));
+        modal.querySelectorAll('#setTrack [data-t]').forEach((x) => x.classList.toggle('on', x === btn));
+        if (SF.game.audio) SF.game.audio.click();
+        syncCustomUi();
+      };
+    });
+
+    const fileInput = document.getElementById('setCustomInput');
+    document.getElementById('setCustomFile').onclick = () => fileInput.click();
+    fileInput.onchange = async () => {
+      const f = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (!f || !SF.music) return;
+      const res = await SF.music.setCustomFile(f);
+      if (res.ok) {
+        set('track', 'custom');
+        modal.querySelectorAll('#setTrack [data-t]').forEach((x) => x.classList.toggle('on', x.getAttribute('data-t') === 'custom'));
+        syncCustomUi();
+        if (SF.ui && SF.ui.toast) SF.ui.toast('Трек «' + res.name + '» сохранён', 'ok');
+      } else if (SF.ui && SF.ui.toast) {
+        SF.ui.toast(res.message || 'Не получилось', 'bad');
+      }
+    };
+    document.getElementById('setCustomClear').onclick = async () => {
+      if (!SF.music) return;
+      await SF.music.clearCustom();
+      set('track', 'ambient');
+      modal.querySelectorAll('#setTrack [data-t]').forEach((x) => x.classList.toggle('on', x.getAttribute('data-t') === 'ambient'));
+      syncCustomUi();
+    };
+
+    function syncCustomUi() {
+      const info = SF.music ? SF.music.customInfo() : { name: '' };
+      const has = !!(info && info.name);
+      const nameEl = document.getElementById('setCustomName');
+      const clr = document.getElementById('setCustomClear');
+      if (nameEl) nameEl.textContent = has ? 'Свой трек: ' + info.name : 'Загрузить свой трек';
+      if (clr) clr.style.display = has ? '' : 'none';
+      const btn = modal.querySelector('#setTrack [data-t="custom"]');
+      if (btn) btn.style.display = has ? '' : 'none';
+    }
+    syncCustomUi();
 
     document.getElementById('setMute').onclick = (e) => {
       const next = !cur.muted;
