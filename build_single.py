@@ -33,4 +33,4 @@ html = html.replace('<title>', '<meta name="game-version" content="' + VER + '">
 
 out = ROOT / 'game.html'
 out.write_text(html, encoding='utf-8')
-print('game.html:', round(out.stat().st_size / 1024), 'KB')
+print('game.html:', round(out.stat().st_size / 1024), 'KB', '· game-version', VER)
