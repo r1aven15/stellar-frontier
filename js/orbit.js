@@ -721,24 +721,36 @@
 
   /* ---------------- цикл ---------------- */
 
+  // Радиус кадра: планета (1) + атмосфера (1.055) + маркеры, плюс запас под верхний и нижний HUD.
+  const FIT_RADIUS = 1.22;
+
   function fitDistance() {
     const vFov = (cam.fov * Math.PI) / 180;
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
-    return Math.max(1.07 / Math.sin(vFov / 2), 1.07 / Math.sin(hFov / 2));
+    return Math.max(FIT_RADIUS / Math.sin(vFov / 2), FIT_RADIUS / Math.sin(hFov / 2));
   }
 
   function resize() {
     if (!renderer) return;
     const w = root.innerWidth, h = root.innerHeight;
+    if (w < 2 || h < 2) return;   // при повороте WebView успевает отдать нулевой размер
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
+    const wasFit = view.targetZoom <= fitZ * 1.05;   // игрок не отъезжал вручную
     // На вертикальном телефоне шар в прежнем зуме не влезал по ширине.
     fitZ = fitDistance();
     view.minZoom = fitZ * 0.92;
+    if (wasFit) view.targetZoom = fitZ;
+    else if (view.targetZoom < fitZ) view.targetZoom = fitZ;
     if (view.zoom < view.minZoom) view.zoom = view.minZoom;
-    if (view.targetZoom < view.minZoom) view.targetZoom = view.minZoom;
   }
+
+  // Без подписки на resize буфер canvas оставался прежним и планета растягивалась.
+  root.addEventListener('resize', () => { if (running) resize(); });
+  root.addEventListener('orientationchange', () => {
+    setTimeout(() => { if (running) resize(); }, 250);
+  });
 
   function loop(now) {
     if (!running) return;

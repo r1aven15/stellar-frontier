@@ -311,6 +311,7 @@
     dpr = Math.min(1.6, root.devicePixelRatio || 1);
     W = screenEl.clientWidth || root.innerWidth;
     H = screenEl.clientHeight || root.innerHeight;
+    if (W < 2 || H < 2) return;   // при повороте WebView успевает отдать нулевой размер
     renderer.setPixelRatio(dpr);
     renderer.setSize(W, H, false);
     canvas.style.width = W + 'px';
