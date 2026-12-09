@@ -982,7 +982,10 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.4';
+  const VERSION = '3.5';
+  // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
+  // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
+  const APK_FILE = 'StellarFrontier-3.4.apk';
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -1019,7 +1022,7 @@
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/StellarFrontier-' + VERSION + '.apk', '_blank');
+      root.open('https://r1aven15.github.io/stellar-frontier/' + APK_FILE, '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
