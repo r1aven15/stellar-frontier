@@ -265,3 +265,14 @@ EOF
   ничего не «догоняется» задним числом. При `ctx.state !== 'running'` не планирует.
 - Старт только после жеста: `pointerdown/touchstart/keydown` → `SF.music.resume()` (Android WebView).
 - Настройки: `SF.settings.track` (localStorage) → `SF.game.audio.applySettings()` → `SF.music.apply()`.
+
+## APK: кэш game.html (грабли)
+
+- Приложение играет `filesDir/game.html`, скопированный из assets при первом запуске.
+  Без проверки `lastModified < packageInfo.lastUpdateTime` оно навсегда остаётся на
+  старой сборке, а сайт показывает новую → «в приложении баг, в браузере нет».
+  `MainActivity.needsAssetRefresh()` перезаписывает файл после установки APK;
+  обновление по сети ставит свежий mtime, чтобы его не затёрло.
+- Ссылка «Скачать APK» в меню собирается как `StellarFrontier-<VERSION>.apk`,
+  поэтому файл в репозитории надо называть ровно так (3.3 → `StellarFrontier-3.3.apk`),
+  а не `StellarFrontier-3.3.0.apk`.
