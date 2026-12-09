@@ -214,6 +214,16 @@
       if (tg) { doAttack(tg); return; }
     }
 
+    // 0.5. Свой юнит под курсором — переключаемся на него. Раньше клик по своему
+    // юниту превращался в попытку «поехать» на занятый гекс: тост «занято»,
+    // юнит прыгал, а выделение оставалось на старом.
+    if (myUnits.length) {
+      const pick = myUnits.find((u) => u === game.unit) || myUnits.find((u) => u.moves > 0) || myUnits[0];
+      selectUnit(pick);
+      audio.click();
+      return;
+    }
+
     // 1. Движение выбранного юнита по подсвеченному гексу.
     if (game.unit) {
       const reach = SF.state.reachableTiles(st, game.unit);
@@ -255,9 +265,6 @@
       audio.error();
     }
 
-    // 3. Свой юнит на гексе — выбираем его.
-    if (myUnits.length) { selectUnit(myUnits[0]); audio.click(); return; }
-
     // 4. Обычный гекс.
     game.unit = null;
     game.selected = tile;
@@ -267,6 +274,18 @@
     else if (shipTile) SF.ui.showShipPanel(st);
     else SF.ui.showTilePanel(st, tile);
     audio.click();
+  }
+
+  /** Снять выделение: Esc — посмотреть колонию/гекс, не отменяя выбор силой клика. */
+  function clearSelection() {
+    const st = game.state;
+    game.unit = null;
+    game.selected = null;
+    if (!st) return;
+    SF.render3d.setSelection(st, null);
+    SF.render3d.setMoveRange(st, null);
+    SF.render3d.setAttackTargets(st, []);
+    SF.ui.hidePanels();
   }
 
   /** Выбрать юнита и показать его панель + зону движения. */
@@ -743,7 +762,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
