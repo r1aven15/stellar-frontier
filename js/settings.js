@@ -13,9 +13,10 @@
     brightness: 1,     // 0.6 … 1.8 (экспозиция рендера)
     contrast: 1,       // 0.8 … 1.4 (CSS-фильтр канваса)
     sfx: 0.8,
-    music: 0.35,
-    track: 'ambient',   // ambient | synth | custom | off
-    muted: false
+    music: 0.5,
+    track: 'file',      // file | ambient | synth | custom | off
+    muted: false,
+    settingsVersion: 2
   };
 
   const cur = Object.assign({}, DEFAULTS);
@@ -28,6 +29,12 @@
       Object.keys(DEFAULTS).forEach((k) => {
         if (data[k] !== undefined && data[k] !== null) cur[k] = data[k];
       });
+      // Миграция: до 3.4 музыка была только процедурная и слишком тихая.
+      if (!data.settingsVersion || data.settingsVersion < 2) {
+        cur.track = 'file';
+        if (data.music === undefined || data.music <= 0.36) cur.music = 0.5;
+        cur.settingsVersion = 2;
+      }
     } catch (e) { /* битый JSON — играем на дефолтах */ }
   }
 
@@ -82,7 +89,8 @@
   ];
 
   const TRACKS = [
-    { id: 'ambient', icon: '🌌', name: 'Эмбиент', hint: 'космический дрон и пэды' },
+    { id: 'file', icon: '🎵', name: 'Space Ambient', hint: 'космический трек' },
+    { id: 'ambient', icon: '🌌', name: 'Эмбиент', hint: 'процедурный, без файла' },
     { id: 'synth', icon: '🎹', name: 'Синтвейв', hint: 'медленный пэд' },
     { id: 'off', icon: '🔇', name: 'Тишина', hint: 'без музыки' }
   ];

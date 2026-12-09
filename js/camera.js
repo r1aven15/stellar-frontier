@@ -282,7 +282,7 @@
       lastSpinAt = performance.now();
       if (pointers.size === 1) {
         mode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
-        drag = { x: e.clientX, y: e.clientY, moved: 0, button: e.button };
+        drag = { x: e.clientX, y: e.clientY, moved: 0, button: e.button, maxD: 0, t: performance.now() };
         multi = false;
         stopInertia();
       } else {
@@ -320,6 +320,9 @@
       if (!drag) return;
       const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
       drag.moved += Math.abs(dx) + Math.abs(dy);
+      // Считаем максимальный уход от точки нажатия: дрожание пальца на телефоне
+      // легко даёт 10-15 px, и тап по гексу/юниту переставал срабатывать.
+      drag.maxD = Math.max(drag.maxD, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
       if (mode === 'rotate') {
         dst.yaw += dx * 0.006;
       } else {
@@ -335,9 +338,11 @@
       if (e.type === 'pointercancel' || performance.now() - panAt > 110) stopInertia();
       else { panVel.x *= 0.3; panVel.z *= 0.3; }
       if (pointers.size < 2) { pinch = 0; pinchAngle = 0; }
-      if (drag && !multi && drag.moved < 7 && e.type === 'pointerup' && drag.button === 0) {
-        if (onTap) onTap(e.clientX, e.clientY);
-      }
+      // Тап = отпустили почти там же, где нажали. Время не ограничиваем:
+      // на телефоне палец часто лежит на гексе секунду-две перед отпусканием.
+      // Гекс берём по точке нажатия: палец успевает уехать на соседний гекс.
+      const isTap = drag && !multi && drag.button === 0 && e.type === 'pointerup' && drag.maxD < 16;
+      if (isTap && onTap) onTap(drag.x, drag.y);
       if (pointers.size === 0) { drag = null; multi = false; dragging = false; }
     }
     canvasEl.addEventListener('pointerup', up);

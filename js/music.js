@@ -27,7 +27,10 @@
   let customEl = null;      // <audio> для своего трека
   let customUrl = null;
   let customName = '';
-  let customGain = null;
+
+  const FILE_TRACK = 'music/ambient.mp3';
+  let fileEl = null;        // <audio> для штатного трека «Space — Ambient»
+  let fileFailed = false;
 
   /* ---------- контекст и шины ---------- */
 
@@ -72,11 +75,13 @@
   }
 
   function applyGain() {
+    const v = Math.max(0, Math.min(1, level()));
+    if (customEl) customEl.volume = v;
+    if (fileEl) fileEl.volume = v;
     if (!ctx || !bus) return;
     const t = ctx.currentTime;
     bus.gain.cancelScheduledValues(t);
-    bus.gain.setTargetAtTime(level() * 0.9, t, 0.6);
-    if (customEl) customEl.volume = Math.max(0, Math.min(1, level()));
+    bus.gain.setTargetAtTime(v * 0.9, t, 0.6);
   }
 
   /* ---------- голоса ---------- */
@@ -128,7 +133,7 @@
     drone = [];
 
     // Низкий дрон: две расстроенные пилы + синус-суб.
-    [[73.42, 'sawtooth', 0.028], [73.9, 'sawtooth', 0.022], [36.71, 'sine', 0.05]].forEach(([f, type, gain]) => {
+    [[73.42, 'sawtooth', 0.05], [73.9, 'sawtooth', 0.04], [36.71, 'sine', 0.09]].forEach(([f, type, gain]) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       const lp = ctx.createBiquadFilter();
@@ -169,7 +174,7 @@
     bp.frequency.value = 520;
     bp.Q.value = 0.7;
     const ng = ctx.createGain();
-    ng.gain.value = 0.11;
+    ng.gain.value = 0.16;
     const lfo2 = ctx.createOscillator();
     const lg2 = ctx.createGain();
     lfo2.frequency.value = 0.05;
@@ -197,11 +202,11 @@
     chord.forEach((f, i) => {
       const pan = (i / (chord.length - 1)) * 1.2 - 0.6;
       note(f, t0, PAD_LEN, {
-        type: i % 2 ? 'sine' : 'triangle', gain: 0.022, attack: 2.6,
+        type: i % 2 ? 'sine' : 'triangle', gain: 0.05, attack: 2.6,
         cut: 620, sweep: 1500, send: 0.45, pan
       });
       note(f * 2.004, t0 + 0.4, PAD_LEN * 0.8, {
-        type: 'sine', gain: 0.008, attack: 3.4, cut: 2400, send: 0.6, pan: -pan * 0.7
+        type: 'sine', gain: 0.018, attack: 3.4, cut: 2400, send: 0.6, pan: -pan * 0.7
       });
     });
   }
@@ -210,9 +215,9 @@
     const f = BELLS[Math.floor(Math.random() * BELLS.length)];
     const pan = Math.random() * 1.4 - 0.7;
     note(f, t0, 2.6 + Math.random() * 1.6, {
-      type: 'sine', gain: 0.035, attack: 0.008, cut: 4200, send: 0.9, pan
+      type: 'sine', gain: 0.07, attack: 0.008, cut: 4200, send: 0.9, pan
     });
-    note(f * 2, t0, 1.1, { type: 'triangle', gain: 0.012, attack: 0.006, cut: 6000, send: 0.8, pan });
+    note(f * 2, t0, 1.1, { type: 'triangle', gain: 0.026, attack: 0.006, cut: 6000, send: 0.8, pan });
   }
 
   function ambientSchedule() {
@@ -243,10 +248,42 @@
       const chord = SYNTH[step % SYNTH.length];
       step++;
       chord.forEach((f, i) => {
-        note(f, nextAt, 7.2, { type: i ? 'triangle' : 'sine', gain: 0.03, attack: 1.5, cut: 2600, send: 0.25 });
+        note(f, nextAt, 7.2, { type: i ? 'triangle' : 'sine', gain: 0.05, attack: 1.5, cut: 2600, send: 0.25 });
       });
       nextAt += 7.2;
     }
+  }
+
+  /* ---------- штатный трек из music/ambient.mp3 ---------- */
+
+  function playFile() {
+    if (fileFailed) { fallbackFromFile(); return; }
+    if (!fileEl) {
+      fileEl = new root.Audio(FILE_TRACK);
+      fileEl.loop = true;
+      fileEl.preload = 'auto';
+      fileEl.setAttribute('playsinline', '');
+      fileEl.addEventListener('error', () => {
+        // Файла нет рядом с game.html — молча уходим на процедурный эмбиент.
+        fileFailed = true;
+        console.warn('трек ' + FILE_TRACK + ' не найден, включаю процедурный эмбиент');
+        fallbackFromFile();
+      });
+    }
+    fileEl.volume = Math.max(0, Math.min(1, level()));
+    const p = fileEl.play();
+    if (p && p.catch) p.catch(() => { /* дождёмся жеста, resume() повторит */ });
+  }
+
+  function fallbackFromFile() {
+    if (track !== 'file') return;
+    track = 'ambient';
+    restart();
+  }
+
+  function stopFile() {
+    if (!fileEl) return;
+    try { fileEl.pause(); } catch (e) {}
   }
 
   /* ---------- свой файл ---------- */
@@ -368,14 +405,23 @@
     stopScheduler();
     stopDrone();
     stopCustom();
-    if (!ctx) return;
+    stopFile();
+    if (muted || vol <= 0.001) return;
+    if (track === 'file') {
+      playFile();
+      applyGain();
+      return;
+    }
+    if (track === 'off') return;
+    // Процедурным трекам нужен контекст: после отката с файла его ещё нет.
+    if (!ac()) return;
     applyGain();
-    if (track === 'ambient' && !muted && vol > 0.001) {
+    if (track === 'ambient') {
       startDrone();
       startScheduler();
-    } else if (track === 'synth' && !muted && vol > 0.001) {
+    } else if (track === 'synth') {
       startScheduler();
-    } else if (track === 'custom' && !muted && vol > 0.001) {
+    } else if (track === 'custom') {
       restoreCustom();
     }
   }
@@ -385,11 +431,22 @@
     vol = c.music === undefined ? vol : c.music;
     muted = !!c.muted;
     if (c.track) track = c.track;
+    if (track !== 'file') stopFile();
     if (vol <= 0.001 || muted) {
       stopScheduler();
       stopDrone();
+      stopFile();
       if (customEl) { try { customEl.pause(); } catch (e) {} }
-      if (ctx) applyGain();
+      applyGain();
+      return;
+    }
+    if (track === 'file') {
+      // Файлу Web Audio не нужен: играет обычный <audio>, работает и без контекста.
+      stopScheduler();
+      stopDrone();
+      if (customEl) stopCustom();
+      playFile();
+      applyGain();
       return;
     }
     if (!ac()) return;
@@ -421,14 +478,30 @@
   }
 
   /** Разбудить звук после жеста пользователя (Android требует жест). */
+  /**
+   * Жест пользователя: снимает блокировку автозапуска.
+   * Файловому треку Web Audio не нужен, поэтому проверку ctx делаем только
+   * для процедурных — иначе музыка не стартовала с первого тапа.
+   */
   function resume() {
+    if (muted || vol <= 0.001) return;
+    if (track === 'file') {
+      if (!fileEl || fileEl.paused) playFile();
+      return;
+    }
+    if (track === 'custom') {
+      if (customEl && customEl.paused) {
+        const p = customEl.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+      return;
+    }
     if (!ctx) return;
     if (ctx.state === 'suspended') ctx.resume();
-    if (track === 'custom' && customEl && customEl.paused && !muted && vol > 0.001) {
-      const p = customEl.play();
-      if (p && p.catch) p.catch(() => {});
-    }
-    if (running && ctx.state === 'running') nextAt = 0;
+    // Контекст мог создаться до жеста (в suspended) — тогда планировщик ещё
+    // не запущен, и без этого музыка молчала бы до перезагрузки.
+    if (!running && track !== 'off') restart();
+    else if (running && ctx.state === 'running') nextAt = 0;
   }
 
   function init() {
@@ -436,7 +509,17 @@
     apply({ music: vol, muted, track });
   }
 
+  // Сторож: после блокировки экрана/сворачивания Android любит ставить звук на паузу.
+  setInterval(() => {
+    if (muted || vol <= 0.001) return;
+    if (track === 'file' && fileEl && fileEl.paused) playFile();
+    else if (track !== 'file' && track !== 'custom' && !running && ctx && ctx.state === 'running') restart();
+  }, 4000);
+
   root.addEventListener('pointerdown', () => { resume(); }, { passive: true });
+  root.addEventListener('touchend', () => { resume(); }, { passive: true });
+  root.addEventListener('click', () => { resume(); }, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
   root.addEventListener('touchstart', () => { resume(); }, { passive: true });
   root.addEventListener('keydown', () => { resume(); }, { passive: true });
 
@@ -445,11 +528,24 @@
     setCustomFile, clearCustom, customInfo: () => ({ name: customName }),
     get track() { return track; },
     get volume() { return vol; },
+    /** Служебное состояние для QA: что реально играет и на какой громкости. */
+    get debug() {
+      return {
+        track, vol, muted, running, ctxState: ctx ? ctx.state : null,
+        file: fileEl ? {
+          src: (fileEl.currentSrc || '').split('/').slice(-2).join('/'),
+          paused: fileEl.paused, time: +fileEl.currentTime.toFixed(2),
+          duration: +(fileEl.duration || 0).toFixed(1), volume: +fileEl.volume.toFixed(2),
+          err: fileEl.error ? fileEl.error.code : null
+        } : null
+      };
+    },
     get isPlaying() {
       if (muted || vol <= 0.001) return false;
       if (track === 'custom') return !!(customEl && !customEl.paused);
+      if (track === 'file') return !!(fileEl && !fileEl.paused);
       return running;
     },
-    tracks: ['ambient', 'synth', 'custom', 'off']
+    tracks: ['file', 'ambient', 'synth', 'custom', 'off']
   };
 })(window);

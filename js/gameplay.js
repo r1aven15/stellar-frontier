@@ -749,6 +749,7 @@
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },
-    get selected() { return game.selected; }
+    get selected() { return game.selected; },
+    get unit() { return game.unit; }
   };
 })(window);

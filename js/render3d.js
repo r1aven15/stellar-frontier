@@ -1981,6 +1981,25 @@
   }
 
   /** Модели юнитов по типам. color/accent — цвета команды. */
+  /** Простейший маркер юнита: используется, если процедурная модель не собралась. */
+  function fallbackUnitMesh(color, accent, ringColor) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.26), unitMat(color));
+    body.position.y = 0.09;
+    body.castShadow = true;
+    g.add(body);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.14), unitMat(accent));
+    cap.position.set(0, 0.2, -0.03);
+    cap.castShadow = true;
+    g.add(cap);
+    if (ringColor !== undefined && ringColor !== null) {
+      g.add(teamSpot(ringColor));
+      g.add(teamRing(ringColor));
+    }
+    g.add(contactShadow(0.34));
+    return g;
+  }
+
   function makeUnitMesh(type, color, accent, ringColor) {
     let g;
     if (type === 'worker' || type === 'engineer') g = makeWorkerMesh(color, accent, type);
@@ -2100,6 +2119,7 @@
 
   /** Юниты игрока: рабочие и колонисты. */
   function syncPlayerUnits(state) {
+    if (unitGroup && scene && unitGroup.parent !== scene) scene.add(unitGroup);
     const alive = new Set();
     const order = (state.units || [])
       .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
@@ -2111,7 +2131,14 @@
       let mesh = unitMeshes[u.id];
       if (!mesh) {
         const team = (!u.owner || u.owner === 'player') ? TEAM.player : TEAM.rival;
-        mesh = makeUnitMesh(u.type, team.body, team.accent, team.ring);
+        try {
+          mesh = makeUnitMesh(u.type, team.body, team.accent, team.ring);
+          if (!mesh || !mesh.children.length) throw new Error('пустая модель');
+        } catch (err) {
+          // Одна кривая модель не должна скрывать всех юнитов: ставим заметную заглушку.
+          mesh = fallbackUnitMesh(team.body, team.accent, team.ring);
+          console.warn('юнит ' + u.type + ': модель не собралась', err);
+        }
         mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.9);
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
@@ -2163,6 +2190,7 @@
 
       const badge = mesh.userData.readyDot;
       const ready = mine && u.moves > 0;
+      badge.userData.want = ready;
       badge.visible = ready;
       if (ready) {
         const n = order.indexOf(String(u.id)) + 1;
@@ -2706,10 +2734,13 @@
     _camDir.copy(SF.camera.camera.position).normalize();
     Object.keys(unitMeshes).forEach((id, i) => {
       const m = unitMeshes[id];
-      // За горизонтом модели не видно, а бейдж с depthTest:false висел бы в воздухе.
-      const facing = m.position.lengthSq() > 1e-6 ? _uDir.copy(m.position).normalize().dot(_camDir) : 1;
-      if (facing < 0.1) { m.visible = false; return; }
-      m.visible = true;
+      // Бейдж рисуется с depthTest:false и висел бы над обратной стороной планеты.
+      // Сам юнит не скрываем: его всё равно перекрывает геометрия глобуса.
+      if (m.userData.readyDot) {
+        const facing = m.position.lengthSq() > 1e-6
+          ? _uDir.copy(m.position).normalize().dot(_camDir) : 1;
+        m.userData.readyDot.visible = facing > 0.06 && m.userData.readyDot.userData.want !== false;
+      }
       const ud = m.userData;
       let tw = null;
       for (let k = 0; k < tweens.length; k++) if (tweens[k].obj === m) { tw = tweens[k]; break; }
