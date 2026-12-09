@@ -17,6 +17,8 @@
     track: 'file',      // file | ambient | synth | custom | off
     muted: false,
     tutorialDone: false,
+    advisor: true,      // подсказка «что дальше» над кнопкой хода
+    motion: 'full',     // full | reduced — меньше тряски, вспышек и вибро
     settingsVersion: 2
   };
 
@@ -142,6 +144,18 @@
         </div>
 
         <div class="set-group">
+          <div class="set-label">Помощь и эффекты</div>
+          <button class="menu-btn" id="setAdvisor"><i>💡</i>
+            <b>${cur.advisor === false ? 'Советник выключен' : 'Советник включён'}</b>
+            <small>подсказка «что сделать дальше» над кнопкой хода</small></button>
+          <button class="menu-btn" id="setMotion"><i>${cur.motion === 'reduced' ? '🌿' : '✨'}</i>
+            <b>${cur.motion === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены'}</b>
+            <small>тряска камеры, вспышки, вибрация и всплывающие числа</small></button>
+          <button class="menu-btn" id="setTutorial"><i>🎓</i><b>Пройти обучение</b>
+            <small>восемь шагов на первой миссии</small></button>
+        </div>
+
+        <div class="set-group">
           <div class="set-label">Прогресс</div>
           <button class="menu-btn danger" id="setReset"><i>🧹</i><b>Начать заново</b>
             <small>стереть все планеты, ресурсы и открытия</small></button>
@@ -195,6 +209,30 @@
         syncCustomUi();
       };
     });
+
+    const advBtn = document.getElementById('setAdvisor');
+    if (advBtn) advBtn.onclick = () => {
+      const v = !(cur.advisor !== false);
+      set('advisor', v);
+      advBtn.querySelector('b').textContent = v ? 'Советник включён' : 'Советник выключен';
+      if (SF.ui && SF.ui.syncMission && SF.game.state && SF.game.state.screen === 'mission') {
+        SF.ui.syncMission(SF.game.state);
+      }
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const motBtn = document.getElementById('setMotion');
+    if (motBtn) motBtn.onclick = () => {
+      const v = cur.motion === 'reduced' ? 'full' : 'reduced';
+      set('motion', v);
+      motBtn.querySelector('i').textContent = v === 'reduced' ? '🌿' : '✨';
+      motBtn.querySelector('b').textContent = v === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const tutBtn = document.getElementById('setTutorial');
+    if (tutBtn) tutBtn.onclick = () => {
+      close();
+      if (SF.tutorial && SF.tutorial.restart) SF.tutorial.restart();
+    };
 
     const fileInput = document.getElementById('setCustomInput');
     document.getElementById('setCustomFile').onclick = () => fileInput.click();

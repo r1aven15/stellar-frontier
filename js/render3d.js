@@ -53,6 +53,10 @@
   let particleSpeed = 0.3;
 
   let highlight = null;
+  let hoverRing = null;
+  let weather = null;
+  let envMap = null;
+  let envSweep = 0;
   const rangePool = [];
   const targetPool = [];
   const particles = [];
@@ -230,6 +234,10 @@
 
     highlight = makeHexRing(1.06, 1.24, 0x59e0ff);
     scene.add(highlight);
+
+    hoverRing = makeHexRing(0.97, 1.05, 0xe8f6ff);
+    hoverRing.material.opacity = 0.3;
+    scene.add(hoverRing);
     for (let i = 0; i < 72; i++) {
       const q = makeHexDisc(0.9, 0x59e0ff, 0.2);
       q.visible = false;
@@ -263,7 +271,7 @@
 
     if (THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
-        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.16, 0.45, 0.95
+        new THREE.Vector2(root.innerWidth, root.innerHeight), 0.24, 0.5, 0.9
       );
       composer.addPass(bloomPass);
     }
@@ -1260,6 +1268,28 @@
     });
   }
 
+  /** Кольцо под курсором: подсветка гекса до клика. */
+  function setHover(tile) {
+    if (!hoverRing) return;
+    if (!tile || mode !== 'mission') { hoverRing.visible = false; return; }
+    placeOnTile(hoverRing, tile, tileTopY(tile) + 0.05);
+    hoverRing.visible = true;
+  }
+
+  /** Экранные координаты гекса — для всплывающих чисел. */
+  function tileToScreen(col, row) {
+    const cam = SF.camera && SF.camera.camera;
+    if (!cam) return null;
+    const c = H.globeCenter(col);
+    const r = H.GLOBE.R + (tileTopY({ type: 'rock' }) || 0) + 0.55;
+    _pc.set(c[0] * r, c[1] * r, c[2] * r).project(cam);
+    if (_pc.z > 1) return null;
+    return {
+      x: (_pc.x * 0.5 + 0.5) * root.innerWidth,
+      y: (-_pc.y * 0.5 + 0.5) * root.innerHeight
+    };
+  }
+
   function clearRange() {
     rangePool.forEach((q) => { q.visible = false; });
     targetPool.forEach((q) => { q.visible = false; });
@@ -1609,7 +1639,7 @@
   /** Матовый материал «как на концепте»: почти без блеска, гранёный. */
   function unitMat(color, opts) {
     return new THREE.MeshStandardMaterial(Object.assign({
-      color, roughness: 0.85, metalness: 0.12, flatShading: true
+      color, roughness: 0.85, metalness: 0.12, flatShading: true, envMapIntensity: 0.3
     }, opts || {}));
   }
 
@@ -2673,9 +2703,96 @@
     SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST);
   }
 
+  /** IBL: карта окружения из градиента, чтобы металл и лёд перестали быть пластиком. */
+  function buildEnvironment() {
+    if (!THREE.PMREMGenerator || !renderer || envMap) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 64;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 0, 64);
+      grd.addColorStop(0, '#0a1630');
+      grd.addColorStop(0.45, '#4f7fb8');
+      grd.addColorStop(0.55, '#b9d8f5');
+      grd.addColorStop(1, '#1b2436');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 64);
+      const sun = g.createRadialGradient(96, 18, 2, 96, 18, 22);
+      sun.addColorStop(0, '#fff6dd');
+      sun.addColorStop(1, 'rgba(255,246,221,0)');
+      g.fillStyle = sun;
+      g.fillRect(70, 0, 60, 44);
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envMap = pmrem.fromEquirectangular(tex).texture;
+      scene.environment = envMap;
+      tex.dispose();
+      pmrem.dispose();
+    } catch (e) { envMap = null; }
+  }
+
+  /** Отражения из IBL на r128 включаются только через envMapIntensity,
+   *  а по умолчанию 1.0 — сцена выгорает. Держим их деликатными. */
+  function applyEnvIntensity(v) {
+    const seen = new Set();
+    const touch = (m) => {
+      if (!m || seen.has(m)) return;
+      seen.add(m);
+      if (m.envMapIntensity !== undefined) m.envMapIntensity = v;
+    };
+    if (scene) {
+      scene.traverse((o) => {
+        if (!o.material) return;
+        if (Array.isArray(o.material)) o.material.forEach(touch);
+        else touch(o.material);
+      });
+    }
+    Object.keys(matCache).forEach((k) => touch(matCache[k]));
+  }
+
+  /** Погода планеты: пыль, снег или споры — висит вокруг глобуса и дрейфует. */
+  function buildWeather(state) {
+    if (weather) {
+      scene.remove(weather);
+      weather.geometry.dispose();
+      weather.material.dispose();
+      weather = null;
+    }
+    if (!state || !state.planet) return;
+    const p = state.planet;
+    let color = 0xd9c79a;
+    let size = 0.055;
+    let count = 340;
+    if (p.temp < 250) { color = 0xe8f6ff; size = 0.05; count = 420; }
+    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; size = 0.045; count = 300; }
+    else if ((p.water || 0) > 12) { color = 0xcfe9ff; size = 0.04; count = 260; }
+
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    const R = H.isGlobe() ? H.GLOBE.R : 6;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      const r = R * (1.02 + Math.random() * 0.16);
+      pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
+      pos[i * 3 + 1] = Math.cos(b) * r;
+      pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    weather = new THREE.Points(g, new THREE.PointsMaterial({
+      color, size, transparent: true, opacity: 0.55, depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    weather.userData.spin = 0.012 + Math.random() * 0.01;
+    scene.add(weather);
+  }
+
   function buildScene(state) {
     globeCenter = null;
     applyPlanetTheme(state);
+    buildEnvironment();
+    buildWeather(state);
     buildTerrain(state);
     buildGlow(state);
     buildClouds();
@@ -2692,6 +2809,7 @@
     }
     lastFogHash = state.fog.join('');
     buildProps(state);
+    applyEnvIntensity(0.3);
   }
 
   /* ================= цикл ================= */
@@ -2726,6 +2844,10 @@
 
   function tick(dt) {
     time += dt;
+    // Материалы создаются и после buildScene (юниты, постройки, эффекты) —
+    // раз в секунду выравниваем отражения, иначе новые объекты выжигают кадр.
+    const nowMs = performance.now();
+    if (nowMs - envSweep > 1000) { envSweep = nowMs; if (envMap) applyEnvIntensity(0.3); }
     const state = SF.game && SF.game.state && SF.game.state.screen === 'mission' ? SF.game.state : null;
 
     if (stars) stars.rotation.y += dt * 0.006;
@@ -2818,6 +2940,13 @@
     }
 
     // Выделение
+    if (hoverRing && hoverRing.visible) {
+      hoverRing.material.opacity = 0.24 + Math.sin(time * 6) * 0.08;
+    }
+    if (weather) {
+      weather.rotation.y += dt * (weather.userData.spin || 0.012);
+      weather.rotation.x = Math.sin(time * 0.1) * 0.04;
+    }
     if (highlight && highlight.visible) {
       const s = 1 + Math.sin(time * 4) * 0.04;
       highlight.scale.set(s, 1, s);
@@ -3162,11 +3291,12 @@
     team: () => TEAM,
     buildScene, buildProps, buildUnits, syncUnits, syncImprovements, syncOutposts, syncRewards, syncTurrets,
     refreshTile, refreshAll, refreshAllColors, setFogTargets,
-    setSelection, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
+    setSelection, setHover, tileToScreen, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
     get scene() { return scene; },
     get renderer() { return renderer; },
-    get terrain() { return terrain; }
+    get terrain() { return terrain; },
+    get envDebug() { return { env: !!envMap, intensity: 0.3 }; },
   };
 })(window);

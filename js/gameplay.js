@@ -113,6 +113,7 @@
     st.galaxy = galaxy;
     game.state = st;
     game.selected = null;
+    if (SF.goals) st.goals = SF.goals.init(st);
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
@@ -340,6 +341,12 @@
     audio.hit();
     SF.camera.shake && SF.camera.shake(0.5);
     SF.render3d.burstAt(tg.col, tg.row, 0xff6a4a, 26);
+    if (SF.juice) {
+      SF.juice.shake(0.55);
+      SF.juice.vibrate(45);
+      SF.juice.flash('#ff5a3d', 0.12);
+      if (res.damage) SF.juice.floatAt(tg, '−' + res.damage, '#ff9a7a');
+    }
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
     // Панель связи — только после удара по колонии или кораблю.
@@ -642,11 +649,14 @@
     if (!st || st.screen !== 'mission' || st.aiBusy) return;
 
     audio.turn();
+    const before = { metal: st.res.metal, bio: st.res.bio, sci: st.res.sci, water: st.water || 0 };
     st.aiBusy = true;
     SF.ui.setTurnBusy(true);
 
     // 1. Ход игрока: работы, производство, события.
     const res = SF.state.endTurn(st);
+    if (SF.juice) SF.juice.income(st, before);
+    if (SF.goals) SF.goals.check(st);
     SF.render3d.refreshAll(st);
     SF.fog.update(st);
     SF.render3d.syncUnits(st);

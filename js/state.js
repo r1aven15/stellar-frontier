@@ -1151,7 +1151,7 @@
     if ((f.relation || 0) < CONFIG.DIPLOMACY.raidRelation) f.hostile = true;
     if (f.colony) f.colony.buildings.turret = f.colony.buildings.turret || 0;
     checkFactionDefeat(state);
-    return { ok: true, message: 'Атака' };
+    return { ok: true, message: 'Атака', damage: dmg };
   }
 
   /** Фракция выбывает, если у неё нет ни колонии, ни корабля. */

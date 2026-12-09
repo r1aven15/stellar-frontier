@@ -52,6 +52,25 @@ cd /workspace/stellar && cp ../stellar2/{index.html,styles.css,game.html,*.apk} 
   && git add -A && git commit -m "..." && git push
 ```
 
+## Советник, цели и «сок» (3.10)
+
+- `js/advisor.js` — `SF.advisor.next(state)` возвращает одну подсказку `{icon, text, kind}`;
+  правила идут от блокеров колонизации к воде, постройкам, разведке и ходу. Чип
+  `#advisorChip` над кнопкой хода, клик открывает нужную панель (`act()`), выключается
+  в настройках (`advisor: false`).
+- `js/goals.js` — три цели на планету из пула `POOL` (первая всегда `colony`, две другие
+  детерминированно от `planetId`). Прогресс считается из состояния, `check()` начисляет
+  награду один раз. HUD-чип `#hudGoalsBtn` → модалка `#goalsModal` (классы `sgoal-*`,
+  не `goal-*`: `goal-row` уже занят панелью гекса).
+- `js/juice.js` — `float/floatAt/income/flash/shake/vibrate/pulse`. Уважает
+  `settings.motion === 'reduced'`. Слой `.juice-layer` с `pointer-events: none`.
+  Доход за ход считается как дельта `res` до/после `SF.state.endTurn`.
+- Графика: IBL (`PMREMGenerator` из canvas-градиента, `envMapIntensity` 0.3 —
+  на r128 `scene.environmentIntensity` нет, поэтому раз в секунду обход сцены),
+  погодный слой `buildWeather()` (снег/пыль/споры по температуре и радиации),
+  bloom 0.24/0.5/0.9, ховер-кольцо `setHover()` из `main.js` (55 мс throttle,
+  на тач не включается), `tileToScreen()` для всплывающих чисел.
+
 ## Тесты (Playwright)
 ```bash
 cd /workspace && PYTHONPATH=/workspace/.pylib python3 - <<'EOF'
@@ -406,8 +425,28 @@ EOF
 - Флаг `tutorialDone` живёт в `SF.settings` (не в сейве), перезапуск — меню → «🎓 Обучение».
   За прохождение дают +2 💎. `SF.settings.get(key)` — новый геттер.
 
+## Советник, цели и «сок» (3.10)
+
+- `js/advisor.js` — `SF.advisor.next(state)` возвращает одну подсказку `{icon, text, kind}`;
+  правила идут от блокеров колонизации к воде, постройкам, разведке и ходу. Чип
+  `#advisorChip` над кнопкой хода, клик открывает нужную панель (`act()`), выключается
+  в настройках (`advisor: false`).
+- `js/goals.js` — три цели на планету из пула `POOL` (первая всегда `colony`, две другие
+  детерминированно от `planetId`). Прогресс считается из состояния, `check()` начисляет
+  награду один раз. HUD-чип `#hudGoalsBtn` → модалка `#goalsModal` (классы `sgoal-*`,
+  не `goal-*`: `goal-row` уже занят панелью гекса).
+- `js/juice.js` — `float/floatAt/income/flash/shake/vibrate/pulse`. Уважает
+  `settings.motion === 'reduced'`. Слой `.juice-layer` с `pointer-events: none`.
+  Доход за ход считается как дельта `res` до/после `SF.state.endTurn`.
+- Графика: IBL (`PMREMGenerator` из canvas-градиента, `envMapIntensity` 0.3 —
+  на r128 `scene.environmentIntensity` нет, поэтому раз в секунду обход сцены),
+  погодный слой `buildWeather()` (снег/пыль/споры по температуре и радиации),
+  bloom 0.24/0.5/0.9, ховер-кольцо `setHover()` из `main.js` (55 мс throttle,
+  на тач не включается), `tileToScreen()` для всплывающих чисел.
+
 ## Тесты
 
+- `node audit/v310.cjs` — 26 проверок советника, целей, «сока», ховера и IBL.
 - `node audit/tutorial.cjs` — 20 проверок обучения (все шаги, пропуск, перезапуск,
   отказ на непригодной планете, прозрачность слоя для кликов).
 - `node audit/survey.cjs` — 14 проверок разведки (отчёты, профиль, карта, доход, UI).

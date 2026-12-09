@@ -48,6 +48,20 @@
         if (tile) SF.game.clickTile(tile);
       });
 
+      // Подсветка гекса под курсором. На тач-устройствах не нужна, а рейкаст
+      // на каждом пикселе движения — расточителен, поэтому 18 раз в секунду.
+      let lastHover = 0;
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        const now = performance.now();
+        if (now - lastHover < 55) return;
+        lastHover = now;
+        const st = SF.game.state;
+        if (!st || st.screen !== 'mission') { SF.render3d.setHover(null); return; }
+        SF.render3d.setHover(SF.render3d.pickTile(e.clientX, e.clientY, st));
+      });
+      canvas.addEventListener('pointerleave', () => SF.render3d.setHover(null));
+
       const saved = SF.state.load();
       SF.game.init(saved);
 
