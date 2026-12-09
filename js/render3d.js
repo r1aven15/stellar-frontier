@@ -617,6 +617,12 @@
   /** Поставить объект на гекс и развернуть «вверх» по нормали планеты. */
   const _qYaw = new THREE.Quaternion();
 
+  /** Пометить объект гексом: по этой метке пикинг понимает, во что попал луч. */
+  function tagTile(obj, tile) {
+    if (obj && obj.userData && tile) obj.userData.pick = { col: tile.col, row: tile.row };
+    return obj;
+  }
+
   function placeOnTile(obj, tile, h) {
     const c = H.globeCenter(tile.col);
     const r = H.GLOBE.R + (h || 0);
@@ -1426,7 +1432,10 @@
     if (state.colony) {
       playerColony = makeColony(0xbfe4ff, 0x7fffa0);
       const t = SF.state.tileAt(state, state.colony.col, state.colony.row);
-      placeOnTile(playerColony, t, tileTopY(t));
+      if (t) {
+        placeOnTile(playerColony, t, tileTopY(t));
+        tagTile(playerColony, state.colony);
+      }
       colonyGroup.add(playerColony);
     }
   }
@@ -2074,20 +2083,23 @@
   function syncUnits(state) {
     if (playerShip) {
       const t = SF.state.tileAt(state, state.ship.col, state.ship.row);
-      tweenToTile(playerShip, t, tileTopY(t), 0.5);
+      if (t) tweenToTile(playerShip, t, tileTopY(t), 0.5);
     }
     state.factions.forEach((f) => {
       const ship = aiShips[f.id];
       if (ship) {
         const t = SF.state.tileAt(state, f.ship.col, f.ship.row);
-        tweenToTile(ship, t, tileTopY(t), 0.45);
+        if (t) tweenToTile(ship, t, tileTopY(t), 0.45);
         const dead = f.defeated || f.ship.dead;
         ship.visible = !dead && visibleAt(state, SF.state.idx(f.ship.col, f.ship.row));
       }
       if (f.colony) {
         const g = ensureAIColony(f);
         const t = SF.state.tileAt(state, f.colony.col, f.colony.row);
-        placeOnTile(g, t, tileTopY(t));
+        if (t) {
+          placeOnTile(g, t, tileTopY(t));
+          tagTile(g, f.colony);
+        }
         g.visible = state.fog[SF.state.idx(f.colony.col, f.colony.row)] >= 1 || visibleAt(state, SF.state.idx(f.colony.col, f.colony.row));
         // Повреждённая колония краснеет.
         const hp = f.colony.hp === undefined ? 20 : f.colony.hp;
@@ -2107,7 +2119,10 @@
     }
     if (playerColony && state.colony) {
       const t = SF.state.tileAt(state, state.colony.col, state.colony.row);
-      placeOnTile(playerColony, t, tileTopY(t));
+      if (t) {
+        placeOnTile(playerColony, t, tileTopY(t));
+        tagTile(playerColony, state.colony);
+      }
     }
 
     syncPlayerUnits(state);
@@ -2127,6 +2142,8 @@
       .map((u) => String(u.id));
     (state.units || []).forEach((u) => {
       if (u.alive === false) return;
+      const t = SF.state.tileAt(state, u.col, u.row);
+      if (!t) return;   // битый юнит не должен ронять синк остальных
       alive.add(String(u.id));
       let mesh = unitMeshes[u.id];
       if (!mesh) {
@@ -2140,12 +2157,11 @@
           console.warn('юнит ' + u.type + ': модель не собралась', err);
         }
         mesh.scale.setScalar(CONFIG.UNIT_SCALE || 2.9);
+        tagTile(mesh, { col: u.col, row: u.row });
         unitGroup.add(mesh);
         unitMeshes[u.id] = mesh;
-        const t0 = SF.state.tileAt(state, u.col, u.row);
-        placeOnTile(mesh, t0, tileTopY(t0));
+        placeOnTile(mesh, t, tileTopY(t));
       }
-      const t = SF.state.tileAt(state, u.col, u.row);
       const topY = tileTopY(t);
       if (mesh.userData.lastCol !== undefined && (mesh.userData.lastCol !== u.col || mesh.userData.lastRow !== u.row)) {
         const team = (!u.owner || u.owner === 'player') ? TEAM.player : TEAM.rival;
@@ -2153,7 +2169,13 @@
       }
       mesh.userData.lastCol = u.col;
       mesh.userData.lastRow = u.row;
+      tagTile(mesh, { col: u.col, row: u.row });
       mesh.userData.baseY = topY;
+      // Точка на поверхности и нормаль: покачивание должно идти вдоль нормали,
+      // иначе на высоких широтах юнит «проваливается» внутрь глобуса.
+      const bp = tilePoint(t.col, topY);
+      mesh.userData.basePos = (mesh.userData.basePos || new THREE.Vector3()).copy(bp);
+      mesh.userData.baseDir = (mesh.userData.baseDir || new THREE.Vector3()).copy(bp).normalize();
       tweenToTile(mesh, t, topY, 0.45);
       mesh.visible = true;   // свои юниты не скрываются туманом
       mesh.userData.idle = Math.random() * 6;
@@ -2246,6 +2268,7 @@
       g.userData.glow = glow;
       g.scale.setScalar(1.4);
       placeOnTile(g, tile, tileTopY(tile));
+      tagTile(g, t);
       turretGroup.add(g);
     });
   }
@@ -2409,6 +2432,7 @@
       }
 
       placeOnTile(g, t, y);
+      tagTile(g, t);
       g.visible = state.fog[SF.state.idx(t.col, t.row)] >= 1 || visibleAt(state, SF.state.idx(t.col, t.row));
       improveGroup.add(g);
     });
@@ -2435,6 +2459,7 @@
       g.scale.setScalar(0.72);
       const t = SF.state.tileAt(state, o.col, o.row);
       placeOnTile(g, t, tileTopY(t));
+      tagTile(g, o);
       g.visible = state.fog[SF.state.idx(o.col, o.row)] >= 1 || visibleAt(state, SF.state.idx(o.col, o.row));
       outpostGroup.add(g);
     });
@@ -2531,6 +2556,7 @@
   }
 
   function buildScene(state) {
+    globeCenter = null;
     applyPlanetTheme(state);
     buildTerrain(state);
     buildProps(state);
@@ -2771,8 +2797,13 @@
       if (ud.leaves) ud.leaves.forEach((l, li) => { l.obj.rotation.z = l.base + Math.sin(time * 1.8 + li) * 0.12; });
 
       const bob = moving ? Math.abs(Math.sin(time * 11 + i)) * 0.03 : Math.sin(time * 2 + i) * 0.006;
-      if (tw) m.position.y += bob * 0.5;
-      else m.position.y = (ud.baseY === undefined ? m.position.y : ud.baseY) + bob;
+      if (tw) {
+        if (ud.baseDir) m.position.addScaledVector(ud.baseDir, bob * 0.5);
+      } else if (ud.basePos && ud.baseDir) {
+        m.position.copy(ud.basePos).addScaledVector(ud.baseDir, bob);
+      } else if (ud.baseY !== undefined) {
+        m.position.y = ud.baseY + bob;
+      }
     });
 
     // Частицы
@@ -2922,14 +2953,73 @@
 
   /* ================= пикинг ================= */
 
+  /** Гекс, которым помечен объект (или его ближайший помеченный предок). */
+  function pickOwner(obj) {
+    let o = obj;
+    while (o) {
+      if (o.userData && o.userData.pick) return o.userData.pick;
+      o = o.parent;
+    }
+    return null;
+  }
+
+  /** Видим ли объект с учётом всей цепочки родителей (raycaster игнорирует visible). */
+  function shown(obj) {
+    let o = obj;
+    while (o) {
+      if (o.visible === false) return false;
+      o = o.parent;
+    }
+    return true;
+  }
+
+  let globeCenter = null;
+  const _pv = new THREE.Vector3();
+  const _pc = new THREE.Vector3();
+
+  function terrainCenter() {
+    if (globeCenter) return globeCenter;
+    if (!terrain || !terrain.geometry) return null;
+    if (!terrain.geometry.boundingSphere) terrain.geometry.computeBoundingSphere();
+    globeCenter = terrain.geometry.boundingSphere.center.clone().applyMatrix4(terrain.matrixWorld);
+    return globeCenter;
+  }
+
+  /** Лицевая ли точка планеты: у лимба луч проходит мимо шара и бьёт в гекс
+   *  на ОБРАТНОЙ стороне — «кликаю в пустое место, выбирается далёкий гекс». */
+  function facesCamera(point) {
+    const cam = SF.camera.camera;
+    const c = terrainCenter();
+    if (!cam || !c) return true;
+    _pv.copy(point).sub(c).normalize();
+    _pc.copy(cam.position).sub(point).normalize();
+    return _pv.dot(_pc) > 0.02;
+  }
+
   function pickTile(clientX, clientY, state) {
     if (!terrain || mode !== 'mission') return null;
     const rc = SF.camera.raycasterFrom(clientX, clientY);
+    // Всё, что стоит НАД рельефом, проверяем первым: иначе луч проходит мимо модели
+    // и попадает в гекс ЗА ней — «кликаю по юниту, а выбирается соседний».
+    const groups = [unitGroup, colonyGroup, improveGroup, outpostGroup, turretGroup];
+    for (let gi = 0; gi < groups.length; gi++) {
+      const g = groups[gi];
+      if (!g || !g.visible || !g.children.length) continue;
+      const hits = rc.intersectObjects(g.children, true);
+      for (let i = 0; i < hits.length; i++) {
+        if (!shown(hits[i].object) || !facesCamera(hits[i].point)) continue;
+        const p = pickOwner(hits[i].object);
+        if (p) return state.tiles[SF.state.idx(p.col, p.row)] || null;
+      }
+    }
     const hits = rc.intersectObject(terrain, false);
-    if (!hits.length) return null;
-    const face = hits[0].faceIndex;
-    const i = Math.floor(face / TRIS_PER_TILE);
-    return state.tiles[i] || null;
+    for (let i = 0; i < hits.length; i++) {
+      if (!facesCamera(hits[i].point)) continue;
+      const face = hits[i].faceIndex;
+      const idx = Math.floor(face / TRIS_PER_TILE);
+      return state.tiles[idx] || null;
+    }
+    return null;
   }
 
   SF.render3d = {
@@ -2948,6 +3038,7 @@
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
     get scene() { return scene; },
-    get renderer() { return renderer; }
+    get renderer() { return renderer; },
+    get terrain() { return terrain; }
   };
 })(window);

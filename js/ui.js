@@ -982,7 +982,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.5';
+  const VERSION = '3.6';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1221,7 +1221,14 @@
           SF.game.nextReadyUnit();
         }
       }
-      if (e.key === 'Escape') { closeTech(); hidePanels(); }
+      if (e.key === 'Escape') {
+        closeTech();
+        if (SF.game && SF.game.state && SF.game.state.screen === 'mission' && SF.game.unit) {
+          SF.game.clearSelection();
+        } else {
+          hidePanels();
+        }
+      }
     });
   }
 
