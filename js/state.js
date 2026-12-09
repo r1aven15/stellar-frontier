@@ -49,6 +49,7 @@
       planets,
       reserve: { metal: 0, bio: 0, sci: 0, techs: [] },
       crystals: 40,
+      scans: {},
       ship: { engine: 0, magnet: 0, cargo: 0, shield: 0 },
       faction: null,
       difficulty: 'normal',
@@ -272,16 +273,19 @@
 
   function generateTiles(planet, seed) {
     const rng = makeRng(seed);
+    // Ресурсы планеты правят раскладкой: жилы, биомы и скалы зависят от профиля.
+    const weights = (SF.survey && SF.survey.tileWeights) ? SF.survey.tileWeights(planet) : planet.weights;
     const tiles = [];
     for (let row = 0; row < CONFIG.ROWS; row++) {
       for (let col = 0; col < CONFIG.COLS; col++) {
-        const type = pickWeighted(rng, planet.weights);
+        const type = pickWeighted(rng, weights);
         // Высоты задаются типом рельефа: соседи одного типа — идеально плоско.
         const elev = 0;
         tiles.push({
           col, row, type,
           elev,
           work: null,
+          rich: +(0.82 + rng() * 0.36).toFixed(2),   // богатство залежи на гексе
           tint: 0.95 + rng() * 0.1
         });
       }
@@ -344,6 +348,7 @@
         id: def.id, name: def.name, icon: def.icon, tag: def.tag, pal: def.pal, desc: def.desc,
         atmo: def.atmo, temp: def.temp, rad: def.rad, grav: def.grav, water: 0
       },
+      profile: (SF.survey && SF.survey.profile) ? SF.survey.profile(def) : null,
       tiles,
       ship: { col: cc, row: cr, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
@@ -601,6 +606,26 @@
     return { ok: true };
   }
 
+  /**
+   * Доход с гекса с поправкой на планету (профиль) и залежь (tile.rich).
+   * Одна точка правды: и в панели, и в экономике числа одинаковые.
+   */
+  function scaleYield(y, tile) {
+    if (!y) return {};
+    const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
+    const rich = tile && tile.rich ? tile.rich : 1;
+    // Еда в постройках — это биомасса планеты.
+    const MAP = { food: 'bio', metal: 'metal', sci: 'sci' };
+    const out = {};
+    Object.keys(y).forEach((k) => {
+      if (k === 'energy') { out[k] = y[k]; return; }
+      const pk = MAP[k];
+      const pm = (P && pk) ? (P[pk] || 1) : 1;
+      out[k] = Math.max(1, Math.round(y[k] * pm * rich));
+    });
+    return out;
+  }
+
   /** Что сейчас стоит на гексе: имя, уровень, доход. */
   function improveSpec(tile) {
     const im = tile && tile.improve;
@@ -610,10 +635,10 @@
     const lvl = im.lvl || 1;
     const ups = I.up || [];
     if (lvl <= 1) {
-      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: I.yield || {}, desc: I.desc || '' };
+      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: scaleYield(I.yield, tile), desc: I.desc || '' };
     }
     const u = ups[Math.min(lvl - 2, ups.length - 1)];
-    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: u.yield || {}, desc: u.desc || '' };
+    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: scaleYield(u.yield, tile), desc: u.desc || '' };
   }
 
   /** Следующий уровень постройки или null, если максимум. */
@@ -625,7 +650,7 @@
     const ups = (I && I.up) || [];
     if (lvl - 1 >= ups.length) return null;
     const u = ups[lvl - 1];
-    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: u.yield || {}, desc: u.desc || '' };
+    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: scaleYield(u.yield, tile), desc: u.desc || '' };
   }
 
   /** Улучшение постройки на гексе юнита. */
@@ -790,6 +815,16 @@
 
   /** Что даёт разработка жилы на этом гексе. */
   function mineYield(tile) {
+    const y = mineYieldBase(tile);
+    if (!y) return y;
+    const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
+    const pm = P ? (P[y.res] || 1) : 1;
+    const rich = tile.rich ? tile.rich : 1;
+    const amount = Math.max(1, Math.round(y.amount * pm * rich));
+    return { res: y.res, amount, text: y.text.replace(/[+-]?\d+/, (y.amount >= 0 ? '+' : '') + amount) };
+  }
+
+  function mineYieldBase(tile) {
     const T = TILES[tile.type] || {};
     if (tile.type === 'vein') return { res: 'metal', amount: 18, text: '💎 жила: +18 ⛓' };
     if (tile.type === 'crater') return { res: 'metal', amount: 12, text: '🕳 кратер: +12 ⛓' };

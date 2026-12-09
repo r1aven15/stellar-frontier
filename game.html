@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.6">
+<meta name="game-version" content="3.7">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1361,6 +1361,68 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .orb-hint { text-align: center; }
   .orb-pick { font-size: 12.5px; text-align: center; }
 }
+
+/* ---------------- Разведка планеты ---------------- */
+
+.planet-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.planet-wrap .planet-card {
+  flex: 1; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch;
+}
+.planet-scan {
+  cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: var(--cyan);
+  background: rgba(89, 224, 255, .08); border: 1px dashed rgba(89, 224, 255, .45);
+  border-radius: 12px; padding: 9px 12px; transition: background .16s ease, border-color .16s ease;
+}
+.planet-scan:hover { background: rgba(89, 224, 255, .16); border-color: rgba(89, 224, 255, .8); }
+.planet-scan small, .orb-scan small { font-weight: 600; opacity: .8; }
+.planet-rep { font-size: 11.5px; }
+
+.sv-rep { display: flex; flex-direction: column; gap: 4px; }
+.sv-rep.compact { margin-top: 2px; }
+.sv-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.sv-head b { display: block; font-size: 12.5px; }
+.sv-head small { display: block; color: var(--text-dim); font-size: 10.5px; }
+.sv-score {
+  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  font-weight: 800; font-size: 14px; border: 2px solid currentColor;
+}
+.sv-score.ok { color: #7dff9a; } .sv-score.mid { color: #ffd166; } .sv-score.bad { color: #ff7a7a; }
+.sv-sec {
+  margin-top: 6px; font-size: 10px; letter-spacing: .9px; text-transform: uppercase;
+  color: var(--text-dim); opacity: .85;
+}
+.sv-line { font-size: 11.5px; line-height: 1.45; color: var(--text); opacity: .92; }
+.sv-line.ok { color: #9dffb6; }
+.sv-line.warn { color: #ffd28a; }
+.sv-res { display: grid; grid-template-columns: 16px 70px auto auto; align-items: center; gap: 6px; font-size: 11.5px; }
+.sv-res b { font-weight: 600; }
+.sv-res em { font-style: normal; font-size: 10.5px; color: var(--text-dim); }
+.sv-res small { grid-column: 2 / -1; font-size: 10px; color: var(--text-dim); opacity: .75; }
+.sv-res em.l0 { color: #ff7a7a; } .sv-res em.l4 { color: #9dffb6; }
+.sv-dots { display: inline-flex; gap: 3px; }
+.sv-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .16); }
+.sv-dots i.on { background: var(--cyan); box-shadow: 0 0 6px rgba(89, 224, 255, .6); }
+.sv-verdict {
+  margin-top: 8px; padding: 7px 9px; border-radius: 10px; font-size: 11.5px; line-height: 1.4;
+  background: rgba(125, 255, 154, .08); border: 1px solid rgba(125, 255, 154, .3); color: #c9ffd6;
+}
+
+.orb-scan {
+  width: 100%; margin-top: 10px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+  color: var(--cyan); background: rgba(89, 224, 255, .1); border: 1px solid rgba(89, 224, 255, .5);
+  border-radius: 12px; padding: 10px 12px; transition: background .16s ease;
+}
+.orb-scan:hover { background: rgba(89, 224, 255, .2); }
+.orb-scan.off { opacity: .45; cursor: not-allowed; }
+.orb-scan-head {
+  margin: 10px 0 4px; font-size: 10px; letter-spacing: .9px; text-transform: uppercase; color: #9dffb6;
+}
+.orb-hint2 { margin-top: 6px; font-size: 10.5px; line-height: 1.4; color: var(--text-dim); opacity: .8; }
+.orb-card { max-height: calc(100vh - 140px); overflow-y: auto; }
+.pp-dep { display: flex; gap: 5px; }
+.dep { font-size: 10.5px; font-weight: 700; padding: 1px 5px; border-radius: 7px; background: rgba(255, 255, 255, .07); }
+.dep.ok { color: #9dffb6; background: rgba(125, 255, 154, .12); }
+.dep.bad { color: #ffb0a0; background: rgba(255, 122, 122, .12); }
 
 </style>
 </head>
@@ -2939,6 +3001,228 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
 </script>
 <script>
+/**
+ * Разведка планеты: что на ней есть, чем это полезно и где садиться.
+ *
+ * Отчёт детерминирован от id планеты (одинаковый в рамках партии и между
+ * перезапусками), а профиль ресурсов — единственный источник правды для
+ * генерации карты и добычи: обещанное в отчёте совпадает с тем, что на гексах.
+ */
+(function (window) {
+  'use strict';
+
+  const SF = window.SF;
+
+  const COST = { crystals: 2 };
+  const LEVELS = ['нет', 'следы', 'умеренно', 'богато', 'очень богато'];
+  const LEVEL_ICON = ['⛔', '·', '▪', '▪▪', '▪▪▪'];
+
+  function hashStr(s) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+
+  function rngFrom(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const lvl = (v) => Math.max(0, Math.min(4, Math.round(v)));
+
+  /**
+   * Множители добычи планеты. metal/bio 1..8 → 0.66..1.43,
+   * редкие элементы дают жилы, радиация — аномалии (наука).
+   */
+  function profile(def) {
+    const r = (def && def.res) || {};
+    const metal = r.metal === undefined ? 4 : r.metal;
+    const bio = r.bio === undefined ? 4 : r.bio;
+    const rare = r.rare === undefined ? 2 : r.rare;
+    return {
+      metal: +(0.6 + metal * 0.1).toFixed(2),
+      bio: +(0.6 + bio * 0.1).toFixed(2),
+      sci: +(0.85 + ((def && def.rad) || 0) / 300).toFixed(2),
+      rare
+    };
+  }
+
+  /** Веса типов гексов с поправкой на ресурсы планеты. */
+  function tileWeights(def) {
+    const w = Object.assign({}, def.weights || {});
+    const r = def.res || {};
+    const metal = r.metal === undefined ? 4 : r.metal;
+    const bio = r.bio === undefined ? 4 : r.bio;
+    const rare = r.rare === undefined ? 2 : r.rare;
+    w.vein = Math.max(0, (w.vein || 0) * (0.45 + rare * 0.17));
+    w.biome = Math.max(0, (w.biome || 0) * (0.3 + bio * 0.17));
+    w.rock = Math.max(0, (w.rock || 0) * (0.6 + metal * 0.1));
+    w.crater = Math.max(0, (w.crater || 0) * (0.7 + metal * 0.08));
+    return w;
+  }
+
+  /** Полный отчёт разведки. */
+  function build(def) {
+    if (!def) return null;
+    const rnd = rngFrom(hashStr('sf-survey-1:' + def.id));
+    const j = (a, b) => a + rnd() * (b - a);
+    const atmo = def.atmo || 0;
+    const water = !!def.water;
+    const res = def.res || {};
+    const metal = res.metal || 0;
+    const bio = res.bio || 0;
+    const rare = res.rare || 0;
+    const rad = def.rad || 0;
+    const temp = def.temp || 0;
+    const grav = def.grav || 1;
+
+    // --- атмосфера ---
+    const press = [0, j(0.15, 0.45), j(0.6, 0.9), j(0.95, 1.05), j(1.9, 2.4)][atmo] || 0;
+    const o2 = atmo >= 3 ? j(17, 24) : atmo === 2 ? j(1, 4) : 0;
+    const co2 = atmo === 0 ? 0 : atmo >= 3 ? j(0.5, 3) : j(28, 70);
+    const n2 = atmo === 0 ? 0 : Math.max(0, 100 - o2 - co2 - j(0.6, 2.4));
+    const breathable = atmo >= 3 && o2 > 15 && rad < 45 && temp >= 250 && temp <= 312;
+    const atmoText = atmo === 0 ? 'вакуум' : breathable ? 'пригодна для дыхания'
+      : atmo >= 3 ? 'пригодна, но нужна защита' : atmo === 2 ? 'разрежённая, нужен купол'
+      : 'токсичная, только купол';
+
+    // --- флора ---
+    const flora = [];
+    if (bio >= 6 && water) flora.push('папоротники', 'цветковые', 'мхи');
+    else if (bio >= 4 && water) flora.push('мхи', 'кустарники', 'водоросли');
+    else if (bio >= 4) flora.push('лишайники', 'кустарники');
+    else if (bio >= 2) flora.push('лишайники', 'криптофлора');
+    if (temp > 300 && flora.length) flora.push('жаростойкие суккуленты');
+    if (temp < 252) flora.push('криптобионты во льду');
+    if (!flora.length) flora.push('высшей флоры нет');
+    const edible = bio >= 5;
+    const floraNote = edible
+      ? 'Съедобная биомасса: фермы и гидропоника дают больше 🌿'
+      : bio >= 3 ? 'Биомасса скудная: еду придётся возить или растить в куполах'
+      : 'Живого почти нет: биомассу только завозить';
+
+    // --- фауна ---
+    const faunaPresent = bio >= 4 && water;
+    const danger = faunaPresent ? (rad > 45 ? 3 : bio >= 6 ? 2 : 1) : 0;
+    const faunaNote = !faunaPresent ? 'Крупной фауны не обнаружено'
+      : danger >= 3 ? 'Хищники с высокой активностью — охраняйте колонию'
+      : danger === 2 ? 'Крупные животные: держите штурмовика рядом'
+      : 'Фауна пугливая, угрозы почти нет';
+
+    // --- ресурсы ---
+    // Уровень = тот же множитель, что и в экономике: отчёт не врёт.
+    const P = profile(def);
+    const lvlMult = (m) => Math.max(0, Math.min(4, Math.round((m - 0.6) / 0.2)));
+    const resLvl = {
+      metal: lvlMult(P.metal),
+      bio: lvlMult(P.bio + (water ? 0.1 : 0) - (temp > 305 ? 0.2 : 0)),
+      crystals: rare <= 1 ? 0 : lvl(rare * 0.6),
+      sci: lvl(rad / 20)
+    };
+
+    // --- опасности ---
+    const hazards = [];
+    if (!atmo) hazards.push({ icon: '☢', text: 'Вакуум и жёсткая радиация — купол обязателен' });
+    else if (atmo <= 1) hazards.push({ icon: '☣', text: 'Токсичная атмосфера — фильтры и очистка' });
+    if (rad > 50) hazards.push({ icon: '☢', text: 'Радиация ' + rad + ' — щит купола не роскошь' });
+    if (temp > 300) hazards.push({ icon: '🔥', text: 'Жара ' + temp + 'K — охлаждение гексов' });
+    if (temp < 255) hazards.push({ icon: '❄', text: 'Мороз ' + temp + 'K — обогрев гексов' });
+    if (grav > 1.5) hazards.push({ icon: '⚖', text: 'Гравитация ' + grav.toFixed(1) + 'g — юниты медленнее' });
+    if (water && atmo >= 2) hazards.push({ icon: '🌪', text: 'Штормы над океаном' });
+
+    // --- где садиться ---
+    let trait = 'plain';
+    if (metal >= 6 && bio <= 4) trait = 'hill';
+    else if (water && bio >= 5) trait = 'coast';
+    else if (rad >= 60) trait = 'polar';
+    const T = (SF.SITE_TRAITS && SF.SITE_TRAITS[trait]) || { name: 'Равнина', icon: '🌿' };
+    const verdict = {
+      trait,
+      name: T.name,
+      icon: T.icon,
+      text: trait === 'coast' ? 'Садитесь у воды: биомасса и рост колонии'
+        : trait === 'hill' ? 'Садитесь в предгорьях: металл под ногами'
+        : trait === 'polar' ? 'Полярный край: наука и аномалии'
+        : 'Обычная равнина: ровный старт без перекосов'
+    };
+
+    // --- оценка пригодности ---
+    const score = Math.max(0, Math.min(100, Math.round(
+      28 + atmo * 9 + (water ? 8 : 0) + bio * 3.2 + metal * 2.2 +
+      (breathable ? 10 : 0) - rad * 0.35 - Math.abs(temp - 288) * 0.5
+    )));
+
+    return {
+      id: def.id, name: def.name, icon: def.icon, tag: def.tag,
+      score,
+      atmo: { press: +press.toFixed(2), o2: Math.round(o2), co2: Math.round(co2),
+        n2: Math.round(n2), breathable, text: atmoText },
+      climate: { temp, water, grav },
+      flora: { kinds: flora.slice(0, 3), edible, note: floraNote },
+      fauna: { present: faunaPresent, danger, note: faunaNote },
+      res: resLvl,
+      hazards,
+      verdict,
+      profile: P
+    };
+  }
+
+  /* ---------------- покупка разведки ---------------- */
+
+  function galaxyOf(g) {
+    return g || (SF.game && SF.game.state && SF.game.state.galaxy) || null;
+  }
+
+  function isScanned(g, id) {
+    const G = galaxyOf(g);
+    return !!(G && G.scans && G.scans[id]);
+  }
+
+  /** Отчёт, если планета уже изучена, иначе null. */
+  function get(g, id) {
+    if (!isScanned(g, id)) return null;
+    const def = (SF.PLANETS || []).find((p) => p.id === id);
+    return def ? build(def) : null;
+  }
+
+  function canAfford(g) {
+    const G = galaxyOf(g);
+    return !!(G && (G.crystals || 0) >= COST.crystals);
+  }
+
+  /**
+   * Купить разведку. Возвращает {ok, report, message}.
+   * Кристаллы списываются только при успехе.
+   */
+  function scan(g, id) {
+    const G = galaxyOf(g);
+    const def = (SF.PLANETS || []).find((p) => p.id === id);
+    if (!G || !def) return { ok: false, message: 'Нет данных о планете' };
+    if (!G.scans) G.scans = {};
+    if (G.scans[id]) return { ok: true, report: build(def), message: 'Планета уже изучена' };
+    if ((G.crystals || 0) < COST.crystals) {
+      return { ok: false, message: 'Нужно ' + COST.crystals + ' 💎 на зонд' };
+    }
+    G.crystals -= COST.crystals;
+    G.scans[id] = { turn: 0, score: build(def).score };
+    if (SF.state && SF.state.save && SF.game.state) SF.state.save(SF.game.state);
+    return { ok: true, report: build(def), message: '🔍 Разведка доставлена' };
+  }
+
+  SF.survey = {
+    COST, LEVELS, LEVEL_ICON,
+    profile, tileWeights, build, get, isScanned, canAfford, scan
+  };
+})(window);
+
+</script>
+<script>
 /* ============================================================
    Stellar Frontier: Exodus — математика гексагональной сетки
    Pointy-top гексы, odd-r смещение строк.
@@ -3190,6 +3474,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       planets,
       reserve: { metal: 0, bio: 0, sci: 0, techs: [] },
       crystals: 40,
+      scans: {},
       ship: { engine: 0, magnet: 0, cargo: 0, shield: 0 },
       faction: null,
       difficulty: 'normal',
@@ -3413,16 +3698,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function generateTiles(planet, seed) {
     const rng = makeRng(seed);
+    // Ресурсы планеты правят раскладкой: жилы, биомы и скалы зависят от профиля.
+    const weights = (SF.survey && SF.survey.tileWeights) ? SF.survey.tileWeights(planet) : planet.weights;
     const tiles = [];
     for (let row = 0; row < CONFIG.ROWS; row++) {
       for (let col = 0; col < CONFIG.COLS; col++) {
-        const type = pickWeighted(rng, planet.weights);
+        const type = pickWeighted(rng, weights);
         // Высоты задаются типом рельефа: соседи одного типа — идеально плоско.
         const elev = 0;
         tiles.push({
           col, row, type,
           elev,
           work: null,
+          rich: +(0.82 + rng() * 0.36).toFixed(2),   // богатство залежи на гексе
           tint: 0.95 + rng() * 0.1
         });
       }
@@ -3485,6 +3773,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         id: def.id, name: def.name, icon: def.icon, tag: def.tag, pal: def.pal, desc: def.desc,
         atmo: def.atmo, temp: def.temp, rad: def.rad, grav: def.grav, water: 0
       },
+      profile: (SF.survey && SF.survey.profile) ? SF.survey.profile(def) : null,
       tiles,
       ship: { col: cc, row: cr, energy: CONFIG.SHIP_ENERGY_MAX, maxEnergy: CONFIG.SHIP_ENERGY_MAX },
       colony: null,
@@ -3742,6 +4031,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     return { ok: true };
   }
 
+  /**
+   * Доход с гекса с поправкой на планету (профиль) и залежь (tile.rich).
+   * Одна точка правды: и в панели, и в экономике числа одинаковые.
+   */
+  function scaleYield(y, tile) {
+    if (!y) return {};
+    const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
+    const rich = tile && tile.rich ? tile.rich : 1;
+    // Еда в постройках — это биомасса планеты.
+    const MAP = { food: 'bio', metal: 'metal', sci: 'sci' };
+    const out = {};
+    Object.keys(y).forEach((k) => {
+      if (k === 'energy') { out[k] = y[k]; return; }
+      const pk = MAP[k];
+      const pm = (P && pk) ? (P[pk] || 1) : 1;
+      out[k] = Math.max(1, Math.round(y[k] * pm * rich));
+    });
+    return out;
+  }
+
   /** Что сейчас стоит на гексе: имя, уровень, доход. */
   function improveSpec(tile) {
     const im = tile && tile.improve;
@@ -3751,10 +4060,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const lvl = im.lvl || 1;
     const ups = I.up || [];
     if (lvl <= 1) {
-      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: I.yield || {}, desc: I.desc || '' };
+      return { key: im.key, lvl, max: 1 + ups.length, name: I.name, icon: I.icon, yield: scaleYield(I.yield, tile), desc: I.desc || '' };
     }
     const u = ups[Math.min(lvl - 2, ups.length - 1)];
-    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: u.yield || {}, desc: u.desc || '' };
+    return { key: im.key, lvl, max: 1 + ups.length, name: u.name, icon: u.icon, yield: scaleYield(u.yield, tile), desc: u.desc || '' };
   }
 
   /** Следующий уровень постройки или null, если максимум. */
@@ -3766,7 +4075,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const ups = (I && I.up) || [];
     if (lvl - 1 >= ups.length) return null;
     const u = ups[lvl - 1];
-    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: u.yield || {}, desc: u.desc || '' };
+    return { name: u.name, icon: u.icon, cost: u.cost || {}, turns: u.turns || 2, yield: scaleYield(u.yield, tile), desc: u.desc || '' };
   }
 
   /** Улучшение постройки на гексе юнита. */
@@ -3931,6 +4240,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Что даёт разработка жилы на этом гексе. */
   function mineYield(tile) {
+    const y = mineYieldBase(tile);
+    if (!y) return y;
+    const P = (SF.game && SF.game.state && SF.game.state.profile) || null;
+    const pm = P ? (P[y.res] || 1) : 1;
+    const rich = tile.rich ? tile.rich : 1;
+    const amount = Math.max(1, Math.round(y.amount * pm * rich));
+    return { res: y.res, amount, text: y.text.replace(/[+-]?\d+/, (y.amount >= 0 ? '+' : '') + amount) };
+  }
+
+  function mineYieldBase(tile) {
     const T = TILES[tile.type] || {};
     if (tile.type === 'vein') return { res: 'metal', amount: 18, text: '💎 жила: +18 ⛓' };
     if (tile.type === 'crater') return { res: 'metal', amount: 12, text: '🕳 кратер: +12 ⛓' };
@@ -5231,6 +5550,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const BASE_Y = -1.0;
   const WATER_Y = 0.15;
   const FOG_COLOR = new THREE.Color(0x8397b0);   // облачная дымка: неразведанное не «дыра в космос»
+  const COAST_FOAM = new THREE.Color(0xdff3ff);  // пена у кромки воды
+  const COAST_SAND = new THREE.Color(0xf2e2b8);  // песок у кромки суши
 
   let scene = null;
   let renderer = null;
@@ -6023,6 +6344,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     idx.needsUpdate = true;
   }
 
+  const _isWater = (t) => !!(TILES[t.type] && TILES[t.type].water);
+
+  /** Гекс граничит с водой другого типа — рисуем пену/песок на стыке. */
+  function coastFlags(state, t) {
+    let water = false;
+    let land = false;
+    H.neighbors(t.col, t.row).forEach((p) => {
+      const n = SF.state.tileAt(state, p.col, p.row);
+      if (!n) return;
+      if (_isWater(n)) water = true; else land = true;
+    });
+    return { water, land };
+  }
+
   function writeTileColor(state, i) {
     const t = state.tiles[i];
     if (!t) return;
@@ -6034,13 +6369,30 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const fog = fogAmt[i];
     const tmp = new THREE.Color();
     const rim = base.clone().lerp(nb, 0.55);
+    const water = _isWater(t);
+    const coast = coastFlags(state, t);
+
+    // Берег: пена у воды, светлый песок у суши. Читаемость карты без лишней геометрии.
+    if (water && coast.land) {
+      base.lerp(COAST_FOAM, 0.34);
+      rim.lerp(COAST_FOAM, 0.2);
+    } else if (!water && coast.water) {
+      base.lerp(COAST_SAND, 0.22);
+      rim.lerp(COAST_SAND, 0.12);
+    }
+
+    // Центр гекса: у кратера — тёмная чаша, у жилы — блеск кристаллов.
+    const center = base.clone();
+    if (t.type === 'crater') center.multiplyScalar(0.82);
+    else if (t.type === 'vein') center.offsetHSL(0.02, 0.05, 0.06);
+    else if (t.type === 'biome') center.offsetHSL(0.01, 0.04, 0.02);
 
     const put = (vi, color) => {
       tmp.copy(color).lerp(FOG_COLOR, fog);
       colAttr.setXYZ(vi, tmp.r, tmp.g, tmp.b);
     };
 
-    put(v, base);
+    put(v, center);
     for (let k = 0; k < 6; k++) {
       put(v + 1 + k, rim);
       put(v + 7 + k, rim);
@@ -9400,7 +9752,38 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         <span>⛓ ${res.metal || 0}</span>
         <span>🌿 ${res.bio || 0}</span>
         <span>💎 ${res.rare || 0}</span>
-      </div>`;
+      </div>
+      ${scanBlock(def)}`;
+
+    const btn = document.getElementById('orbScan');
+    if (btn) btn.onclick = () => {
+      const g = (SF.game && SF.game.state && SF.game.state.galaxy) || null;
+      const r = SF.survey.scan(g, def.id);
+      if (!r.ok) {
+        if (SF.game.audio && SF.game.audio.error) SF.game.audio.error();
+        SF.ui.toast(r.message, 'warn');
+        return;
+      }
+      if (SF.game.audio) SF.game.audio.click();
+      SF.ui.toast(r.message, 'ok');
+      paintCard(def);
+    };
+  }
+
+  /** Блок разведки в карточке планеты: отчёт или кнопка зонда. */
+  function scanBlock(def) {
+    if (!SF.survey) return '';
+    const g = (SF.game && SF.game.state && SF.game.state.galaxy) || null;
+    const rep = SF.survey.get(g, def.id);
+    if (rep) {
+      return '<div class="orb-scan-head">✓ Разведка выполнена</div>' + SF.ui.surveyHtml(rep);
+    }
+    const cost = SF.survey.COST.crystals;
+    const afford = SF.survey.canAfford(g);
+    return `<button class="orb-scan ${afford ? '' : 'off'}" id="orbScan">
+        🔍 Отправить зонд <small>${cost} 💎</small></button>
+      <div class="orb-hint2">Без разведки известны только орбитальные параметры:
+        ресурсы, флора и опасности скрыты</div>`;
   }
 
   /* ---------------- ввод ---------------- */
@@ -11892,6 +12275,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },
+    set state(v) { game.state = v; },   // нужно тестам и отладке
     get selected() { return game.selected; },
     get unit() { return game.unit; }
   };
@@ -11964,6 +12348,68 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (text) $('aiBannerText').textContent = text;
   }
 
+  /* ---------- разведка планеты ---------- */
+
+  /**
+   * Отчёт разведки. compact — для карточки планеты в галактике,
+   * полный — для орбитального экрана перед высадкой.
+   */
+  function surveyHtml(rep, opts) {
+    if (!rep || !SF.survey) return '';
+    opts = opts || {};
+    const L = SF.survey.LEVELS;
+    const lvlName = (v) => L[v] || L[0];
+    const dots = (v) => {
+      let d = '';
+      for (let i = 0; i < 4; i++) d += '<i class="' + (i < v ? 'on' : '') + '"></i>';
+      return '<span class="sv-dots">' + d + '</span>';
+    };
+    const resRow = (icon, name, v, note) =>
+      '<div class="sv-res"><span class="sv-ic">' + icon + '</span><b>' + name + '</b>' +
+      dots(v) + '<em class="l' + v + '">' + lvlName(v) + '</em>' +
+      (note ? '<small>' + note + '</small>' : '') + '</div>';
+
+    const scoreCls = rep.score >= 60 ? 'ok' : rep.score >= 35 ? 'mid' : 'bad';
+    const head = '<div class="sv-head"><span class="sv-score ' + scoreCls + '">' + rep.score + '</span>' +
+      '<div><b>Пригодность ' + rep.score + ' / 100</b><small>' + rep.tag + '</small></div></div>';
+
+    const resBlock =
+      resRow('⛓', 'Металл', rep.res.metal, '×' + rep.profile.metal.toFixed(2) + ' к добыче') +
+      resRow('🌿', 'Биомасса', rep.res.bio, '×' + rep.profile.bio.toFixed(2) + ' к добыче') +
+      resRow('💎', 'Кристаллы', rep.res.crystals,
+        rep.res.crystals >= 3 ? 'богатые жилы редких элементов'
+          : rep.res.crystals ? 'единичные жилы редких элементов' : 'жил нет') +
+      resRow('🔬', 'Наука', rep.res.sci, '×' + rep.profile.sci.toFixed(2) + ' к исследованиям');
+
+    if (opts.compact) {
+      return '<div class="sv-rep compact">' + head +
+        '<div class="sv-sec">Ресурсы</div>' + resBlock +
+        '<div class="sv-verdict">' + rep.verdict.icon + ' ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div></div>';
+    }
+
+    const a = rep.atmo;
+    const flora = rep.flora.kinds.join(', ');
+    const haz = rep.hazards.length
+      ? rep.hazards.map((h) => '<div class="sv-line warn">' + h.icon + ' ' + h.text + '</div>').join('')
+      : '<div class="sv-line ok">✅ Критических опасностей нет</div>';
+
+    return '<div class="sv-rep">' + head +
+      '<div class="sv-sec">🌫 Атмосфера</div>' +
+      (a.press
+        ? '<div class="sv-line">Давление ' + a.press + ' атм · O₂ ' + a.o2 + '% · CO₂ ' + a.co2 + '% · N₂ ' + a.n2 + '%</div>'
+        : '<div class="sv-line">Атмосферы нет — открытый космос у поверхности</div>') +
+      '<div class="sv-line ' + (a.breathable ? 'ok' : 'warn') + '">' + (a.breathable ? '✅ ' : '⚠️ ') + a.text + '</div>' +
+      '<div class="sv-sec">🌿 Флора и фауна</div>' +
+      '<div class="sv-line">Растения: ' + flora + '</div>' +
+      '<div class="sv-line ' + (rep.flora.edible ? 'ok' : 'warn') + '">' + rep.flora.note + '</div>' +
+      '<div class="sv-line ' + (rep.fauna.danger >= 2 ? 'warn' : '') + '">' +
+        (rep.fauna.present ? '🐾 ' : '· ') + rep.fauna.note + '</div>' +
+      '<div class="sv-sec">⛏ Ресурсы</div>' + resBlock +
+      '<div class="sv-sec">⚠ Опасности</div>' + haz +
+      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div>' +
+      '</div>';
+  }
+
   /* ---------- галактика ---------- */
 
   function renderGalaxy(state) {
@@ -11975,8 +12421,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     list.innerHTML = SF.PLANETS.map((p, i) => {
       const st = g.planets[p.id] || {};
       const atmoCls = p.atmo >= 3 ? 'ok' : p.atmo >= 2 ? 'mid' : 'bad';
+      const rep = SF.survey ? SF.survey.get(g, p.id) : null;
       return `
-        <button class="planet-card ${st.colonized ? 'done' : ''}" data-planet="${p.id}" style="--i:${i}">
+        <div class="planet-wrap" style="--i:${i}">
+        <button class="planet-card ${st.colonized ? 'done' : ''}" data-planet="${p.id}">
           <div class="pc-top">
             <span class="pc-icon">${p.icon}</span>
             <span class="pc-name">${p.name}</span>
@@ -11995,8 +12443,25 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span>🌿 ${p.res.bio}</span><span>⛓ ${p.res.metal}</span><span>💎 ${p.res.rare}</span>
           </div>
           <div class="pc-go">${st.colonized ? `Вернуться · ${st.score || 0} очков` : '🚀 Лететь на планету'} →</div>
-        </button>`;
+        </button>
+        ${rep
+          ? '<div class="planet-rep">' + surveyHtml(rep, { compact: true }) + '</div>'
+          : '<button class="planet-scan" data-scan="' + p.id + '">🔍 Разведка · ' +
+            (SF.survey ? SF.survey.COST.crystals : 2) + ' 💎</button>'}
+        </div>`;
     }).join('');
+
+    list.querySelectorAll('[data-scan]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = el.getAttribute('data-scan');
+        const res = SF.survey.scan(g, id);
+        if (!res.ok) { toast(res.message, 'warn'); if (SF.game.audio) SF.game.audio.error(); return; }
+        if (SF.game.audio) SF.game.audio.click();
+        toast(res.message, 'ok');
+        renderGalaxy(state);
+      });
+    });
 
     list.querySelectorAll('[data-planet]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -12127,6 +12592,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       <div class="pp-row"><span>Радиация</span><b class="${check.radOk ? 'ok' : 'bad'}">${Math.round(p.rad)}</b></div>
       ${bar(p.rad, 100, 'rad')}
       <div class="pp-row"><span>Вода</span><b>${p.water} гекс.</b></div>
+      ${state.profile ? `<div class="pp-row"><span>Залежи</span><b class="pp-dep">${
+        [['⛓', state.profile.metal], ['🌿', state.profile.bio], ['🔬', state.profile.sci]]
+          .map(([ic, v]) => `<span class="dep ${v >= 1.15 ? 'ok' : v <= 0.85 ? 'bad' : ''}">${ic}×${v.toFixed(2)}</span>`)
+          .join('')}</b></div>` : ''}
       <div class="pp-goal ${check.ok ? 'ready' : ''}">
         ${check.ok ? '✅ Планета готова к колонизации'
           : '⛔ ' + [!check.atmoOk ? 'нужна пригодная атмосфера' : '', !check.tempOk ? 'температура ±30K' : '', !check.radOk ? 'радиация < 45' : ''].filter(Boolean).join(' · ')}
@@ -12883,7 +13352,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.6';
+  const VERSION = '3.7';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -13136,7 +13605,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.ui = {
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

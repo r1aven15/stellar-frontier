@@ -63,6 +63,68 @@
     if (text) $('aiBannerText').textContent = text;
   }
 
+  /* ---------- разведка планеты ---------- */
+
+  /**
+   * Отчёт разведки. compact — для карточки планеты в галактике,
+   * полный — для орбитального экрана перед высадкой.
+   */
+  function surveyHtml(rep, opts) {
+    if (!rep || !SF.survey) return '';
+    opts = opts || {};
+    const L = SF.survey.LEVELS;
+    const lvlName = (v) => L[v] || L[0];
+    const dots = (v) => {
+      let d = '';
+      for (let i = 0; i < 4; i++) d += '<i class="' + (i < v ? 'on' : '') + '"></i>';
+      return '<span class="sv-dots">' + d + '</span>';
+    };
+    const resRow = (icon, name, v, note) =>
+      '<div class="sv-res"><span class="sv-ic">' + icon + '</span><b>' + name + '</b>' +
+      dots(v) + '<em class="l' + v + '">' + lvlName(v) + '</em>' +
+      (note ? '<small>' + note + '</small>' : '') + '</div>';
+
+    const scoreCls = rep.score >= 60 ? 'ok' : rep.score >= 35 ? 'mid' : 'bad';
+    const head = '<div class="sv-head"><span class="sv-score ' + scoreCls + '">' + rep.score + '</span>' +
+      '<div><b>Пригодность ' + rep.score + ' / 100</b><small>' + rep.tag + '</small></div></div>';
+
+    const resBlock =
+      resRow('⛓', 'Металл', rep.res.metal, '×' + rep.profile.metal.toFixed(2) + ' к добыче') +
+      resRow('🌿', 'Биомасса', rep.res.bio, '×' + rep.profile.bio.toFixed(2) + ' к добыче') +
+      resRow('💎', 'Кристаллы', rep.res.crystals,
+        rep.res.crystals >= 3 ? 'богатые жилы редких элементов'
+          : rep.res.crystals ? 'единичные жилы редких элементов' : 'жил нет') +
+      resRow('🔬', 'Наука', rep.res.sci, '×' + rep.profile.sci.toFixed(2) + ' к исследованиям');
+
+    if (opts.compact) {
+      return '<div class="sv-rep compact">' + head +
+        '<div class="sv-sec">Ресурсы</div>' + resBlock +
+        '<div class="sv-verdict">' + rep.verdict.icon + ' ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div></div>';
+    }
+
+    const a = rep.atmo;
+    const flora = rep.flora.kinds.join(', ');
+    const haz = rep.hazards.length
+      ? rep.hazards.map((h) => '<div class="sv-line warn">' + h.icon + ' ' + h.text + '</div>').join('')
+      : '<div class="sv-line ok">✅ Критических опасностей нет</div>';
+
+    return '<div class="sv-rep">' + head +
+      '<div class="sv-sec">🌫 Атмосфера</div>' +
+      (a.press
+        ? '<div class="sv-line">Давление ' + a.press + ' атм · O₂ ' + a.o2 + '% · CO₂ ' + a.co2 + '% · N₂ ' + a.n2 + '%</div>'
+        : '<div class="sv-line">Атмосферы нет — открытый космос у поверхности</div>') +
+      '<div class="sv-line ' + (a.breathable ? 'ok' : 'warn') + '">' + (a.breathable ? '✅ ' : '⚠️ ') + a.text + '</div>' +
+      '<div class="sv-sec">🌿 Флора и фауна</div>' +
+      '<div class="sv-line">Растения: ' + flora + '</div>' +
+      '<div class="sv-line ' + (rep.flora.edible ? 'ok' : 'warn') + '">' + rep.flora.note + '</div>' +
+      '<div class="sv-line ' + (rep.fauna.danger >= 2 ? 'warn' : '') + '">' +
+        (rep.fauna.present ? '🐾 ' : '· ') + rep.fauna.note + '</div>' +
+      '<div class="sv-sec">⛏ Ресурсы</div>' + resBlock +
+      '<div class="sv-sec">⚠ Опасности</div>' + haz +
+      '<div class="sv-verdict">' + rep.verdict.icon + ' Садиться: ' + rep.verdict.name + ' — ' + rep.verdict.text + '</div>' +
+      '</div>';
+  }
+
   /* ---------- галактика ---------- */
 
   function renderGalaxy(state) {
@@ -74,8 +136,10 @@
     list.innerHTML = SF.PLANETS.map((p, i) => {
       const st = g.planets[p.id] || {};
       const atmoCls = p.atmo >= 3 ? 'ok' : p.atmo >= 2 ? 'mid' : 'bad';
+      const rep = SF.survey ? SF.survey.get(g, p.id) : null;
       return `
-        <button class="planet-card ${st.colonized ? 'done' : ''}" data-planet="${p.id}" style="--i:${i}">
+        <div class="planet-wrap" style="--i:${i}">
+        <button class="planet-card ${st.colonized ? 'done' : ''}" data-planet="${p.id}">
           <div class="pc-top">
             <span class="pc-icon">${p.icon}</span>
             <span class="pc-name">${p.name}</span>
@@ -94,8 +158,25 @@
             <span>🌿 ${p.res.bio}</span><span>⛓ ${p.res.metal}</span><span>💎 ${p.res.rare}</span>
           </div>
           <div class="pc-go">${st.colonized ? `Вернуться · ${st.score || 0} очков` : '🚀 Лететь на планету'} →</div>
-        </button>`;
+        </button>
+        ${rep
+          ? '<div class="planet-rep">' + surveyHtml(rep, { compact: true }) + '</div>'
+          : '<button class="planet-scan" data-scan="' + p.id + '">🔍 Разведка · ' +
+            (SF.survey ? SF.survey.COST.crystals : 2) + ' 💎</button>'}
+        </div>`;
     }).join('');
+
+    list.querySelectorAll('[data-scan]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = el.getAttribute('data-scan');
+        const res = SF.survey.scan(g, id);
+        if (!res.ok) { toast(res.message, 'warn'); if (SF.game.audio) SF.game.audio.error(); return; }
+        if (SF.game.audio) SF.game.audio.click();
+        toast(res.message, 'ok');
+        renderGalaxy(state);
+      });
+    });
 
     list.querySelectorAll('[data-planet]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -226,6 +307,10 @@
       <div class="pp-row"><span>Радиация</span><b class="${check.radOk ? 'ok' : 'bad'}">${Math.round(p.rad)}</b></div>
       ${bar(p.rad, 100, 'rad')}
       <div class="pp-row"><span>Вода</span><b>${p.water} гекс.</b></div>
+      ${state.profile ? `<div class="pp-row"><span>Залежи</span><b class="pp-dep">${
+        [['⛓', state.profile.metal], ['🌿', state.profile.bio], ['🔬', state.profile.sci]]
+          .map(([ic, v]) => `<span class="dep ${v >= 1.15 ? 'ok' : v <= 0.85 ? 'bad' : ''}">${ic}×${v.toFixed(2)}</span>`)
+          .join('')}</b></div>` : ''}
       <div class="pp-goal ${check.ok ? 'ready' : ''}">
         ${check.ok ? '✅ Планета готова к колонизации'
           : '⛔ ' + [!check.atmoOk ? 'нужна пригодная атмосфера' : '', !check.tempOk ? 'температура ±30K' : '', !check.radOk ? 'радиация < 45' : ''].filter(Boolean).join(' · ')}
@@ -982,7 +1067,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.6';
+  const VERSION = '3.7';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1235,7 +1320,7 @@
   SF.ui = {
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
-    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult,
+    showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

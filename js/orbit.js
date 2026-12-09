@@ -664,7 +664,38 @@
         <span>⛓ ${res.metal || 0}</span>
         <span>🌿 ${res.bio || 0}</span>
         <span>💎 ${res.rare || 0}</span>
-      </div>`;
+      </div>
+      ${scanBlock(def)}`;
+
+    const btn = document.getElementById('orbScan');
+    if (btn) btn.onclick = () => {
+      const g = (SF.game && SF.game.state && SF.game.state.galaxy) || null;
+      const r = SF.survey.scan(g, def.id);
+      if (!r.ok) {
+        if (SF.game.audio && SF.game.audio.error) SF.game.audio.error();
+        SF.ui.toast(r.message, 'warn');
+        return;
+      }
+      if (SF.game.audio) SF.game.audio.click();
+      SF.ui.toast(r.message, 'ok');
+      paintCard(def);
+    };
+  }
+
+  /** Блок разведки в карточке планеты: отчёт или кнопка зонда. */
+  function scanBlock(def) {
+    if (!SF.survey) return '';
+    const g = (SF.game && SF.game.state && SF.game.state.galaxy) || null;
+    const rep = SF.survey.get(g, def.id);
+    if (rep) {
+      return '<div class="orb-scan-head">✓ Разведка выполнена</div>' + SF.ui.surveyHtml(rep);
+    }
+    const cost = SF.survey.COST.crystals;
+    const afford = SF.survey.canAfford(g);
+    return `<button class="orb-scan ${afford ? '' : 'off'}" id="orbScan">
+        🔍 Отправить зонд <small>${cost} 💎</small></button>
+      <div class="orb-hint2">Без разведки известны только орбитальные параметры:
+        ресурсы, флора и опасности скрыты</div>`;
   }
 
   /* ---------------- ввод ---------------- */

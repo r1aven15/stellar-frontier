@@ -768,6 +768,7 @@
     get followAI() { return followAI; },
     audio,
     get state() { return game.state; },
+    set state(v) { game.state = v; },   // нужно тестам и отладке
     get selected() { return game.selected; },
     get unit() { return game.unit; }
   };
