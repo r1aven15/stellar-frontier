@@ -449,7 +449,7 @@ js/main.js          — загрузка и игровой цикл
 
 ### Сборка APK
 
-Готовый набор для сборки: [StellarFrontier-3.4-build.zip](StellarFrontier-3.4-build.zip)
+Готовый набор для сборки: [StellarFrontier-3.13-build.zip](StellarFrontier-3.13-build.zip)
 (исходники + `build_apk.sh` + `setup.sh`, ~3 МБ). Требуется JDK 17, Android SDK
 `platforms;android-34` + `build-tools;34.0.0` и python3. Подробности —
 [android/BUILD.md](android/BUILD.md). Ключ подписи в набор не входит.

@@ -61,8 +61,9 @@ bash build_apk.sh StellarFrontier-3.4.apk 3.4.0 34
 
 - `www/js/ui.js` → `const VERSION = '3.4'` — версия в меню игры и в подвале настроек.
 - `versionName` / `versionCode` задаются аргументами скрипта и попадают в манифест.
-- Сайт ссылается на файл как `StellarFrontier-<VERSION>.apk`, поэтому имя APK
-  должно совпадать: для 3.4 это `StellarFrontier-3.4.apk`.
+- Кнопка «Скачать APK» на сайте берёт имя файла из `www/js/ui.js`:
+  `const APK_FILE = 'StellarFrontier-3.4.apk';` — если переименовываете APK,
+  поправьте эту строку и положите файл в корень репозитория.
 
 Правило: `versionCode` только растёт (34 → 35 → 36…), иначе Android не даст
 поставить обновление поверх.
