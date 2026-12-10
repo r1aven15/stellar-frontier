@@ -16471,9 +16471,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ---------- меню ---------- */
 
   const VERSION = '3.14';
-  // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
-  // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
-  const APK_FILE = 'StellarFrontier-3.4.apk';
+  // Ссылка ведёт на APK, собранный из этой же версии (см. android/BUILD.md).
+  const APK_FILE = 'StellarFrontier-3.14.apk';
 
   function showMenu(state) {
     const modal = $('menuModal');
