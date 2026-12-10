@@ -446,3 +446,10 @@ js/main.js          — загрузка и игровой цикл
   включает процедурный эмбиент из `js/music.js`, ошибок не возникает.
 - В настройках: 🎵 Space Ambient · 🌌 процедурный эмбиент · 🎹 синтвейв · 🔇 тишина
   и загрузка своего MP3/OGG (хранится в IndexedDB).
+
+### Сборка APK
+
+Готовый набор для сборки: [StellarFrontier-3.4-build.zip](StellarFrontier-3.4-build.zip)
+(исходники + `build_apk.sh` + `setup.sh`, ~3 МБ). Требуется JDK 17, Android SDK
+`platforms;android-34` + `build-tools;34.0.0` и python3. Подробности —
+[android/BUILD.md](android/BUILD.md). Ключ подписи в набор не входит.
