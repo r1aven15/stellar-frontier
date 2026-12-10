@@ -71,6 +71,38 @@ cd /workspace/stellar && cp ../stellar2/{index.html,styles.css,game.html,*.apk} 
   bloom 0.24/0.5/0.9, ховер-кольцо `setHover()` из `main.js` (55 мс throttle,
   на тач не включается), `tileToScreen()` для всплывающих чисел.
 
+## Шейдерная погода и аудио-шины (3.11)
+
+- `js/render3d.js` → `buildWeather()`: погода рисуется `THREE.ShaderMaterial` на
+  `Points`. Статичные атрибуты `aSeed/aPhase/aScale`, в кадре пишутся только
+  `uTime` и `uScale` — ни одна позиция не пересчитывается на процессоре.
+  Каждая частица качается и мерцает сама (в 3.10 слой просто вращался целиком).
+  Цвет/плотность по климату: ледяной (460, `0xe8f6ff`), токсичный/радиация
+  (`0xb6ff7a`), водный (`0xcfe9ff`), прочие — пыль `0xd9c79a`.
+  `userData.gpu = true` — по нему тесты и отладка находят слой.
+- `js/audiobus.js` — один `AudioContext` на всю игру и три шины
+  (`ui` / `sfx` / `music`) → мастер-гейн → мягкий лимитер (`DynamicsCompressor`)
+  → `destination`. API: `SF.audiobus.bus(name)`, `setVolume`, `setMuted`,
+  `duck(ms)` (музыка приседает под взрыв/победу), `apply(cfg)`, `effective(name)`
+  (громкость без AudioContext — для `<audio>` и тестов), `volumes`, `debug`.
+  Громкость пишется через `cancelScheduledValues(0)` + `gain.value = x`:
+  `setTargetAtTime`/`setValueAtTime` на параметре со старой автоматизацией в
+  Chromium иногда не применяются — ползунок «не работал».
+- `js/gameplay.js` — `blip(..., channel)`; карта `CHANNELS` (click/pickup/upgrade →
+  `ui`, остальное → `sfx`), `LOUD` дополнительно зовёт `duck()`. `audio.channelOf(name)`
+  отдаёт шину звука для тестов. `ac()` берёт контекст из `SF.audiobus`.
+- `js/music.js` — играет в `SF.audiobus.bus('music')`, контекст общий
+  (`debug.sharedCtx`, `outputName`). При общей шине внутренний гейн музыки
+  фиксируется на 0.9, иначе громкость умножалась бы дважды; для `<audio>`-трека
+  берётся `SF.audiobus.effective('music')`.
+- Настройки: ползунки «Общая громкость» (`master`) и «Интерфейс» (`ui`) рядом с
+  «Эффекты»/«Музыка»; дефолты в `js/settings.js` (`master: 1, ui: 0.7`).
+- Тест: `audit/v311.cjs` (21 проверка) — шейдер, отсутствие пересчёта позиций,
+  климат, шины, маршрутизация звуков, duck, mute, ползунки.
+- `audit/units.cjs`: ход юнита теперь кликает только по гексу, который виден
+  камере и реально попадает в `pickTile` — иначе тест ловил гекс с обратной
+  стороны шара и падал случайно.
+
 ## Тесты (Playwright)
 ```bash
 cd /workspace && PYTHONPATH=/workspace/.pylib python3 - <<'EOF'

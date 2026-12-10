@@ -1229,7 +1229,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.10';
+  const VERSION = '3.11';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';

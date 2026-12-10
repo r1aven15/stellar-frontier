@@ -36,13 +36,27 @@
 
   function ac() {
     if (!ctx) {
-      const Ctx = root.AudioContext || root.webkitAudioContext;
-      if (!Ctx) return null;
-      ctx = new Ctx();
+      // Контекст один на всю игру: иначе эффекты и музыка живут в разных
+      // часах, а шины громкости не складываются в общий мастер.
+      if (SF.audiobus && SF.audiobus.ctx()) ctx = SF.audiobus.ctx();
+      if (!ctx) {
+        const Ctx = root.AudioContext || root.webkitAudioContext;
+        if (!Ctx) return null;
+        ctx = new Ctx();
+      }
       buildBus();
     }
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
+  }
+
+  /** Музыка уходит на свою шину, а не прямо в колонки. */
+  function outputNode() {
+    if (SF.audiobus) {
+      const b = SF.audiobus.bus('music');
+      if (b) return b;
+    }
+    return ctx.destination;
   }
 
   function buildBus() {
@@ -51,7 +65,7 @@
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18;
     comp.ratio.value = 3;
-    bus.connect(comp).connect(ctx.destination);
+    bus.connect(comp).connect(outputNode());
 
     // Эхо: 0.42 c с затуханием и мягким фильтром в петле — «космос».
     delaySend = ctx.createGain();
@@ -75,9 +89,13 @@
   }
 
   function applyGain() {
-    const v = Math.max(0, Math.min(1, level()));
-    if (customEl) customEl.volume = v;
-    if (fileEl) fileEl.volume = v;
+    const shared = !!(SF.audiobus && SF.audiobus.ready);
+    // С общей шиной громкость музыки держит SF.audiobus, иначе получится
+    // квадрат громкости: два множителя на одном пути.
+    const v = shared ? 1 : Math.max(0, Math.min(1, level()));
+    const fileVol = SF.audiobus ? SF.audiobus.effective('music') : v;
+    if (customEl) customEl.volume = fileVol;
+    if (fileEl) fileEl.volume = fileVol;
     if (!ctx || !bus) return;
     const t = ctx.currentTime;
     bus.gain.cancelScheduledValues(t);
@@ -528,10 +546,17 @@
     setCustomFile, clearCustom, customInfo: () => ({ name: customName }),
     get track() { return track; },
     get volume() { return vol; },
+    /** Куда подключена музыка: 'music' — общая шина, 'destination' — напрямую. */
+    get outputName() {
+      if (!SF.audiobus || !SF.audiobus.ready) return 'destination';
+      return SF.audiobus.bus('music') ? 'music' : 'destination';
+    },
     /** Служебное состояние для QA: что реально играет и на какой громкости. */
     get debug() {
       return {
         track, vol, muted, running, ctxState: ctx ? ctx.state : null,
+        sharedCtx: ctx && SF.audiobus ? ctx === SF.audiobus.ctx() : null,
+        output: SF.audiobus && SF.audiobus.ready ? 'music' : 'destination',
         file: fileEl ? {
           src: (fileEl.currentSrc || '').split('/').slice(-2).join('/'),
           paused: fileEl.paused, time: +fileEl.currentTime.toFixed(2),

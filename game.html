@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.10">
+<meta name="game-version" content="3.11">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -9346,6 +9346,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Погода планеты: пыль, снег или споры — висит вокруг глобуса и дрейфует. */
+  /** Погода планеты: снег, пыль или споры. Всё движение — в вершинном
+   *  шейдере: процессор каждый кадр отдаёт только uTime, а не пересчитывает
+   *  300+ позиций, как было с PointsMaterial. */
   function buildWeather(state) {
     if (weather) {
       scene.remove(weather);
@@ -9355,16 +9358,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     if (!state || !state.planet) return;
     const p = state.planet;
-    let color = 0xd9c79a;
-    let size = 0.055;
-    let count = 340;
-    if (p.temp < 250) { color = 0xe8f6ff; size = 0.05; count = 420; }
-    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; size = 0.045; count = 300; }
-    else if ((p.water || 0) > 12) { color = 0xcfe9ff; size = 0.04; count = 260; }
 
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
+    let color = 0xd9c79a, count = 340, size = 0.06, drift = 0.05, spin = 0.012, opacity = 0.6;
+    if (p.temp < 250) { color = 0xe8f6ff; count = 460; size = 0.062; drift = 0.04; spin = 0.008; opacity = 0.72; }
+    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; count = 300; size = 0.045; drift = 0.07; spin = 0.02; }
+    else if ((p.water || 0) > 12) { color = 0xcfe9ff; count = 260; size = 0.04; drift = 0.06; spin = 0.014; }
+
     const R = H.isGlobe() ? H.GLOBE.R : 6;
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count);
+    const phase = new Float32Array(count);
+    const scale = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const b = Math.acos(2 * Math.random() - 1);
@@ -9372,13 +9376,72 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
       pos[i * 3 + 1] = Math.cos(b) * r;
       pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+      seed[i] = Math.random();
+      phase[i] = Math.random() * Math.PI * 2;
+      scale[i] = 0.55 + Math.random() * 0.9;
     }
+
+    const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    weather = new THREE.Points(g, new THREE.PointsMaterial({
-      color, size, transparent: true, opacity: 0.55, depthWrite: false,
+    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    g.setAttribute('aScale', new THREE.BufferAttribute(scale, 1));
+    // Частицы ходят вокруг шара, поэтому обычный frustum culling их режет.
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R * 1.3);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSpin: { value: spin },
+        uDrift: { value: drift },
+        uSize: { value: size },
+        uScale: { value: root.innerHeight * 0.5 },
+        uColor: { value: new THREE.Color(color) },
+        uOpacity: { value: opacity }
+      },
+      vertexShader: [
+        'attribute float aSeed;',
+        'attribute float aPhase;',
+        'attribute float aScale;',
+        'uniform float uTime;',
+        'uniform float uSpin;',
+        'uniform float uDrift;',
+        'uniform float uSize;',
+        'uniform float uScale;',
+        'varying float vTwinkle;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  float ang = uTime * uSpin;',
+        '  float c = cos(ang);',
+        '  float s = sin(ang);',
+        '  p.xz = vec2(c * p.x - s * p.z, s * p.x + c * p.z);',
+        '  float w = uTime * (0.5 + aSeed * 0.9) + aPhase;',
+        '  p += normalize(p) * sin(w) * uDrift;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  gl_PointSize = uSize * aScale * (uScale / max(0.8, -mv.z));',
+        '  gl_Position = projectionMatrix * mv;',
+        '  vTwinkle = 0.55 + 0.45 * sin(w * 1.7 + aPhase);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor;',
+        'uniform float uOpacity;',
+        'varying float vTwinkle;',
+        'void main() {',
+        '  float r = length(gl_PointCoord - vec2(0.5));',
+        '  if (r > 0.5) discard;',
+        '  float a = smoothstep(0.5, 0.05, r) * uOpacity * vTwinkle;',
+        '  gl_FragColor = vec4(uColor * a, a);',
+        '}'
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
       blending: THREE.AdditiveBlending
-    }));
-    weather.userData.spin = 0.012 + Math.random() * 0.01;
+    });
+
+    weather = new THREE.Points(g, mat);
+    weather.userData.spin = spin;
+    weather.userData.gpu = true;
     scene.add(weather);
   }
 
@@ -9537,9 +9600,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (hoverRing && hoverRing.visible) {
       hoverRing.material.opacity = 0.24 + Math.sin(time * 6) * 0.08;
     }
-    if (weather) {
-      weather.rotation.y += dt * (weather.userData.spin || 0.012);
-      weather.rotation.x = Math.sin(time * 0.1) * 0.04;
+    if (weather && weather.material.uniforms) {
+      // Один юниформ на кадр вместо пересчёта сотен позиций на процессоре.
+      weather.material.uniforms.uTime.value = time;
+      weather.material.uniforms.uScale.value = root.innerHeight * 0.5;
     }
     if (highlight && highlight.visible) {
       const s = 1 + Math.sin(time * 4) * 0.04;
@@ -12237,6 +12301,157 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 </script>
 <script>
 /* ============================================================
+   Stellar Frontier: Exodus — аудио-шины
+   Один AudioContext на всю игру и три шины: интерфейс, эффекты,
+   музыка. Всё идёт через мастер-гейн и мягкий лимитер, поэтому
+   наложение звуков не срывает кашу и не клиппит.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+  const NAMES = ['ui', 'sfx', 'music'];
+
+  let ctx = null;
+  let master = null;
+  let limiter = null;
+  const buses = {};
+  const vol = { master: 1, ui: 0.7, sfx: 0.8, music: 0.5 };
+  let muted = false;
+  let ducked = 0;          // до какого времени музыка приглушена (performance.now)
+
+  function clamp01(v, def) {
+    const n = Number(v);
+    if (!isFinite(n)) return def;
+    return Math.max(0, Math.min(1, n));
+  }
+
+  function build() {
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : vol.master;
+
+    // Лимитер мягкий: держит пики при залпе эффектов, но не «дышит».
+    limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -12;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.25;
+    master.connect(limiter).connect(ctx.destination);
+
+    NAMES.forEach((name) => {
+      const g = ctx.createGain();
+      g.gain.value = vol[name];
+      g.connect(master);
+      buses[name] = g;
+    });
+  }
+
+  function ac() {
+    if (!ctx) {
+      const Ctx = root.AudioContext || root.webkitAudioContext;
+      if (!Ctx) return null;
+      ctx = new Ctx();
+      build();
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  function bus(name) {
+    if (!ac()) return null;
+    return buses[name] || buses.sfx;
+  }
+
+  /** Громкость шины без учёта реального AudioContext — для <audio> и тестов. */
+  function effective(name) {
+    if (muted) return 0;
+    if (name === 'master') return vol.master;
+    return vol.master * (vol[name] === undefined ? 1 : vol[name]);
+  }
+
+  /** Снять автоматизацию и поставить громкость напрямую: ползунок должен
+   *  срабатывать сразу, а не «догонять» старую экспоненту. */
+  function writeGain(name) {
+    const node = name === 'master' ? master : buses[name];
+    if (!node || !ctx) return;
+    const target = name === 'master' ? (muted ? 0 : vol.master) : vol[name];
+    node.gain.cancelScheduledValues(0);
+    node.gain.value = target;
+  }
+
+  function setVolume(name, value) {
+    const def = name === 'master' ? 1 : 0.7;
+    vol[name] = clamp01(value, def);
+    writeGain(name);
+  }
+
+  function setMuted(m) {
+    muted = !!m;
+    if (master && ctx) {
+      const t = ctx.currentTime;
+      const target = muted ? 0 : vol.master;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(master.gain.value, t);
+      master.gain.linearRampToValueAtTime(target, t + 0.05);
+    }
+  }
+
+  /** Приглушить музыку на ms — чтобы не спорила с победным аккордом или взрывом. */
+  function duck(ms) {
+    const c = ac();
+    if (!c || !buses.music) return;
+    const t = c.currentTime;
+    const g = buses.music.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(vol.music * 0.35, t, 0.05);
+    ducked = root.performance.now() + (ms || 600);
+    root.setTimeout(() => {
+      if (root.performance.now() < ducked) return;
+      if (!buses.music) return;
+      const t2 = c.currentTime;
+      buses.music.gain.cancelScheduledValues(t2);
+      buses.music.gain.setTargetAtTime(vol.music, t2, 0.25);
+    }, (ms || 600) + 20);
+  }
+
+  function apply(cfg) {
+    if (!cfg) return;
+    vol.master = clamp01(cfg.master === undefined ? vol.master : cfg.master, 1);
+    vol.ui = clamp01(cfg.ui === undefined ? vol.ui : cfg.ui, 0.7);
+    vol.sfx = clamp01(cfg.sfx === undefined ? vol.sfx : cfg.sfx, 0.8);
+    vol.music = clamp01(cfg.music === undefined ? vol.music : cfg.music, 0.5);
+    setMuted(!!cfg.muted);
+    if (!ctx) return;
+    NAMES.forEach((name) => writeGain(name));
+    writeGain('master');
+  }
+
+  SF.audiobus = {
+    ctx: ac,
+    bus,
+    setVolume,
+    setMuted,
+    duck,
+    apply,
+    effective,
+    get volumes() { return Object.assign({}, vol, { muted }); },
+    get ready() { return !!ctx; },
+    get debug() {
+      return {
+        keys: Object.keys(buses),
+        uiIsSfx: buses.ui === buses.sfx,
+        gains: NAMES.reduce((o, n) => { o[n] = buses[n] ? +buses[n].gain.value.toFixed(3) : null; return o; }, {}),
+        vol: Object.assign({}, vol),
+        ctxTime: ctx ? +ctx.currentTime.toFixed(2) : null
+      };
+    }
+  };
+})(window);
+
+</script>
+<script>
+/* ============================================================
    Stellar Frontier: Exodus — музыка
    Три источника: процедурный космический эмбиент (по умолчанию),
    старый пэд «синтвейв» и свой файл пользователя (MP3/OGG),
@@ -12274,13 +12489,27 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function ac() {
     if (!ctx) {
-      const Ctx = root.AudioContext || root.webkitAudioContext;
-      if (!Ctx) return null;
-      ctx = new Ctx();
+      // Контекст один на всю игру: иначе эффекты и музыка живут в разных
+      // часах, а шины громкости не складываются в общий мастер.
+      if (SF.audiobus && SF.audiobus.ctx()) ctx = SF.audiobus.ctx();
+      if (!ctx) {
+        const Ctx = root.AudioContext || root.webkitAudioContext;
+        if (!Ctx) return null;
+        ctx = new Ctx();
+      }
       buildBus();
     }
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
+  }
+
+  /** Музыка уходит на свою шину, а не прямо в колонки. */
+  function outputNode() {
+    if (SF.audiobus) {
+      const b = SF.audiobus.bus('music');
+      if (b) return b;
+    }
+    return ctx.destination;
   }
 
   function buildBus() {
@@ -12289,7 +12518,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18;
     comp.ratio.value = 3;
-    bus.connect(comp).connect(ctx.destination);
+    bus.connect(comp).connect(outputNode());
 
     // Эхо: 0.42 c с затуханием и мягким фильтром в петле — «космос».
     delaySend = ctx.createGain();
@@ -12313,9 +12542,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function applyGain() {
-    const v = Math.max(0, Math.min(1, level()));
-    if (customEl) customEl.volume = v;
-    if (fileEl) fileEl.volume = v;
+    const shared = !!(SF.audiobus && SF.audiobus.ready);
+    // С общей шиной громкость музыки держит SF.audiobus, иначе получится
+    // квадрат громкости: два множителя на одном пути.
+    const v = shared ? 1 : Math.max(0, Math.min(1, level()));
+    const fileVol = SF.audiobus ? SF.audiobus.effective('music') : v;
+    if (customEl) customEl.volume = fileVol;
+    if (fileEl) fileEl.volume = fileVol;
     if (!ctx || !bus) return;
     const t = ctx.currentTime;
     bus.gain.cancelScheduledValues(t);
@@ -12766,10 +12999,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     setCustomFile, clearCustom, customInfo: () => ({ name: customName }),
     get track() { return track; },
     get volume() { return vol; },
+    /** Куда подключена музыка: 'music' — общая шина, 'destination' — напрямую. */
+    get outputName() {
+      if (!SF.audiobus || !SF.audiobus.ready) return 'destination';
+      return SF.audiobus.bus('music') ? 'music' : 'destination';
+    },
     /** Служебное состояние для QA: что реально играет и на какой громкости. */
     get debug() {
       return {
         track, vol, muted, running, ctxState: ctx ? ctx.state : null,
+        sharedCtx: ctx && SF.audiobus ? ctx === SF.audiobus.ctx() : null,
+        output: SF.audiobus && SF.audiobus.ready ? 'music' : 'destination',
         file: fileEl ? {
           src: (fileEl.currentSrc || '').split('/').slice(-2).join('/'),
           paused: fileEl.paused, time: +fileEl.currentTime.toFixed(2),
@@ -12807,6 +13047,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ================= звук ================= */
 
   function ac() {
+    // Один контекст на всю игру — из SF.audiobus, если он есть.
+    if (SF.audiobus) {
+      const shared = SF.audiobus.ctx();
+      if (shared) return shared;
+    }
     if (!audioCtx) {
       const Ctx = root.AudioContext || root.webkitAudioContext;
       if (!Ctx) return null;
@@ -12818,10 +13063,23 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   const sfx = { vol: 0.8, muted: false };
 
-  function sfxGain() { return sfx.muted ? 0 : sfx.vol; }
+  // Каждый звук живёт на своей шине: щелчки интерфейса не должны
+  // перебивать музыку, а эффекты — тем более.
+  const CHANNELS = {
+    click: 'ui', pickup: 'ui', upgrade: 'ui',
+    action: 'sfx', move: 'sfx', turn: 'sfx', error: 'sfx', alarm: 'sfx',
+    hit: 'sfx', crash: 'sfx', launch: 'sfx', arrive: 'sfx', win: 'sfx', lose: 'sfx'
+  };
+  const LOUD = { hit: 1, crash: 1, win: 1, lose: 1, arrive: 1, alarm: 1 };
 
-  function blip(freq, dur, type, gain) {
-    const level = sfxGain();
+  function busFor(channel) {
+    if (SF.audiobus) return SF.audiobus.bus(channel);
+    return ac();
+  }
+
+  function blip(freq, dur, type, gain, channel) {
+    const ch = channel || 'sfx';
+    const level = SF.audiobus ? SF.audiobus.effective(ch) : (sfx.muted ? 0 : sfx.vol);
     if (level <= 0.001) return;
     const ctx = ac();
     if (!ctx) return;
@@ -12832,7 +13090,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     g.gain.value = 0;
     g.gain.linearRampToValueAtTime((gain || 0.05) * level, ctx.currentTime + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-    o.connect(g).connect(ctx.destination);
+    o.connect(g).connect(busFor(ch) || ctx.destination);
     o.start();
     o.stop(ctx.currentTime + dur + 0.02);
   }
@@ -12841,37 +13099,46 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   let musicVol = 0.35;
 
+  function ch(name) {
+    const c = CHANNELS[name] || 'sfx';
+    if (SF.audiobus && LOUD[name]) SF.audiobus.duck(700);
+    return c;
+  }
+
   const audio = {
-    click() { blip(660, 0.07, 'triangle', 0.035); },
-    action() { blip(520, 0.09, 'square', 0.03); setTimeout(() => blip(780, 0.12, 'square', 0.025), 60); },
-    move() { blip(300, 0.14, 'sine', 0.04); },
-    turn() { blip(220, 0.1, 'sine', 0.035); setTimeout(() => blip(330, 0.14, 'sine', 0.03), 90); },
-    win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.05), i * 130)); },
-    lose() { [330, 262, 196, 147].forEach((f, i) => setTimeout(() => blip(f, 0.34, 'sawtooth', 0.04), i * 150)); },
-    error() { blip(160, 0.12, 'square', 0.03); },
+    click() { blip(660, 0.07, 'triangle', 0.035, ch('click')); },
+    action() { blip(520, 0.09, 'square', 0.03, ch('action')); setTimeout(() => blip(780, 0.12, 'square', 0.025, ch('action')), 60); },
+    move() { blip(300, 0.14, 'sine', 0.04, ch('move')); },
+    turn() { blip(220, 0.1, 'sine', 0.035, ch('turn')); setTimeout(() => blip(330, 0.14, 'sine', 0.03, ch('turn')), 90); },
+    win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.05, ch('win')), i * 130)); },
+    lose() { [330, 262, 196, 147].forEach((f, i) => setTimeout(() => blip(f, 0.34, 'sawtooth', 0.04, ch('lose')), i * 150)); },
+    error() { blip(160, 0.12, 'square', 0.03, ch('error')); },
     hit() {
-      blip(120, 0.18, 'sawtooth', 0.05);
-      setTimeout(() => blip(70, 0.22, 'square', 0.04), 40);
+      blip(120, 0.18, 'sawtooth', 0.05, ch('hit'));
+      setTimeout(() => blip(70, 0.22, 'square', 0.04, ch('hit')), 40);
     },
     launch() {
-      [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045), i * 110));
+      [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045, ch('launch')), i * 110));
     },
-    pickup(gem) { blip(gem ? 1180 : 880, 0.09, 'triangle', 0.03); },
+    pickup(gem) { blip(gem ? 1180 : 880, 0.09, 'triangle', 0.03, ch('pickup')); },
     crash() {
-      blip(95, 0.24, 'sawtooth', 0.055);
-      setTimeout(() => blip(58, 0.22, 'square', 0.045), 45);
+      blip(95, 0.24, 'sawtooth', 0.055, ch('crash'));
+      setTimeout(() => blip(58, 0.22, 'square', 0.045, ch('crash')), 45);
     },
-    arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05), i * 105)); },
-    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); },
+    arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05, ch('arrive')), i * 105)); },
+    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038, ch('upgrade')), i * 65)); },
     alarm() {
-      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045), d));
+      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045, ch('alarm')), d));
     },
+    /** Шина, на которую уходит звук — нужно тестам и панели настроек. */
+    channelOf(name) { return CHANNELS[name] || 'sfx'; },
     /** Применить настройки из SF.settings. */
     applySettings(cfg) {
       if (!cfg) return;
       sfx.vol = cfg.sfx === undefined ? 0.8 : cfg.sfx;
       sfx.muted = !!cfg.muted;
       musicVol = cfg.music === undefined ? 0.35 : cfg.music;
+      if (SF.audiobus) SF.audiobus.apply({ master: cfg.master, ui: cfg.ui, sfx: sfx.vol, music: musicVol, muted: sfx.muted });
       if (SF.music) SF.music.apply({ music: musicVol, muted: sfx.muted, track: cfg.track });
     },
     get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted, track: SF.music ? SF.music.track : 'ambient' }; }
@@ -14823,7 +15090,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.10';
+  const VERSION = '3.11';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -15545,7 +15812,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     quality: 'auto',   // auto | high | medium | low
     brightness: 1,     // 0.6 … 1.8 (экспозиция рендера)
     contrast: 1,       // 0.8 … 1.4 (CSS-фильтр канваса)
-    sfx: 0.8,
+    master: 1,        // общий уровень
+    ui: 0.7,          // щелчки и подсказки интерфейса
+    sfx: 0.8,         // игровые эффекты
     music: 0.5,
     track: 'file',      // file | ambient | synth | custom | off
     muted: false,
@@ -15658,6 +15927,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
         <div class="set-group">
           <div class="set-label">Звук</div>
+          <div class="set-row"><span>Общая громкость</span>
+            <input type="range" id="setMaster" min="0" max="1" step="0.05" value="${cur.master}">
+            <b id="setMasterVal">${pct(cur.master)}</b></div>
+          <div class="set-row"><span>Интерфейс</span>
+            <input type="range" id="setUi" min="0" max="1" step="0.05" value="${cur.ui}">
+            <b id="setUiVal">${pct(cur.ui)}</b></div>
           <div class="set-row"><span>Эффекты</span>
             <input type="range" id="setSfx" min="0" max="1" step="0.05" value="${cur.sfx}">
             <b id="setSfxVal">${pct(cur.sfx)}</b></div>
@@ -15730,8 +16005,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     };
     bindRange('setBright', 'brightness', 'setBrightVal');
     bindRange('setContrast', 'contrast', 'setContrastVal');
+    bindRange('setMaster', 'master', 'setMasterVal');
+    bindRange('setUi', 'ui', 'setUiVal');
     bindRange('setSfx', 'sfx', 'setSfxVal');
     bindRange('setMusic', 'music', 'setMusicVal');
+    document.getElementById('setUi').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
     document.getElementById('setSfx').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
 
     modal.querySelectorAll('#setTrack [data-t]').forEach((btn) => {

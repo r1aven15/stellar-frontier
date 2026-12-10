@@ -15,6 +15,11 @@
   /* ================= звук ================= */
 
   function ac() {
+    // Один контекст на всю игру — из SF.audiobus, если он есть.
+    if (SF.audiobus) {
+      const shared = SF.audiobus.ctx();
+      if (shared) return shared;
+    }
     if (!audioCtx) {
       const Ctx = root.AudioContext || root.webkitAudioContext;
       if (!Ctx) return null;
@@ -26,10 +31,23 @@
 
   const sfx = { vol: 0.8, muted: false };
 
-  function sfxGain() { return sfx.muted ? 0 : sfx.vol; }
+  // Каждый звук живёт на своей шине: щелчки интерфейса не должны
+  // перебивать музыку, а эффекты — тем более.
+  const CHANNELS = {
+    click: 'ui', pickup: 'ui', upgrade: 'ui',
+    action: 'sfx', move: 'sfx', turn: 'sfx', error: 'sfx', alarm: 'sfx',
+    hit: 'sfx', crash: 'sfx', launch: 'sfx', arrive: 'sfx', win: 'sfx', lose: 'sfx'
+  };
+  const LOUD = { hit: 1, crash: 1, win: 1, lose: 1, arrive: 1, alarm: 1 };
 
-  function blip(freq, dur, type, gain) {
-    const level = sfxGain();
+  function busFor(channel) {
+    if (SF.audiobus) return SF.audiobus.bus(channel);
+    return ac();
+  }
+
+  function blip(freq, dur, type, gain, channel) {
+    const ch = channel || 'sfx';
+    const level = SF.audiobus ? SF.audiobus.effective(ch) : (sfx.muted ? 0 : sfx.vol);
     if (level <= 0.001) return;
     const ctx = ac();
     if (!ctx) return;
@@ -40,7 +58,7 @@
     g.gain.value = 0;
     g.gain.linearRampToValueAtTime((gain || 0.05) * level, ctx.currentTime + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-    o.connect(g).connect(ctx.destination);
+    o.connect(g).connect(busFor(ch) || ctx.destination);
     o.start();
     o.stop(ctx.currentTime + dur + 0.02);
   }
@@ -49,37 +67,46 @@
 
   let musicVol = 0.35;
 
+  function ch(name) {
+    const c = CHANNELS[name] || 'sfx';
+    if (SF.audiobus && LOUD[name]) SF.audiobus.duck(700);
+    return c;
+  }
+
   const audio = {
-    click() { blip(660, 0.07, 'triangle', 0.035); },
-    action() { blip(520, 0.09, 'square', 0.03); setTimeout(() => blip(780, 0.12, 'square', 0.025), 60); },
-    move() { blip(300, 0.14, 'sine', 0.04); },
-    turn() { blip(220, 0.1, 'sine', 0.035); setTimeout(() => blip(330, 0.14, 'sine', 0.03), 90); },
-    win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.05), i * 130)); },
-    lose() { [330, 262, 196, 147].forEach((f, i) => setTimeout(() => blip(f, 0.34, 'sawtooth', 0.04), i * 150)); },
-    error() { blip(160, 0.12, 'square', 0.03); },
+    click() { blip(660, 0.07, 'triangle', 0.035, ch('click')); },
+    action() { blip(520, 0.09, 'square', 0.03, ch('action')); setTimeout(() => blip(780, 0.12, 'square', 0.025, ch('action')), 60); },
+    move() { blip(300, 0.14, 'sine', 0.04, ch('move')); },
+    turn() { blip(220, 0.1, 'sine', 0.035, ch('turn')); setTimeout(() => blip(330, 0.14, 'sine', 0.03, ch('turn')), 90); },
+    win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.05, ch('win')), i * 130)); },
+    lose() { [330, 262, 196, 147].forEach((f, i) => setTimeout(() => blip(f, 0.34, 'sawtooth', 0.04, ch('lose')), i * 150)); },
+    error() { blip(160, 0.12, 'square', 0.03, ch('error')); },
     hit() {
-      blip(120, 0.18, 'sawtooth', 0.05);
-      setTimeout(() => blip(70, 0.22, 'square', 0.04), 40);
+      blip(120, 0.18, 'sawtooth', 0.05, ch('hit'));
+      setTimeout(() => blip(70, 0.22, 'square', 0.04, ch('hit')), 40);
     },
     launch() {
-      [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045), i * 110));
+      [180, 240, 320, 440, 600].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'sawtooth', 0.045, ch('launch')), i * 110));
     },
-    pickup(gem) { blip(gem ? 1180 : 880, 0.09, 'triangle', 0.03); },
+    pickup(gem) { blip(gem ? 1180 : 880, 0.09, 'triangle', 0.03, ch('pickup')); },
     crash() {
-      blip(95, 0.24, 'sawtooth', 0.055);
-      setTimeout(() => blip(58, 0.22, 'square', 0.045), 45);
+      blip(95, 0.24, 'sawtooth', 0.055, ch('crash'));
+      setTimeout(() => blip(58, 0.22, 'square', 0.045, ch('crash')), 45);
     },
-    arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05), i * 105)); },
-    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038), i * 65)); },
+    arrive() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => blip(f, 0.32, 'triangle', 0.05, ch('arrive')), i * 105)); },
+    upgrade() { [440, 660, 880].forEach((f, i) => setTimeout(() => blip(f, 0.15, 'square', 0.038, ch('upgrade')), i * 65)); },
     alarm() {
-      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045), d));
+      [0, 220, 440].forEach((d) => setTimeout(() => blip(880, 0.16, 'square', 0.045, ch('alarm')), d));
     },
+    /** Шина, на которую уходит звук — нужно тестам и панели настроек. */
+    channelOf(name) { return CHANNELS[name] || 'sfx'; },
     /** Применить настройки из SF.settings. */
     applySettings(cfg) {
       if (!cfg) return;
       sfx.vol = cfg.sfx === undefined ? 0.8 : cfg.sfx;
       sfx.muted = !!cfg.muted;
       musicVol = cfg.music === undefined ? 0.35 : cfg.music;
+      if (SF.audiobus) SF.audiobus.apply({ master: cfg.master, ui: cfg.ui, sfx: sfx.vol, music: musicVol, muted: sfx.muted });
       if (SF.music) SF.music.apply({ music: musicVol, muted: sfx.muted, track: cfg.track });
     },
     get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted, track: SF.music ? SF.music.track : 'ambient' }; }

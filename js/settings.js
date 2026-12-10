@@ -12,7 +12,9 @@
     quality: 'auto',   // auto | high | medium | low
     brightness: 1,     // 0.6 … 1.8 (экспозиция рендера)
     contrast: 1,       // 0.8 … 1.4 (CSS-фильтр канваса)
-    sfx: 0.8,
+    master: 1,        // общий уровень
+    ui: 0.7,          // щелчки и подсказки интерфейса
+    sfx: 0.8,         // игровые эффекты
     music: 0.5,
     track: 'file',      // file | ambient | synth | custom | off
     muted: false,
@@ -125,6 +127,12 @@
 
         <div class="set-group">
           <div class="set-label">Звук</div>
+          <div class="set-row"><span>Общая громкость</span>
+            <input type="range" id="setMaster" min="0" max="1" step="0.05" value="${cur.master}">
+            <b id="setMasterVal">${pct(cur.master)}</b></div>
+          <div class="set-row"><span>Интерфейс</span>
+            <input type="range" id="setUi" min="0" max="1" step="0.05" value="${cur.ui}">
+            <b id="setUiVal">${pct(cur.ui)}</b></div>
           <div class="set-row"><span>Эффекты</span>
             <input type="range" id="setSfx" min="0" max="1" step="0.05" value="${cur.sfx}">
             <b id="setSfxVal">${pct(cur.sfx)}</b></div>
@@ -197,8 +205,11 @@
     };
     bindRange('setBright', 'brightness', 'setBrightVal');
     bindRange('setContrast', 'contrast', 'setContrastVal');
+    bindRange('setMaster', 'master', 'setMasterVal');
+    bindRange('setUi', 'ui', 'setUiVal');
     bindRange('setSfx', 'sfx', 'setSfxVal');
     bindRange('setMusic', 'music', 'setMusicVal');
+    document.getElementById('setUi').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
     document.getElementById('setSfx').onchange = () => { if (SF.game.audio) SF.game.audio.click(); };
 
     modal.querySelectorAll('#setTrack [data-t]').forEach((btn) => {
