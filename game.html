@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.11">
+<meta name="game-version" content="3.12">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1562,6 +1562,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 }
 .modal-x:hover { background: rgba(255, 106, 106, .18); color: #fff; }
 
+.journal-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.journal-sum span {
+  padding: 6px 10px; border-radius: 10px; font-size: 12px;
+  background: rgba(90, 200, 255, .08); border: 1px solid rgba(90, 200, 255, .18);
+  color: var(--text-dim);
+}
+.journal-sum b { color: var(--text); }
+
 .sgoal-row {
   display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin-bottom: 8px;
   border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07);
@@ -1609,6 +1617,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span id="galaxyDiff" class="progress-pill diff" title="Уровень сложности"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
             <button id="btnCodex" class="btn-ghost" title="3D-атлас: юниты и постройки">📖 Атлас</button>
+            <button id="btnJournal" class="btn-ghost" title="Журнал экспедиции">📓 Журнал</button>
             <button id="btnPromo" class="btn-ghost" title="Ввести промокод">🎁 Промокод</button>
             <button id="btnMenu" class="btn-ghost" title="Меню игры">⚙ Меню</button>
           </div>
@@ -1698,6 +1707,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   <div id="factionModal" class="modal"></div>
   <div id="eraModal" class="modal"></div>
   <div id="goalsModal" class="modal"></div>
+  <div id="journalModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -3119,7 +3129,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
     fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
-    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' }
+    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' },
+    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' }
+  };
+
+  /* Переподготовка: боевой юнит после победы не пропадает, а становится
+     специалистом за долю цены. fee — доля стоимости цели. */
+  const RETRAIN = {
+    from: ['trooper', 'mech', 'titan', 'drone', 'raider'],
+    targets: ['worker', 'scout', 'engineer', 'medic'],
+    fee: 0.4
   };
 
   const UNIT_ACTIONS = {
@@ -3143,6 +3162,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.IMPROVE_MAX_LEVEL = IMPROVE_MAX_LEVEL;
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
+  SF.RETRAIN = RETRAIN;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
@@ -3606,7 +3626,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   const SF = root.SF;
 
-  const ICON = { colony: '🏠', water: '💧', build: '🔧', scout: '🔭', move: '🛰', turn: '⏭', era: '🕰' };
+  const ICON = { colony: '🏠', water: '💧', build: '🔧', scout: '🔭', move: '🛰', turn: '⏭', era: '🕰', retire: '💰' };
+
+  /** Боевые юниты игрока — те, кого можно демобилизовать или переобучить. */
+  function soldiers(state) {
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    return (state.units || []).filter((u) => u.alive !== false && from.indexOf(u.type) >= 0);
+  }
 
   function has(state, type) {
     return (state.units || []).some((u) => u.type === type && u.alive !== false);
@@ -3637,6 +3663,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const need = SF.state.waterNeed(state);
     const cap = SF.state.waterCap(state);
     const water = state.water || 0;
+
+    // Победа: армия больше не нужна — её можно обменять на развитие.
+    const army = soldiers(state);
+    if (army.length && SF.state.planetCleared && SF.state.planetCleared(state)) {
+      return { icon: ICON.retire, text: 'Соперники повержены: демобилизуйте ' + army.length +
+        ' боевых или переобучите их в специалистов', kind: 'retire' };
+    }
 
     if (!state.colony) {
       const c = SF.state.canColonize(state);
@@ -3680,6 +3713,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   function act(state, sug) {
     if (!sug) return;
     if (sug.kind === 'turn' && SF.game && SF.game.endTurn) { SF.game.endTurn(); return; }
+    if (sug.kind === 'retire') {
+      const u = soldiers(state)[0];
+      if (u && SF.game.selectUnit) SF.game.selectUnit(u);
+      return;
+    }
     if (sug.kind === 'colony' || sug.kind === 'pump' || sug.kind === 'terraform' ||
         sug.kind === 'worker' || sug.kind === 'farm' || sug.kind === 'scout') {
       const t = state.colony || SF.state.tileAt(state, state.ship.col, state.ship.row);
@@ -3814,6 +3852,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (SF.state && SF.state.log) SF.state.log(state, '🎯 Цель выполнена: ' + def.name + ' — ' + rewardText(r));
       done.push(def);
     });
+    if (SF.campaign) SF.campaign.record(state);
     if (done.length) {
       if (SF.ui && SF.ui.toast) {
         SF.ui.toast('🎯 Цель: ' + done.map((d) => d.name).join(', '), 'ok');
@@ -3827,6 +3866,84 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const count = (state) => (ensure(state).filter((g) => g.done).length);
 
   SF.goals = { POOL, init, ensure, progress, check, count, rewardText, byId };
+})(window);
+
+</script>
+  <script>
+/* ============================================================
+   Stellar Frontier: Exodus — журнал экспедиции
+   Помнит по каждой планете: сколько целей закрыто, зачищена ли она,
+   сколько боевых юнитов демобилизовано. Каждая закрытая цель даёт
+   +1% к стартовым ресурсам следующей миссии (максимум +20%) —
+   прогресс галактики, а не одной партии.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+
+  const MAX_BONUS = 0.2;
+  const PER_GOAL = 0.01;
+
+  function ensure(galaxy) {
+    if (!galaxy) return {};
+    if (!galaxy.journal || typeof galaxy.journal !== 'object') galaxy.journal = {};
+    return galaxy.journal;
+  }
+
+  function entry(galaxy, id) {
+    const j = ensure(galaxy);
+    if (!j[id]) j[id] = { name: id, goals: 0, cleared: false, retired: 0, turns: 0 };
+    return j[id];
+  }
+
+  /** Записать текущее состояние планеты. Идемпотентно: значения только растут. */
+  function record(state) {
+    if (!state || !state.galaxy || !state.planetId) return null;
+    const e = entry(state.galaxy, state.planetId);
+    const goals = SF.goals ? SF.goals.count(state) : 0;
+    e.name = (state.planet && state.planet.name) || e.name;
+    e.goals = Math.max(e.goals || 0, goals);
+    e.cleared = !!(e.cleared || (SF.state.planetCleared && SF.state.planetCleared(state)));
+    e.turns = Math.max(e.turns || 0, state.turn || 1);
+    return e;
+  }
+
+  function noteRetire(state) {
+    const e = record(state);
+    if (e) e.retired = (e.retired || 0) + 1;
+  }
+
+  function totals(galaxy) {
+    const j = ensure(galaxy);
+    const out = { planets: 0, goals: 0, cleared: 0, retired: 0 };
+    Object.keys(j).forEach((id) => {
+      const e = j[id];
+      if (!e) return;
+      out.planets += 1;
+      out.goals += e.goals || 0;
+      if (e.cleared) out.cleared += 1;
+      out.retired += e.retired || 0;
+    });
+    return out;
+  }
+
+  /** Множитель стартовых ресурсов следующей миссии. */
+  function bonus(galaxy) {
+    return 1 + Math.min(MAX_BONUS, PER_GOAL * totals(galaxy).goals);
+  }
+
+  function applyBonus(state, galaxy) {
+    const mul = bonus(galaxy);
+    state.campaignMult = mul;
+    if (mul <= 1) return mul;
+    ['metal', 'bio', 'sci'].forEach((r) => {
+      if (state.res[r]) state.res[r] = Math.round(state.res[r] * mul);
+    });
+    return mul;
+  }
+
+  SF.campaign = { MAX_BONUS, PER_GOAL, ensure, entry, record, noteRetire, totals, bonus, applyBonus };
 })(window);
 
 </script>
@@ -5269,8 +5386,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
    */
   function unitAbilities(state, unit) {
     const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
-    return acts.filter((k) => k !== 'improve' && k !== 'attack')
+    const list = acts.filter((k) => k !== 'improve' && k !== 'attack')
       .map((k) => abilityInfo(state, unit, k));
+    list.push(abilityInfo(state, unit, 'retire'));
+    return list;
   }
 
   function abilityInfo(state, unit, key) {
@@ -5284,7 +5403,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const off = (why) => { if (!out.off) { out.off = true; out.why = why; } };
 
     if (!t) off('нет гекса');
-    if (unit.moves <= 0) off('юнит уже действовал в этом ходу');
+    // Демобилизация не требует хода: юнит всё равно уходит из партии.
+    if (unit.moves <= 0 && key !== 'retire') off('юнит уже действовал в этом ходу');
     if (A.cost && !state.admin) {
       for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
     }
@@ -5320,6 +5440,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (key === 'fortify') {
       if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
     }
+    if (key === 'retire') {
+      out.gain = retireValue(state, unit);
+      out.costText = '→ ' + resText(out.gain);
+    }
     return out;
   }
 
@@ -5332,6 +5456,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const pay = () => {
       if (A.cost && !state.admin) for (const r in A.cost) state.res[r] = Math.max(0, (state.res[r] || 0) - A.cost[r]);
     };
+
+    if (key === 'retire') return retireUnit(state, unit);
 
     if (key === 'turret') {
       pay();
@@ -6166,6 +6292,100 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     } catch (e) { return null; }
   }
 
+  /* ================= демобилизация и переподготовка ================= */
+
+  function resText(r) {
+    const p = [];
+    if (r.metal) p.push(r.metal + ' ⛓');
+    if (r.bio) p.push(r.bio + ' 🌿');
+    if (r.sci) p.push(r.sci + ' 🔬');
+    if (r.crystals) p.push(r.crystals + ' 💎');
+    return p.join(' ');
+  }
+
+  /** Все соперники на планете повержены. */
+  function planetCleared(state) {
+    const fs = state.factions || [];
+    return !!(fs.length && fs.every((f) => f.defeated));
+  }
+
+  /** Возврат за демобилизацию: половина цены, урезанная по остатку HP. */
+  function retireValue(state, unit) {
+    const U = SF.UNITS[unit.type] || {};
+    const cost = unitCost(state, unit.type) || U.cost || {};
+    const maxHp = unit.maxHp || U.hp || 1;
+    const hp = Math.max(0, Math.min(1, (unit.hp || 0) / maxHp));
+    const k = 0.5 * Math.max(0.35, hp);
+    const out = {};
+    ['metal', 'bio', 'sci'].forEach((r) => {
+      const v = Math.floor((cost[r] || 0) * k);
+      if (v > 0) out[r] = v;
+    });
+    return out;
+  }
+
+  /** Распустить юнит: он уходит из партии, ресурсы возвращаются. */
+  function retireUnit(state, unit) {
+    if (!unit || unit.alive === false) return { ok: false, message: 'Юнита уже нет' };
+    const gain = retireValue(state, unit);
+    ['metal', 'bio', 'sci'].forEach((r) => { if (gain[r]) state.res[r] = (state.res[r] || 0) + gain[r]; });
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    killUnit(state, unit);
+    log(state, '💰 ' + name + ' демобилизован: ' + resText(gain));
+    if (SF.campaign) SF.campaign.noteRetire(state);
+    return { ok: true, message: '💰 ' + name + ': ' + resText(gain), gain };
+  }
+
+  /** В кого можно переобучить: только из боевых и только открытых эпохой. */
+  function retrainTargets(state, unit) {
+    const R = SF.RETRAIN;
+    if (!R || !unit || R.from.indexOf(unit.type) < 0) return [];
+    return R.targets.map((type) => {
+      const T = SF.UNITS[type] || {};
+      const base = unitCost(state, type);
+      const cost = {};
+      ['metal', 'bio', 'sci'].forEach((r) => {
+        const v = Math.ceil((base[r] || 0) * R.fee);
+        if (v > 0) cost[r] = v;
+      });
+      const out = { type, name: T.name, icon: T.icon, cost, costText: resText(cost), off: false, why: '' };
+      const era = T.era || 0;
+      if (era > eraInfo(state).index) {
+        out.off = true;
+        out.why = 'эпоха «' + ((SF.ERAS[era] && SF.ERAS[era].name) || era) + '»';
+      } else if (!unitAvailable(state, type)) {
+        out.off = true;
+        out.why = 'недоступен';
+      } else if (!state.admin && !['metal', 'bio', 'sci'].every((r) => (state.res[r] || 0) >= (cost[r] || 0))) {
+        out.off = true;
+        out.why = 'не хватает ресурсов';
+      } else if (unit.moves <= 0) {
+        out.off = true;
+        out.why = 'юнит уже действовал';
+      }
+      return out;
+    });
+  }
+
+  /** Переобучить боевой юнит в специалиста: юнит остаётся на гексе. */
+  function retrainUnit(state, unit, type) {
+    const t = retrainTargets(state, unit).filter((x) => x.type === type)[0];
+    if (!t) return { ok: false, message: 'Этот юнит не переобучается' };
+    if (t.off) return { ok: false, message: t.why };
+    if (!state.admin) ['metal', 'bio', 'sci'].forEach((r) => { if (t.cost[r]) state.res[r] = Math.max(0, (state.res[r] || 0) - t.cost[r]); });
+    const T = SF.UNITS[type];
+    const from = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    unit.type = type;
+    unit.maxHp = T.hp || 10;
+    unit.hp = unit.maxHp;
+    unit.atk = T.atk || 0;
+    unit.moves = 0;
+    unit.charged = false;
+    if (T.vision) unit.vision = T.vision; else delete unit.vision;
+    log(state, '🔧 ' + from + ' переобучен в «' + T.name + '»');
+    return { ok: true, message: '🔧 ' + from + ' → ' + T.name };
+  }
+
   SF.state = {
     makeRng, idx, tileAt, createGalaxy, createMission,
     computeVisible, updateFog, isVisible,
@@ -6175,6 +6395,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    planetCleared, retireValue, retireUnit, retrainTargets, retrainUnit, resText,
     waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
@@ -13173,6 +13394,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     game.state = st;
     game.selected = null;
     if (SF.goals) st.goals = SF.goals.init(st);
+    if (SF.campaign) SF.campaign.applyBonus(st, galaxy);
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
@@ -13201,6 +13423,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   function backToGalaxy() {
     const cur = game.state;
+    if (cur && cur.screen === 'mission' && SF.campaign) SF.campaign.record(cur);
     const g = (cur && cur.galaxy) || SF.state.createGalaxy();
     if (!g.reserve) g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
     const next = { screen: 'galaxy', galaxy: g };
@@ -13604,11 +13827,38 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (t) SF.render3d.refreshTile(st, t);
     }
     if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    if (key === 'retire') {
+      audio.pickup();
+      if (SF.juice) SF.juice.flash('#ffd479', 0.12);
+      game.unit = null;
+      SF.render3d.clearRange();
+      SF.ui.hidePanels();
+      SF.render3d.syncUnits(st);
+      SF.ui.syncMission(st);
+      SF.state.save(st);
+      return;
+    }
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
     if (u.alive !== false && u.moves > 0) selectUnit(u);
     else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
+    SF.state.save(st);
+  }
+
+  /** Переобучить выбранного бойца в специалиста (рабочий, инженер, разведчик, медик). */
+  function retrain(type) {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.retrainUnit(st, u, type);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.upgrade();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.burstAt(u.col, u.row, 0xffd479, 22);
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.ui.showUnitPanel(st, u);
     SF.state.save(st);
   }
 
@@ -13845,7 +14095,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
@@ -14175,6 +14425,43 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     </div>`;
     modal.classList.add('on');
     $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+  }
+
+  function showJournal(galaxy) {
+    const modal = $('journalModal');
+    if (!modal || !SF.campaign) return;
+    const g = galaxy || (SF.game.state && SF.game.state.galaxy);
+    const j = SF.campaign.ensure(g);
+    const t = SF.campaign.totals(g);
+    const ids = Object.keys(j);
+    const rows = ids.length ? ids.map((id) => {
+      const e = j[id] || {};
+      const goals = e.goals || 0;
+      return `<div class="sgoal-row ${e.cleared ? 'done' : ''}">
+        <i>${e.cleared ? '🌟' : '🪐'}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${e.name || id}<span>${goals}/3 цели</span></div>
+          <div class="sgoal-desc">${e.cleared ? 'Соперники повержены' : 'Бои продолжаются'} · ходов: ${e.turns || 0} · демобилизовано: ${e.retired || 0}</div>
+          <div class="sgoal-bar"><b style="width:${Math.round(Math.min(1, goals / 3) * 100)}%"></b></div>
+        </div>
+        <small class="sgoal-reward">${e.cleared ? '✓' : '…'}</small>
+      </div>`;
+    }).join('') : '<p class="modal-sub">Журнал пуст: слетайте на планету и закройте хотя бы одну цель.</p>';
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>📓 ЖУРНАЛ ЭКСПЕДИЦИИ</h3><button class="modal-x" id="journalClose">✕</button></div>
+      <p class="modal-sub">Каждая закрытая цель добавляет +${Math.round(SF.campaign.PER_GOAL * 100)}% к стартовым ресурсам
+        следующей миссии — максимум +${Math.round(SF.campaign.MAX_BONUS * 100)}%.</p>
+      <div class="journal-sum">
+        <span>🪐 планет: <b>${t.planets}</b></span>
+        <span>🎯 целей: <b>${t.goals}</b></span>
+        <span>🌟 зачищено: <b>${t.cleared}</b></span>
+        <span>💰 демобилизовано: <b>${t.retired}</b></span>
+        <span>📈 бонус: <b>+${Math.round((SF.campaign.bonus(g) - 1) * 100)}%</b></span>
+      </div>
+      ${rows}
+    </div>`;
+    modal.classList.add('on');
+    $('journalClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
   }
 
   function syncMission(state) {
@@ -14767,6 +15054,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span class="act-c">${a.off ? (a.why || '') : (a.costText || '')}</span></button>`).join('')}</div>`;
     }
 
+    const RT = SF.state.retrainTargets ? SF.state.retrainTargets(state, unit) : [];
+    if (RT.length) {
+      body += `<div class="tp-sec">ПЕРЕПОДГОТОВКА</div>
+        <div class="acts">${RT.map((t) => `
+          <button class="act ${t.off ? 'off' : ''}" data-retrain="${t.type}" title="${t.off ? t.why : 'Стать: ' + t.name}">
+            <span class="act-i">${t.icon}</span><span class="act-n">${t.name}</span>
+            <span class="act-c">${t.off ? (t.why || '') : t.costText}</span></button>`).join('')}</div>
+        <div class="tp-hint">Боевой юнит после победы не пропадёт: переобучите его в специалиста за долю цены.</div>`;
+    }
+
     let hpBlock = '';
     if (unit.hp !== undefined && unit.maxHp) {
       const pct = Math.max(0, Math.min(100, Math.round((unit.hp / unit.maxHp) * 100)));
@@ -14804,6 +15101,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     });
     rp.querySelectorAll('[data-ability]').forEach((el) => {
       el.onclick = () => SF.game.useAbility(el.getAttribute('data-ability'));
+    });
+    rp.querySelectorAll('[data-retrain]').forEach((el) => {
+      el.onclick = () => {
+        if (el.classList.contains('off')) { SF.ui.toast(el.getAttribute('title') || 'Нельзя', 'warn'); SF.game.audio.error(); return; }
+        SF.game.audio.click();
+        SF.game.retrain(el.getAttribute('data-retrain'));
+      };
     });
     if ($('btnFound')) {
       $('btnFound').onclick = () => {
@@ -15090,7 +15394,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.11';
+  const VERSION = '3.12';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -15297,6 +15601,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       SF.game.audio.click();
       SF.advisor.act(st, SF.advisor.next(st));
     };
+    const journalBtn = $('btnJournal');
+    if (journalBtn) journalBtn.onclick = () => { SF.game.audio.click(); showJournal(SF.game.state && SF.game.state.galaxy); };
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
@@ -15360,7 +15666,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals,
+    showGoals, showJournal,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

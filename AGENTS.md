@@ -71,6 +71,36 @@ cd /workspace/stellar && cp ../stellar2/{index.html,styles.css,game.html,*.apk} 
   bloom 0.24/0.5/0.9, ховер-кольцо `setHover()` из `main.js` (55 мс throttle,
   на тач не включается), `tileToScreen()` для всплывающих чисел.
 
+## Демобилизация, переподготовка и журнал (3.12)
+
+- `SF.state.retireValue(state, unit)` — возврат: половина цены (`unitCost`, то есть с
+  учётом скидок фракции), урезанная по остатку HP (`0.5 * max(0.35, hp/maxHp)`).
+  `SF.state.retireUnit(state, unit)` — распускает юнит (`killUnit`), начисляет ресурсы,
+  пишет строку в лог и инкремент `retired` в журнале.
+- Способность `retire` («Демобилизовать») добавлена в `SF.ABILITIES` и выдаётся
+  **всем** юнитам в `SF.state.unitAbilities` (в конец списка). Она не требует хода:
+  в `abilityInfo` проверка `unit.moves <= 0` пропускает `retire`. В `costText`
+  показывается предпросмотр возврата (`→ 45 ⛓ 15 🌿 20 🔬`).
+- `SF.RETRAIN` (config.js): `from` — боевые (`trooper/mech/titan/drone/raider`),
+  `targets` — специалисты (`worker/scout/engineer/medic`), `fee: 0.4` (доля цены цели).
+  `SF.state.retrainTargets(state, unit)` отдаёт варианты с `off/why` (эпоха, ресурсы,
+  уже действовал), `retrainUnit` меняет тип, ставит HP/atk цели, `moves = 0`.
+  Эпоха считается от `devScore`, а не от `state.era` — тесты поднимают колонию, не поле.
+- UI: блок «ПЕРЕПОДГОТОВКА» в панели юнита (`data-retrain` → `SF.game.retrain(type)`),
+  демобилизация приходит обычной кнопкой `data-ability="retire"`. После демобилизации
+  `game.unit = null`, панель закрывается, 3D пересобирается.
+- Советник: правило «после победы» стоит **первым** в `SF.advisor.next` — иначе его
+  перебивают советы про колонию и воду. `SF.state.planetCleared(state)` = все
+  `state.factions` повержены. Клик по подсказке выбирает первого бойца.
+- `js/campaign.js` — журнал экспедиции в `galaxy.journal[planetId]`
+  (`name/goals/cleared/retired/turns`), значения только растут (`record` идемпотентен).
+  Бонус к старту миссии: `1 + 0.01 * целей` (максимум +20%), применяется в
+  `startMission` (`applyBonus`), множитель виден как `state.campaignMult`.
+  Модалка `#journalModal` + кнопка `#btnJournal` на экране галактики.
+- Тест: `audit/v312.cjs` (32 проверки) — возврат по HP, кнопка и предпросмотр,
+  демобилизация без ходов, четыре варианта переподготовки, цена и статы, эпоха/ресурсы
+  как блокеры, советник после победы, журнал и бонус, кнопка на экране галактики.
+
 ## Шейдерная погода и аудио-шины (3.11)
 
 - `js/render3d.js` → `buildWeather()`: погода рисуется `THREE.ShaderMaterial` на

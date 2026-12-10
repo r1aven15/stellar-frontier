@@ -1553,6 +1553,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 }
 .modal-x:hover { background: rgba(255, 106, 106, .18); color: #fff; }
 
+.journal-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.journal-sum span {
+  padding: 6px 10px; border-radius: 10px; font-size: 12px;
+  background: rgba(90, 200, 255, .08); border: 1px solid rgba(90, 200, 255, .18);
+  color: var(--text-dim);
+}
+.journal-sum b { color: var(--text); }
+
 .sgoal-row {
   display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin-bottom: 8px;
   border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07);

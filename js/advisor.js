@@ -9,7 +9,13 @@
 
   const SF = root.SF;
 
-  const ICON = { colony: '🏠', water: '💧', build: '🔧', scout: '🔭', move: '🛰', turn: '⏭', era: '🕰' };
+  const ICON = { colony: '🏠', water: '💧', build: '🔧', scout: '🔭', move: '🛰', turn: '⏭', era: '🕰', retire: '💰' };
+
+  /** Боевые юниты игрока — те, кого можно демобилизовать или переобучить. */
+  function soldiers(state) {
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    return (state.units || []).filter((u) => u.alive !== false && from.indexOf(u.type) >= 0);
+  }
 
   function has(state, type) {
     return (state.units || []).some((u) => u.type === type && u.alive !== false);
@@ -40,6 +46,13 @@
     const need = SF.state.waterNeed(state);
     const cap = SF.state.waterCap(state);
     const water = state.water || 0;
+
+    // Победа: армия больше не нужна — её можно обменять на развитие.
+    const army = soldiers(state);
+    if (army.length && SF.state.planetCleared && SF.state.planetCleared(state)) {
+      return { icon: ICON.retire, text: 'Соперники повержены: демобилизуйте ' + army.length +
+        ' боевых или переобучите их в специалистов', kind: 'retire' };
+    }
 
     if (!state.colony) {
       const c = SF.state.canColonize(state);
@@ -83,6 +96,11 @@
   function act(state, sug) {
     if (!sug) return;
     if (sug.kind === 'turn' && SF.game && SF.game.endTurn) { SF.game.endTurn(); return; }
+    if (sug.kind === 'retire') {
+      const u = soldiers(state)[0];
+      if (u && SF.game.selectUnit) SF.game.selectUnit(u);
+      return;
+    }
     if (sug.kind === 'colony' || sug.kind === 'pump' || sug.kind === 'terraform' ||
         sug.kind === 'worker' || sug.kind === 'farm' || sug.kind === 'scout') {
       const t = state.colony || SF.state.tileAt(state, state.ship.col, state.ship.row);

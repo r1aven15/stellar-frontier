@@ -482,7 +482,16 @@
     study:   { icon: '📘', name: 'Анализ', hint: '+5 🔬 сразу' },
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
     fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
-    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' }
+    melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' },
+    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' }
+  };
+
+  /* Переподготовка: боевой юнит после победы не пропадает, а становится
+     специалистом за долю цены. fee — доля стоимости цели. */
+  const RETRAIN = {
+    from: ['trooper', 'mech', 'titan', 'drone', 'raider'],
+    targets: ['worker', 'scout', 'engineer', 'medic'],
+    fee: 0.4
   };
 
   const UNIT_ACTIONS = {
@@ -506,6 +515,7 @@
   SF.IMPROVE_MAX_LEVEL = IMPROVE_MAX_LEVEL;
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
+  SF.RETRAIN = RETRAIN;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
