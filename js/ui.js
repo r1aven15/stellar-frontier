@@ -193,6 +193,20 @@
     const prog = $('galaxyProgress');
     if (prog) prog.innerHTML = '<b>' + done + '</b> / ' + SF.PLANETS.length + ' планет колонизировано';
 
+    const gC = $('galaxyCouncil');
+    if (gC && SF.council) {
+      const c = SF.council.ensure(g);
+      gC.textContent = '🏛 ' + c.rep + ' · ' + SF.council.rankLabel(c.rep) + (c.sanctions > 0 ? ' ⛔' : '');
+      gC.title = 'Совет: ' + (c.task ? 'задание «' + SF.council.taskText(c.task) + '» до хода ' + c.task.deadline : 'заданий нет');
+    }
+    const gR = $('galaxyRoster');
+    if (gR) {
+      const roster = g.roster || [];
+      gR.style.display = roster.length ? '' : 'none';
+      gR.textContent = '🚀 ' + roster.length + '/' + ((SF.ROSTER && SF.ROSTER.cap) || 4) + ' · ' +
+        roster.map((r) => (SF.UNITS[r.type] || {}).icon || '?').join(' ');
+      gR.title = 'Ветераны высадятся на следующей планете';
+    }
     const ship = $('galaxyShip');
     if (ship) {
       const sh = g.ship || { engine: 0, magnet: 0, cargo: 0, shield: 0 };
@@ -353,6 +367,55 @@
     $('journalClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
   }
 
+  function showCouncil(state) {
+    const modal = $('councilModal');
+    if (!modal || !SF.council) return;
+    const g = state.galaxy || (SF.game.state && SF.game.state.galaxy);
+    const c = SF.council.ensure(g);
+    const C = SF.COUNCIL;
+    const rep = c.rep;
+    const task = c.task;
+    const prog = task ? SF.council.progress(state, task) : 0;
+    const left = task ? Math.max(0, task.deadline - (state.turn || 1)) : 0;
+    const hist = (c.history || []).map((h) => `<div class="sgoal-desc">${h.ok ? '✅' : '⚠️'} ход ${h.turn}: ${h.text}</div>`).join('');
+    const taskHtml = task ? `<div class="sgoal-row">
+        <i>${task.icon}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${SF.council.taskText(task)}<span>${Math.min(prog, task.need)}/${task.need}</span></div>
+          <div class="sgoal-desc">Дедлайн: ход ${task.deadline} · осталось ${left} х.</div>
+          <div class="sgoal-bar"><b style="width:${Math.round(Math.min(1, prog / task.need) * 100)}%"></b></div>
+        </div>
+        <small class="sgoal-reward">+${C.rewardGems[0]}–${C.rewardGems[1]} 💎</small>
+      </div>
+      ${task.kind === 'deliver' ? `<button class="act ${prog >= task.need ? '' : 'off'}" id="councilDeliver">
+        <span class="act-i">📦</span><span class="act-n">Отправить поставку</span>
+        <span class="act-c">${task.need} ${task.icon}</span></button>` : ''}`
+      : `<p class="modal-sub">Совет пока не дал задания. Новые запросы приходят каждые ${C.taskEvery} ходов.</p>`;
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>🏛 ГАЛАКТИЧЕСКИЙ СОВЕТ</h3><button class="modal-x" id="councilClose">✕</button></div>
+      <p class="modal-sub">Совет даёт задания, платит кристаллами и следит за агрессией.
+        Провал задания — санкции: обмен дороже на ${Math.round((C.sanctionPrice - 1) * 100)}%.</p>
+      <div class="journal-sum">
+        <span>🏛 репутация: <b>${rep}</b> / 100</span>
+        <span>статус: <b>${SF.council.rankLabel(rep)}</b></span>
+        <span>✅ выполнено: <b>${c.done}</b></span>
+        <span>⚠️ провалено: <b>${c.failed}</b></span>
+        ${c.sanctions > 0 ? `<span style="color:#ff9a9a">⛔ санкции: <b>${c.sanctions}</b> х.</span>` : ''}
+      </div>
+      ${taskHtml}
+      ${hist ? `<div class="tp-sec">ЖУРНАЛ СОВЕТА</div>${hist}` : ''}
+    </div>`;
+    modal.classList.add('on');
+    $('councilClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+    const dl = $('councilDeliver');
+    if (dl) dl.onclick = () => {
+      const r = SF.council.deliver(state);
+      SF.ui.toast(r.message, r.ok ? 'ok' : 'warn');
+      if (r.ok) { SF.game.audio.upgrade(); SF.ui.syncMission(state); }
+      showCouncil(state);
+    };
+  }
+
   function syncMission(state) {
     if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
@@ -360,6 +423,18 @@
     $('hudMetal').textContent = Math.round(state.res.metal);
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
+    const cEl = $('hudCouncil');
+    if (cEl && SF.council && state.galaxy) {
+      const c = SF.council.ensure(state.galaxy);
+      cEl.textContent = String(c.rep);
+      const cb = $('hudCouncilBtn');
+      if (cb) {
+        cb.classList.toggle('warn', c.rep < SF.COUNCIL.hostileRep || c.sanctions > 0);
+        cb.title = 'Совет: ' + SF.council.rankLabel(c.rep) + ' · репутация ' + c.rep +
+          (c.sanctions > 0 ? ' · санкции ' + c.sanctions + ' х.' : '') +
+          (c.task ? ' · задание: ' + SF.council.taskText(c.task) : '');
+      }
+    }
     const wEl = $('hudWater');
     if (wEl) {
       const w = Math.round(state.water || 0);
@@ -611,6 +686,7 @@
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
+      ${isColonyTile ? armyHtml(state) : ''}
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
@@ -838,6 +914,15 @@
     bindPanelToggle(rp);
 
     $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
+    const raBtn = $('btnRetireAll');
+    if (raBtn) raBtn.onclick = () => {
+      if (raBtn.classList.contains('off')) { SF.ui.toast('Свободных бойцов нет', 'warn'); SF.game.audio.error(); return; }
+      const r = SF.game.retireAll();
+      if (!r) return;
+      SF.game.audio.pickup();
+      SF.ui.toast('💰 Армия свёрнута: ' + r.count + ' юнит(ов) · ' + SF.state.resText(r.gain), 'ok');
+      showTilePanel(state, tile);
+    };
     rp.querySelectorAll('[data-focus]').forEach((el) => {
       el.onclick = () => SF.game.setOutpostFocus(o, el.getAttribute('data-focus'));
     });
@@ -847,6 +932,32 @@
         SF.game.hireUnitAt(o, el.getAttribute('data-op-hire'));
       };
     });
+  }
+
+  /** Армия колонии: гарнизон, орбитальный ангар, массовая демобилизация. */
+  function armyHtml(state) {
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    const soldiers = (state.units || []).filter((u) => u.alive !== false
+      && (!u.owner || u.owner === 'player') && from.indexOf(u.type) >= 0);
+    const free = soldiers.filter((u) => !u.garrison);
+    const garr = soldiers.length - free.length;
+    const roster = (state.galaxy && state.galaxy.roster) || [];
+    const cap = (SF.ROSTER && SF.ROSTER.cap) || 4;
+    const refund = free.reduce((acc, u) => {
+      const v = SF.state.retireValue(state, u);
+      ['metal', 'bio', 'sci'].forEach((r) => { acc[r] += v[r] || 0; });
+      return acc;
+    }, { metal: 0, bio: 0, sci: 0 });
+    return `<div class="tp-sec">АРМИЯ КОЛОНИИ</div>
+      <div class="tp-work">🛡 Гарнизон: <b>${garr}</b> · 🚀 Ангар: <b>${roster.length}/${cap}</b>
+        ${roster.length ? '· ' + roster.map((r) => (SF.UNITS[r.type] || {}).icon || '?').join(' ') : ''}</div>
+      <div class="acts">
+        <button class="act ${free.length ? '' : 'off'}" id="btnRetireAll" title="Демобилизовать всех боевых, кроме гарнизона">
+          <span class="act-i">💰</span><span class="act-n">Свернуть армию</span>
+          <span class="act-c">${free.length ? free.length + ' шт · ' + SF.state.resText(refund) : 'нет свободных'}</span></button>
+      </div>
+      <div class="tp-hint">Гарнизон не тратит ходы и добавляет +${(SF.GARRISON && SF.GARRISON.def) || 6} к обороне колонии.
+        Ветеранов с космодрома можно поднять на орбиту и высадить на следующей планете.</div>`;
   }
 
   function showUnitPanel(state, unit) {
@@ -935,6 +1046,8 @@
     }
 
     const others = SF.state.unitAbilities(state, unit);
+    const fromMil = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    if (fromMil.indexOf(unit.type) >= 0) others.push(SF.state.abilityInfo(state, unit, 'contract'));
     if (others.length) {
       body += `<div class="tp-sec">ДЕЙСТВИЯ</div>
         <div class="acts">${others.map((a) => `
@@ -959,6 +1072,18 @@
       hpBlock = `<div class="tp-hpbar"><span>${unit.hp}/${unit.maxHp} ❤${unit.atk ? ' · ⚔' + unit.atk : ''}</span>
         <div class="op-bar"><i style="width:${pct}%"></i></div></div>`;
     }
+    const RANKS = SF.RANKS || [];
+    const rank = SF.state.rankOf ? SF.state.rankOf(unit) : RANKS[0];
+    if (rank && rank.xp > 0) {
+      const nextRank = RANKS.filter((r) => r.xp > rank.xp)[0];
+      const cur = unit.xp || 0;
+      const span = nextRank ? nextRank.xp - rank.xp : 1;
+      const done = nextRank ? Math.round(((cur - rank.xp) / span) * 100) : 100;
+      hpBlock += `<div class="tp-rank">🎖 <b>${rank.name}</b> ${rank.stars}
+        <small>${cur} опыта${nextRank ? ' · до «' + nextRank.name + '» ' + (nextRank.xp - cur) : ' · максимум'}</small>
+        <div class="op-bar"><i style="width:${done}%"></i></div></div>`;
+    }
+    if (unit.garrison) hpBlock += `<div class="tp-rank">🛡 <b>Гарнизон</b><small>оборона колонии +${(SF.GARRISON && SF.GARRISON.def) || 6}</small></div>`;
 
     body += `<div class="tp-hint">${U.desc || ''}</div>`;
 
@@ -1283,7 +1408,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.12';
+  const VERSION = '3.13';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1481,6 +1606,8 @@
     if (eraBtn) eraBtn.onclick = () => { SF.game.audio.click(); showEra(SF.game.state); };
     const menuBtn = $('btnMenu');
     if (menuBtn) menuBtn.onclick = () => { SF.game.audio.click(); showMenu(SF.game.state); };
+    const councilBtn = $('hudCouncilBtn');
+    if (councilBtn) councilBtn.onclick = () => { SF.game.audio.click(); showCouncil(SF.game.state); };
     const goalsBtn = $('hudGoalsBtn');
     if (goalsBtn) goalsBtn.onclick = () => { SF.game.audio.click(); showGoals(SF.game.state); };
     const advChip = $('advisorChip');
@@ -1555,7 +1682,7 @@
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals, showJournal,
+    showGoals, showJournal, showCouncil,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

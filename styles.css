@@ -1553,6 +1553,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 }
 .modal-x:hover { background: rgba(255, 106, 106, .18); color: #fff; }
 
+.tp-rank {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  margin: 4px 0 2px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(255, 212, 121, .08); border: 1px solid rgba(255, 212, 121, .2);
+  font-size: 12px; color: #ffe6b0;
+}
+.tp-rank small { color: var(--text-dim); font-size: 11px; }
+.tp-rank .op-bar { flex: 1 0 100%; }
+#hudCouncilBtn.warn { border-color: rgba(255, 120, 120, .5); }
+#hudCouncilBtn.warn span { color: #ff9a9a; }
+
 .journal-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .journal-sum span {
   padding: 6px 10px; border-radius: 10px; font-size: 12px;

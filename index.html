@@ -25,6 +25,8 @@
             <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
             <span id="galaxyShip" class="progress-pill ship">💎 0 · 🚀 ур. 0</span>
             <span id="galaxyReserve" class="progress-pill reserve" style="display:none"></span>
+            <span id="galaxyCouncil" class="progress-pill" title="Репутация в галактическом совете"></span>
+            <span id="galaxyRoster" class="progress-pill" title="Ветераны в орбитальном ангаре" style="display:none"></span>
             <span id="galaxyFaction" class="progress-pill faction" title="Ваша фракция"></span>
             <span id="galaxyDiff" class="progress-pill diff" title="Уровень сложности"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
@@ -50,6 +52,8 @@
           <div class="res" id="hudWaterWrap" title="Вода: полив ферм и гидропоники"><i>💧</i><span id="hudWater">0</span><small>вода</small></div>
           <button class="res res-btn" id="hudGoalsBtn" title="Цели партии">
             <i>🎯</i><span id="hudGoals">0/3</span><small>цели</small></button>
+          <button class="res res-btn" id="hudCouncilBtn" title="Галактический совет: задания и репутация">
+            <i>🏛</i><span id="hudCouncil">50</span><small>совет</small></button>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
           <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
@@ -120,6 +124,7 @@
   <div id="eraModal" class="modal"></div>
   <div id="goalsModal" class="modal"></div>
   <div id="journalModal" class="modal"></div>
+  <div id="councilModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -139,6 +144,7 @@
 <script src="js/advisor.js"></script>
 <script src="js/goals.js"></script>
   <script src="js/campaign.js"></script>
+  <script src="js/council.js"></script>
 <script src="js/tutorial.js"></script>
 <script src="js/hex.js"></script>
 <script src="js/state.js"></script>

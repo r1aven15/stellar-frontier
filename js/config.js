@@ -483,7 +483,46 @@
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
     fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
     melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' },
-    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' }
+    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' },
+    garrison: { icon: '🛡', name: 'В гарнизон', hint: 'Закрепить юнит в колонии: +оборона, ходы не тратятся' },
+    contract: { icon: '🤝', name: 'Контракт', hint: 'Продать юнит дружественной фракции за кристаллы' }
+  };
+
+  /* Звания ветеранов: опыт за бои, прибавка к атаке и прочности. */
+  const RANKS = [
+    { xp: 0,  name: '',        stars: '',    atk: 0, hp: 0 },
+    { xp: 20, name: 'Ветеран', stars: '★',   atk: 1, hp: 2 },
+    { xp: 50, name: 'Гвардия', stars: '★★',  atk: 2, hp: 5 },
+    { xp: 90, name: 'Легенда', stars: '★★★', atk: 3, hp: 9 }
+  ];
+
+  /* Трофеи: что остаётся на поле боя после победы. */
+  const TROPHY = {
+    unit:   { metal: 6,  bio: 2 },
+    colony: { metal: 25, sci: 8 }
+  };
+
+  /* Гарнизон: сколько обороны даёт один закреплённый юнит. */
+  const GARRISON = { def: 6 };
+
+  /* Орбитальный ангар: сколько ветеранов можно увезти на следующую планету. */
+  const ROSTER = { cap: 4 };
+
+  /* Галактический совет: задания, репутация, санкции. */
+  const COUNCIL = {
+    startRep: 50,          // стартовая репутация
+    taskEvery: 6,          // новый запрос не чаще, чем раз в N ходов
+    deadline: 10,          // ходов на выполнение
+    rewardGems: [6, 14],   // кристаллы за выполнение
+    rewardRep: 8,
+    failRep: 8,
+    sanctionTurns: 6,      // сколько ходов действуют санкции
+    sanctionPrice: 1.25,   // наценка на торговлю под санкциями
+    allyRep: 75,           // «патрон»: +1 💎 за ход
+    hostileRep: 22,        // ниже этого совет шлёт флот
+    fleetEvery: 6,         // как часто приходит флот совета
+    attackNeutralRep: 6,   // удар по нейтралу
+    attackCouncilRep: 14   // удар по члену совета
   };
 
   /* Переподготовка: боевой юнит после победы не пропадает, а становится
@@ -504,10 +543,10 @@
     medic: ['heal'],
     savant: ['study'],
     gardener: ['green'],
-    trooper: ['attack', 'fortify'],
-    mech: ['attack', 'fortify'],
-    titan: ['attack', 'fortify'],
-    raider: ['attack', 'fortify']
+    trooper: ['attack', 'fortify', 'garrison'],
+    mech: ['attack', 'fortify', 'garrison'],
+    titan: ['attack', 'fortify', 'garrison'],
+    raider: ['attack', 'fortify', 'garrison']
   };
 
   SF.UNITS = UNITS;
@@ -516,6 +555,11 @@
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.RETRAIN = RETRAIN;
+  SF.RANKS = RANKS;
+  SF.TROPHY = TROPHY;
+  SF.GARRISON = GARRISON;
+  SF.ROSTER = ROSTER;
+  SF.COUNCIL = COUNCIL;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
