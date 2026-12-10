@@ -1,3 +1,16 @@
+## Ссылки и деплой (добавлять в каждый ответ пользователю)
+
+- **Игра (живая):** https://r1aven15.github.io/stellar-frontier/ — GitHub Pages, ветка `main`, корень.
+- **Одиночный файл:** https://r1aven15.github.io/stellar-frontier/game.html (офлайн-запуск, 1.3 МБ).
+- **APK:** https://github.com/r1aven15/stellar-frontier/blob/main/StellarFrontier-3.4.apk — внутри
+  `assets/game.html` (сборка 3.4). Пересборка нужна при каждой смене версии: в контейнере нет
+  JDK/Android SDK, подпись `STELLAR` — чужая, новая подпись требует переустановки приложения.
+- **Предпросмотр до merge:** `cd audit/site && python3 -m http.server 12000`, ссылка вида
+  `https://work-1-<id>.prod-runtime.all-hands.dev/` (порт 12000). Публичный URL отдаёт файлы
+  из рабочей папки, поэтому проверяйте версию через `curl .../js/ui.js | grep VERSION`.
+- Pages собирается только из `main`: пока PR не влит, живая ссылка показывает предыдущую версию.
+  Поэтому в ответе всегда пишите обе — живую и предпросмотр — и явно указывайте версии.
+
 ## Уровни построек (не ломать)
 
 - `SF.IMPROVEMENTS[key].up` — массив уровней 2..3 (`{name, icon, cost, turns, yield, desc}`); уровень 1 берётся из корня объекта.
