@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.12">
+<meta name="game-version" content="3.13">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1562,6 +1562,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 }
 .modal-x:hover { background: rgba(255, 106, 106, .18); color: #fff; }
 
+.tp-rank {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  margin: 4px 0 2px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(255, 212, 121, .08); border: 1px solid rgba(255, 212, 121, .2);
+  font-size: 12px; color: #ffe6b0;
+}
+.tp-rank small { color: var(--text-dim); font-size: 11px; }
+.tp-rank .op-bar { flex: 1 0 100%; }
+#hudCouncilBtn.warn { border-color: rgba(255, 120, 120, .5); }
+#hudCouncilBtn.warn span { color: #ff9a9a; }
+
 .journal-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .journal-sum span {
   padding: 6px 10px; border-radius: 10px; font-size: 12px;
@@ -1613,6 +1624,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
             <span id="galaxyProgress" class="progress-pill">0 / 6 планет</span>
             <span id="galaxyShip" class="progress-pill ship">💎 0 · 🚀 ур. 0</span>
             <span id="galaxyReserve" class="progress-pill reserve" style="display:none"></span>
+            <span id="galaxyCouncil" class="progress-pill" title="Репутация в галактическом совете"></span>
+            <span id="galaxyRoster" class="progress-pill" title="Ветераны в орбитальном ангаре" style="display:none"></span>
             <span id="galaxyFaction" class="progress-pill faction" title="Ваша фракция"></span>
             <span id="galaxyDiff" class="progress-pill diff" title="Уровень сложности"></span>
             <button id="btnContinue" class="btn-ghost" style="display:none">▶ Продолжить миссию</button>
@@ -1638,6 +1651,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <div class="res" id="hudWaterWrap" title="Вода: полив ферм и гидропоники"><i>💧</i><span id="hudWater">0</span><small>вода</small></div>
           <button class="res res-btn" id="hudGoalsBtn" title="Цели партии">
             <i>🎯</i><span id="hudGoals">0/3</span><small>цели</small></button>
+          <button class="res res-btn" id="hudCouncilBtn" title="Галактический совет: задания и репутация">
+            <i>🏛</i><span id="hudCouncil">50</span><small>совет</small></button>
           <div class="res" id="hudFog" style="display:none"><i>🌫</i><span id="hudFogVal">0%</span><small>разведано</small></div>
           <div class="res admin" id="hudAdmin" style="display:none"><i>🛠</i><span>ADMIN</span><small>тест</small></div>
         </div>
@@ -1708,6 +1723,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   <div id="eraModal" class="modal"></div>
   <div id="goalsModal" class="modal"></div>
   <div id="journalModal" class="modal"></div>
+  <div id="councilModal" class="modal"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -3130,7 +3146,46 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     green:   { icon: '🌱', name: 'Озеленить', hint: 'Гекс становится биомом' },
     fortify: { icon: '🛡', name: 'Окопаться', hint: 'Лечит юнита, следующий удар ×1.5' },
     melt:    { icon: '🧊', name: 'Растопить лёд', hint: 'Лёд → проталина, +8 💧 в запас' },
-    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' }
+    retire:  { icon: '💰', name: 'Демобилизовать', hint: 'Распустить юнит: вернёт половину стоимости' },
+    garrison: { icon: '🛡', name: 'В гарнизон', hint: 'Закрепить юнит в колонии: +оборона, ходы не тратятся' },
+    contract: { icon: '🤝', name: 'Контракт', hint: 'Продать юнит дружественной фракции за кристаллы' }
+  };
+
+  /* Звания ветеранов: опыт за бои, прибавка к атаке и прочности. */
+  const RANKS = [
+    { xp: 0,  name: '',        stars: '',    atk: 0, hp: 0 },
+    { xp: 20, name: 'Ветеран', stars: '★',   atk: 1, hp: 2 },
+    { xp: 50, name: 'Гвардия', stars: '★★',  atk: 2, hp: 5 },
+    { xp: 90, name: 'Легенда', stars: '★★★', atk: 3, hp: 9 }
+  ];
+
+  /* Трофеи: что остаётся на поле боя после победы. */
+  const TROPHY = {
+    unit:   { metal: 6,  bio: 2 },
+    colony: { metal: 25, sci: 8 }
+  };
+
+  /* Гарнизон: сколько обороны даёт один закреплённый юнит. */
+  const GARRISON = { def: 6 };
+
+  /* Орбитальный ангар: сколько ветеранов можно увезти на следующую планету. */
+  const ROSTER = { cap: 4 };
+
+  /* Галактический совет: задания, репутация, санкции. */
+  const COUNCIL = {
+    startRep: 50,          // стартовая репутация
+    taskEvery: 6,          // новый запрос не чаще, чем раз в N ходов
+    deadline: 10,          // ходов на выполнение
+    rewardGems: [6, 14],   // кристаллы за выполнение
+    rewardRep: 8,
+    failRep: 8,
+    sanctionTurns: 6,      // сколько ходов действуют санкции
+    sanctionPrice: 1.25,   // наценка на торговлю под санкциями
+    allyRep: 75,           // «патрон»: +1 💎 за ход
+    hostileRep: 22,        // ниже этого совет шлёт флот
+    fleetEvery: 6,         // как часто приходит флот совета
+    attackNeutralRep: 6,   // удар по нейтралу
+    attackCouncilRep: 14   // удар по члену совета
   };
 
   /* Переподготовка: боевой юнит после победы не пропадает, а становится
@@ -3151,10 +3206,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     medic: ['heal'],
     savant: ['study'],
     gardener: ['green'],
-    trooper: ['attack', 'fortify'],
-    mech: ['attack', 'fortify'],
-    titan: ['attack', 'fortify'],
-    raider: ['attack', 'fortify']
+    trooper: ['attack', 'fortify', 'garrison'],
+    mech: ['attack', 'fortify', 'garrison'],
+    titan: ['attack', 'fortify', 'garrison'],
+    raider: ['attack', 'fortify', 'garrison']
   };
 
   SF.UNITS = UNITS;
@@ -3163,6 +3218,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.ABILITIES = ABILITIES;
   SF.UNIT_ACTIONS = UNIT_ACTIONS;
   SF.RETRAIN = RETRAIN;
+  SF.RANKS = RANKS;
+  SF.TROPHY = TROPHY;
+  SF.GARRISON = GARRISON;
+  SF.ROSTER = ROSTER;
+  SF.COUNCIL = COUNCIL;
   SF.COLONY_LEVELS = COLONY_LEVELS;
   SF.DIPLOMACY = DIPLOMACY;
   SF.TECHS = TECHS;
@@ -3944,6 +4004,218 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   SF.campaign = { MAX_BONUS, PER_GOAL, ensure, entry, record, noteRetire, totals, bonus, applyBonus };
+})(window);
+
+</script>
+  <script>
+/* ============================================================
+   Stellar Frontier: Exodus — Галактический совет
+   Над колониями стоит Совет: он даёт задания с дедлайном, платит
+   кристаллами и репутацией, а за провалы и агрессию вводит санкции
+   и присылает флот. Репутация живёт в galaxy.council, поэтому
+   переезжает с планеты на планету вместе с кораблём.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+
+  const C = () => SF.COUNCIL || {};
+  const BUILDINGS = ['farm', 'mine', 'lab', 'pump'];
+
+  function ensure(galaxy) {
+    if (!galaxy) return null;
+    if (!galaxy.council) {
+      galaxy.council = {
+        rep: C().startRep || 50,
+        task: null,
+        lastTurn: 0,
+        sanctions: 0,
+        done: 0,
+        failed: 0,
+        history: []
+      };
+    }
+    return galaxy.council;
+  }
+
+  function rep(galaxy) {
+    const c = ensure(galaxy);
+    return c ? c.rep : 0;
+  }
+
+  function rankLabel(v) {
+    if (v >= C().allyRep) return 'Патрон';
+    if (v >= 55) return 'Союзник';
+    if (v >= 35) return 'Наблюдатель';
+    if (v >= C().hostileRep) return 'Под надзором';
+    return 'Вне закона';
+  }
+
+  function priceMul(state) {
+    const c = ensure(state && state.galaxy);
+    return c && c.sanctions > 0 ? C().sanctionPrice || 1 : 1;
+  }
+
+  function pick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function buildingName(id) {
+    const B = (SF.BUILDINGS && SF.BUILDINGS[id]) || {};
+    return B.name || id;
+  }
+
+  /** Задание совета: поставка, стройка, зачистка планеты или цели партии. */
+  function makeTask(state) {
+    const c = ensure(state.galaxy);
+    const turn = state.turn || 1;
+    const kinds = [
+      () => ({ kind: 'deliver', res: 'metal', need: 40 + Math.round(turn * 1.5), icon: '⛓' }),
+      () => ({ kind: 'deliver', res: 'bio', need: 30 + turn, icon: '🌿' }),
+      () => ({ kind: 'deliver', res: 'sci', need: 18 + Math.round(turn / 2), icon: '🔬' })
+    ];
+    // Стройка и цели имеют смысл только когда есть колония и незакрытые цели.
+    if (state.colony) {
+      kinds.push(() => {
+        const b = pick(BUILDINGS);
+        return { kind: 'build', building: b, need: 2, icon: '🏗',
+          base: (state.colony && state.colony.buildings[b]) || 0 };
+      });
+    }
+    const alive = (state.factions || []).filter((f) => !f.defeated).length;
+    if (alive > 0) kinds.push(() => ({ kind: 'clear', need: alive, icon: '⚔' }));
+    if (SF.goals && SF.goals.count(state) < 3) {
+      kinds.push(() => ({ kind: 'goals', need: 2, icon: '🎯', base: SF.goals.count(state) }));
+    }
+    const t = pick(kinds)();
+    t.turn = turn;
+    t.deadline = turn + (C().deadline || 10);
+    t.done = false;
+    t.text = taskText(t);
+    c.task = t;
+    c.lastTurn = turn;
+    return t;
+  }
+
+  function taskText(t) {
+    if (t.kind === 'deliver') return 'Поставка на склад Совета: ' + t.need + ' ' + t.icon;
+    if (t.kind === 'build') return 'Построить ' + t.need + ' × ' + buildingName(t.building);
+    if (t.kind === 'clear') return 'Зачистить планету от соперников';
+    if (t.kind === 'goals') return 'Закрыть ' + t.need + ' цели партии';
+    return 'Задание';
+  }
+
+  /** Сколько уже сделано по заданию (для поставки — сколько лежит на складе). */
+  function progress(state, t) {
+    if (!t) return 0;
+    if (t.kind === 'deliver') return Math.min(state.res[t.res] || 0, t.need);
+    if (t.kind === 'build') {
+      const have = (state.colony && state.colony.buildings[t.building]) || 0;
+      return Math.max(0, have - (t.base || 0));
+    }
+    if (t.kind === 'clear') return (state.factions || []).filter((f) => f.defeated).length;
+    if (t.kind === 'goals') return Math.max(0, (SF.goals ? SF.goals.count(state) : 0) - (t.base || 0));
+    return 0;
+  }
+
+  function complete(state, t) {
+    const g = state.galaxy;
+    const c = ensure(g);
+    if (!c || !t) return null;
+    if (t.kind === 'deliver') {
+      if ((state.res[t.res] || 0) < t.need) return { ok: false, message: 'На складе не хватает ' + t.icon };
+      state.res[t.res] -= t.need;
+    }
+    const R = C().rewardGems || [6, 14];
+    const gems = R[0] + Math.floor(Math.random() * (R[1] - R[0] + 1));
+    g.crystals = (g.crystals || 0) + gems;
+    c.rep = Math.min(100, c.rep + (C().rewardRep || 8));
+    c.done += 1;
+    c.history.unshift({ turn: state.turn, ok: true, text: t.text });
+    c.history = c.history.slice(0, 8);
+    c.task = null;
+    if (SF.state && SF.state.log) SF.state.log(state, '🏛 Совет доволен: +' + gems + ' 💎, репутация ' + c.rep);
+    return { ok: true, message: '🏛 Совет доволен: +' + gems + ' 💎', gems };
+  }
+
+  function fail(state, t) {
+    const c = ensure(state.galaxy);
+    if (!c || !t) return null;
+    c.rep = Math.max(0, c.rep - (C().failRep || 10));
+    c.sanctions = C().sanctionTurns || 8;
+    c.failed += 1;
+    c.history.unshift({ turn: state.turn, ok: false, text: t.text });
+    c.history = c.history.slice(0, 8);
+    c.task = null;
+    if (SF.state && SF.state.log) SF.state.log(state, '🏛 Совет ввёл санкции: обмен дороже ' + c.sanctions + ' ходов');
+    return { ok: false, message: '🏛 Провал задания: санкции на ' + c.sanctions + ' ходов' };
+  }
+
+  /** Совет реагирует на удар по нейтралу или по своему члену. */
+  function onAttack(state, faction, wasNeutral) {
+    const c = ensure(state && state.galaxy);
+    if (!c) return 0;
+    let delta = 0;
+    if (wasNeutral) delta += C().attackNeutralRep || 6;
+    if (faction && faction.council) delta += C().attackCouncilRep || 14;
+    if (!delta) return 0;
+    c.rep = Math.max(0, c.rep - delta);
+    if (SF.state && SF.state.log) SF.state.log(state, '🏛 Совет осудил агрессию: репутация −' + delta + ' (теперь ' + c.rep + ')');
+    return delta;
+  }
+
+  /** Ход совета: дедлайны, авто-выполнение, флот, патронаж. */
+  function onTurn(state) {
+    const g = state && state.galaxy;
+    if (!g) return null;
+    const c = ensure(g);
+    const out = [];
+    if (c.sanctions > 0) c.sanctions -= 1;
+
+    if (c.task) {
+      if (c.task.kind !== 'deliver' && progress(state, c.task) >= c.task.need) {
+        const r = complete(state, c.task);
+        if (r) out.push(r.message);
+      } else if ((state.turn || 1) > c.task.deadline) {
+        const r = fail(state, c.task);
+        if (r) out.push(r.message);
+      }
+    }
+
+    if (!c.task && (state.turn || 1) - (c.lastTurn || 0) >= (C().taskEvery || 6)) {
+      const t = makeTask(state);
+      out.push('🏛 Новое задание Совета: ' + t.text + ' (до хода ' + t.deadline + ')');
+    }
+
+    // Флот совета приходит к тем, кто совсем потерял доверие.
+    if (c.rep < (C().hostileRep || 22) && state.colony && !state.admin
+        && (state.turn || 1) > 15 && (state.turn || 1) % (C().fleetEvery || 6) === 0) {
+      const dmg = 10 + Math.round((C().hostileRep || 22) - c.rep);
+      state.colonyHp = Math.max(0, (state.colonyHp || 100) - dmg);
+      if (SF.state && SF.state.log) SF.state.log(state, '🚨 Флот Совета: −' + dmg + ' прочности колонии');
+      out.push('🚨 Флот Совета бьёт по колонии: −' + dmg);
+      if (state.colonyHp <= 0 && state.colony) {
+        state.colony = null;
+        state.colonyHp = 100;
+      }
+    }
+
+    // Патронаж: совет платит кристаллами за лояльность.
+    if (c.rep >= (C().allyRep || 75) && (state.turn || 1) % 2 === 0) {
+      g.crystals = (g.crystals || 0) + 1;
+    }
+    return out;
+  }
+
+  /** Отправить поставку по заданию (кнопка в модалке совета). */
+  function deliver(state) {
+    const c = ensure(state.galaxy);
+    if (!c || !c.task || c.task.kind !== 'deliver') return { ok: false, message: 'Сейчас нет поставки' };
+    return complete(state, c.task);
+  }
+
+  SF.council = { ensure, rep, rankLabel, priceMul, makeTask, taskText, progress, onTurn, onAttack, deliver, complete, fail };
 })(window);
 
 </script>
@@ -4955,7 +5227,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         relation: 40,
         hostile: false,
         pact: false,
-        defeated: false
+        defeated: false,
+        council: f.id === 'nova'   // «Нова» сидит в галактическом совете
       });
     }
 
@@ -5404,7 +5677,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     if (!t) off('нет гекса');
     // Демобилизация не требует хода: юнит всё равно уходит из партии.
-    if (unit.moves <= 0 && key !== 'retire') off('юнит уже действовал в этом ходу');
+    if (unit.moves <= 0 && key !== 'retire' && key !== 'garrison') off('юнит уже действовал в этом ходу');
     if (A.cost && !state.admin) {
       for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
     }
@@ -5444,6 +5717,23 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       out.gain = retireValue(state, unit);
       out.costText = '→ ' + resText(out.gain);
     }
+    if (key === 'garrison') {
+      if (unit.garrison) {
+        out.icon = '↩';
+        out.name = 'Снять с гарнизона';
+        out.hint = 'Вернуть юнит в строй';
+      } else if (!state.colony) {
+        off('нужна колония');
+      } else if (state.colony.col !== unit.col || state.colony.row !== unit.row) {
+        off('встать в гарнизон можно только в колонии');
+      }
+      out.costText = unit.garrison ? '' : '+' + ((SF.GARRISON && SF.GARRISON.def) || 6) + ' 🛡 оборона';
+    }
+    if (key === 'contract') {
+      const c = contractInfo(state, unit);
+      if (!c) off('нет дружественной фракции');
+      else out.costText = '→ ' + c.gems + ' 💎';
+    }
     return out;
   }
 
@@ -5458,6 +5748,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     };
 
     if (key === 'retire') return retireUnit(state, unit);
+    if (key === 'garrison') return toggleGarrison(state, unit);
+    if (key === 'contract') return sellContract(state, unit);
 
     if (key === 'turret') {
       pay();
@@ -5595,14 +5887,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       u.hp = (u.hp || 10) - dmg;
       if (u.hp <= 0) {
         killUnit(state, u);
-        log(state, `💀 Рейдер уничтожен (${unit.type})`);
+        const tr = grantTrophy(state, 'unit');
+        const up = addXp(state, unit, 10);
+        log(state, `💀 Рейдер уничтожен (${unit.type}) · трофеи: ${resText(tr)}`);
+        if (up) state.lastRankUp = up.name;
       } else {
         log(state, `⚔️ Рейдер ранен: −${dmg} (осталось ${u.hp})`);
       }
     } else if (target.kind === 'colony') {
       f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
       if (f.colony.hp <= 0) {
-        log(state, `💥 Колония «${f.short}» уничтожена!`);
+        const tr = grantTrophy(state, 'colony');
+        addXp(state, unit, 25);
+        log(state, `💥 Колония «${f.short}» уничтожена! Трофеи: ${resText(tr)}`);
         f.colony = null;
       } else {
         log(state, `⚔️ Удар по колонии «${f.short}»: −${dmg} (осталось ${f.colony.hp})`);
@@ -5616,6 +5913,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         log(state, `⚔️ Удар по кораблю «${f.short}»: −${dmg} (осталось ${f.ship.hp})`);
       }
     }
+
+    // Совет следит за агрессией: удар по нейтралу или члену совета бьёт по репутации.
+    if (SF.council) SF.council.onAttack(state, f, (f.relation || 40) >= 35);
 
     // Ответная реакция: отношения падают, фракция может объявить вражду.
     f.relation = Math.max(0, (f.relation || 40) - 35);
@@ -5660,7 +5960,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (!T) return null;
     const rel = Math.min(100, Math.max(0, f.relation || 40));
     const bonus = 0.85 + rel / 200;
-    const gain = Math.max(1, Math.round(T.amount * T.rate * bonus));
+    // Санкции совета: обмен идёт по худшему курсу.
+    const tariff = SF.council && SF.council.priceMul ? SF.council.priceMul(state) : 1;
+    const gain = Math.max(1, Math.round(T.amount * T.rate * bonus / tariff));
     return {
       key, from: T.from, to: T.to, amount: T.amount, gain,
       can: !f.hostile && (state.res[T.from] || 0) >= T.amount && (T.to !== 'crystals' || !!state.galaxy)
@@ -6050,7 +6352,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     });
 
     // 1e. Юниты восстанавливают очки движения.
-    (state.units || []).forEach((u) => { u.moves = u.maxMoves; });
+    (state.units || []).forEach((u) => { u.moves = u.garrison ? 0 : u.maxMoves; });
 
     // 2. Пассивные эффекты технологий.
     if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
@@ -6117,7 +6419,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / aggro)) !== 0) return;
       const fieldTurrets = (state.tiles || []).filter((t) => t.turret).length;
       const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6
-        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0);
+        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0)
+        + garrisonCount(state) * ((SF.GARRISON && SF.GARRISON.def) || 6);
       if (state.admin) return;
       const defTotal = def + (state.colony ? (state.colony.buildings.radar || 0) * 10 : 0);
       const dmg = Math.max(1, Math.round((CONFIG.DIPLOMACY.raidDamage - Math.floor(defTotal / 4)) * diffOf(state).raidMul));
@@ -6168,6 +6471,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       state.res.bio += 200;
       state.res.sci += 120;
       if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + 30;
+    }
+
+    // 4g. Галактический совет: дедлайны, задания, флот.
+    if (SF.council) {
+      const msgs = SF.council.onTurn(state) || [];
+      msgs.forEach((m) => log(state, m));
     }
 
     // 5. Случайное событие.
@@ -6292,6 +6601,119 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     } catch (e) { return null; }
   }
 
+  /* ================= ветераны, гарнизон, трофеи ================= */
+
+  /** Текущее звание юнита по опыту. */
+  function rankOf(unit) {
+    const R = SF.RANKS || [];
+    let r = R[0] || { xp: 0, name: '', stars: '', atk: 0, hp: 0 };
+    R.forEach((x) => { if ((unit.xp || 0) >= x.xp) r = x; });
+    return r;
+  }
+
+  /** Опыт за бой. При смене звания юнит получает прибавку к атаке и прочности. */
+  function addXp(state, unit, n) {
+    if (!unit || unit.alive === false || !n) return null;
+    const before = rankOf(unit);
+    unit.xp = (unit.xp || 0) + n;
+    const after = rankOf(unit);
+    if (after === before) return null;
+    unit.atk = (unit.atk || 0) + (after.atk - before.atk);
+    unit.maxHp = (unit.maxHp || 10) + (after.hp - before.hp);
+    unit.hp = unit.maxHp;
+    log(state, `🎖 ${(SF.UNITS[unit.type] || {}).name} — звание «${after.name}» (+${after.atk - before.atk} атаки, +${after.hp - before.hp} HP)`);
+    return after;
+  }
+
+  /** Трофеи с поверженной цели. */
+  function grantTrophy(state, kind) {
+    const g = (SF.TROPHY && SF.TROPHY[kind]) || {};
+    ['metal', 'bio', 'sci'].forEach((r) => { if (g[r]) state.res[r] = (state.res[r] || 0) + g[r]; });
+    return g;
+  }
+
+  function garrisonCount(state) {
+    return (state.units || []).filter((u) => u.alive !== false && u.garrison).length;
+  }
+
+  /** Поставить юнит в гарнизон колонии или снять его оттуда. */
+  function toggleGarrison(state, unit) {
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    if (unit.garrison) {
+      unit.garrison = false;
+      unit.moves = 0;
+      log(state, `↩ ${name} снят с гарнизона`);
+      return { ok: true, message: '↩ Гарнизон снят — юнит снова в строю' };
+    }
+    unit.garrison = true;
+    unit.moves = 0;
+    const def = (SF.GARRISON && SF.GARRISON.def) || 6;
+    log(state, `🛡 ${name} встал в гарнизон: +${def} к обороне колонии`);
+    return { ok: true, message: `🛡 Гарнизон: +${def} к обороне колонии` };
+  }
+
+  /** Кто купит юнита: невраждебная фракция с нормальными отношениями. */
+  function contractInfo(state, unit) {
+    const f = (state.factions || []).find((x) => !x.defeated && !x.hostile && (x.relation || 0) >= 30);
+    if (!f || !unit) return null;
+    const c = unitCost(state, unit.type);
+    const gems = Math.max(1, Math.floor(((c.metal || 0) + (c.bio || 0) + (c.sci || 0)) / 12));
+    return { faction: f, gems };
+  }
+
+  /** Продать юнит по контракту: кристаллы на корабль, отношения растут. */
+  function sellContract(state, unit) {
+    const info = contractInfo(state, unit);
+    if (!info) return { ok: false, message: 'Нет фракции, готовой купить юнита' };
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + info.gems;
+    info.faction.relation = Math.min(100, (info.faction.relation || 40) + 6);
+    killUnit(state, unit);
+    log(state, `🤝 ${name} продан «${info.faction.short}» за ${info.gems} 💎`);
+    return { ok: true, message: `🤝 +${info.gems} 💎`, gems: info.gems };
+  }
+
+  /* ================= орбитальный десант ================= */
+
+  /** Отправить юнит в орбитальный ангар: он полетит на следующую планету. */
+  function sendToOrbit(state, unit) {
+    const g = state.galaxy;
+    if (!g) return { ok: false, message: 'Орбита доступна только в миссии' };
+    if (!(state.colony && state.colony.buildings.spaceport)) {
+      return { ok: false, message: 'Нужен космодром в колонии' };
+    }
+    const cap = (SF.ROSTER && SF.ROSTER.cap) || 4;
+    g.roster = g.roster || [];
+    if (g.roster.length >= cap) return { ok: false, message: 'Ангар полон: ' + cap + ' мест' };
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    g.roster.push({ type: unit.type, xp: unit.xp || 0, hp: unit.maxHp || unit.hp || 10 });
+    killUnit(state, unit);
+    log(state, '🚀 ' + name + ' поднят на орбиту и ждёт перелёта');
+    return { ok: true, message: '🚀 ' + name + ' в ангаре (' + g.roster.length + '/' + cap + ')' };
+  }
+
+  /** Высадить орбитальный десант у корабля на новой планете. */
+  function deployRoster(state) {
+    const g = state.galaxy;
+    if (!g || !g.roster || !g.roster.length) return [];
+    const out = [];
+    g.roster.forEach((r) => {
+      const U = SF.UNITS[r.type];
+      if (!U) return;
+      const spot = freeSpawnTile(state, state.ship.col, state.ship.row)
+        || { col: state.ship.col, row: state.ship.row };
+      state.units.push({
+        id: state.nextUnitId++, type: r.type, owner: 'player',
+        col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
+        hp: U.hp || 10, maxHp: U.hp || 10, atk: U.atk || 0,
+        xp: r.xp || 0
+      });
+      out.push(r.type);
+    });
+    g.roster = [];
+    return out;
+  }
+
   /* ================= демобилизация и переподготовка ================= */
 
   function resText(r) {
@@ -6396,6 +6818,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
     planetCleared, retireValue, retireUnit, retrainTargets, retrainUnit, resText,
+    rankOf, addXp, grantTrophy, garrisonCount, toggleGarrison, contractInfo, sellContract,
+    sendToOrbit, deployRoster,
     waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
@@ -13398,11 +13822,14 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
+    const landed = SF.state.deployRoster ? SF.state.deployRoster(st) : [];
     SF.render3d.syncUnits(st);
     SF.ui.showScreen('mission');
     SF.ui.hidePanels();
     SF.ui.syncMission(st);
-    SF.ui.toast('Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
+    SF.ui.toast(landed.length
+      ? '🚀 Орбитальный десант: ' + landed.length + ' ветеран(ов) на поверхности'
+      : 'Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
     if (SF.tutorial && SF.tutorial.maybeStart) SF.tutorial.maybeStart(st);
     SF.state.save(st);
   }
@@ -13414,6 +13841,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     game.selected = null;
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
+    const landed = SF.state.deployRoster ? SF.state.deployRoster(st) : [];
     SF.render3d.syncUnits(st);
     SF.ui.showScreen('mission');
     SF.ui.hidePanels();
@@ -13593,7 +14021,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const st = game.state;
     if (!st || !st.units) return [];
     return st.units
-      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0 && !u.garrison)
       .sort((a, b) => (a.id || 0) - (b.id || 0));
   }
 
@@ -13827,6 +14255,17 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (t) SF.render3d.refreshTile(st, t);
     }
     if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    if (key === 'contract') {
+      audio.pickup();
+      if (SF.juice) SF.juice.flash('#8fe8ff', 0.12);
+      game.unit = null;
+      SF.render3d.clearRange();
+      SF.ui.hidePanels();
+      SF.render3d.syncUnits(st);
+      SF.ui.syncMission(st);
+      SF.state.save(st);
+      return;
+    }
     if (key === 'retire') {
       audio.pickup();
       if (SF.juice) SF.juice.flash('#ffd479', 0.12);
@@ -13841,6 +14280,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
+    if (key === 'garrison') { SF.ui.showUnitPanel(st, u); SF.state.save(st); return; }
     if (u.alive !== false && u.moves > 0) selectUnit(u);
     else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
     SF.state.save(st);
@@ -13860,6 +14300,46 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     SF.ui.syncMission(st);
     SF.ui.showUnitPanel(st, u);
     SF.state.save(st);
+  }
+
+  /** Поднять выбранного юнита на орбиту (нужен космодром). */
+  function toOrbit() {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.sendToOrbit(st, u);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.pickup();
+    SF.ui.toast(res.message, 'ok');
+    game.unit = null;
+    SF.render3d.clearRange();
+    SF.ui.hidePanels();
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Свернуть армию: демобилизовать всех боевых, кроме гарнизона. */
+  function retireAll() {
+    const st = game.state;
+    if (!st) return null;
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    const list = (st.units || []).filter((u) => u.alive !== false
+      && (!u.owner || u.owner === 'player') && from.indexOf(u.type) >= 0 && !u.garrison);
+    const gain = { metal: 0, bio: 0, sci: 0 };
+    list.forEach((u) => {
+      const v = SF.state.retireValue(st, u);
+      ['metal', 'bio', 'sci'].forEach((r) => { gain[r] += v[r] || 0; });
+      SF.state.retireUnit(st, u);
+    });
+    if (!list.length) return { count: 0, gain };
+    game.unit = null;
+    SF.render3d.clearRange();
+    SF.ui.hidePanels();
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+    return { count: list.length, gain };
   }
 
   function foundOutpost() {
@@ -14095,7 +14575,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, toOrbit, retireAll, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },
@@ -14304,6 +14784,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const prog = $('galaxyProgress');
     if (prog) prog.innerHTML = '<b>' + done + '</b> / ' + SF.PLANETS.length + ' планет колонизировано';
 
+    const gC = $('galaxyCouncil');
+    if (gC && SF.council) {
+      const c = SF.council.ensure(g);
+      gC.textContent = '🏛 ' + c.rep + ' · ' + SF.council.rankLabel(c.rep) + (c.sanctions > 0 ? ' ⛔' : '');
+      gC.title = 'Совет: ' + (c.task ? 'задание «' + SF.council.taskText(c.task) + '» до хода ' + c.task.deadline : 'заданий нет');
+    }
+    const gR = $('galaxyRoster');
+    if (gR) {
+      const roster = g.roster || [];
+      gR.style.display = roster.length ? '' : 'none';
+      gR.textContent = '🚀 ' + roster.length + '/' + ((SF.ROSTER && SF.ROSTER.cap) || 4) + ' · ' +
+        roster.map((r) => (SF.UNITS[r.type] || {}).icon || '?').join(' ');
+      gR.title = 'Ветераны высадятся на следующей планете';
+    }
     const ship = $('galaxyShip');
     if (ship) {
       const sh = g.ship || { engine: 0, magnet: 0, cargo: 0, shield: 0 };
@@ -14464,6 +14958,55 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('journalClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
   }
 
+  function showCouncil(state) {
+    const modal = $('councilModal');
+    if (!modal || !SF.council) return;
+    const g = state.galaxy || (SF.game.state && SF.game.state.galaxy);
+    const c = SF.council.ensure(g);
+    const C = SF.COUNCIL;
+    const rep = c.rep;
+    const task = c.task;
+    const prog = task ? SF.council.progress(state, task) : 0;
+    const left = task ? Math.max(0, task.deadline - (state.turn || 1)) : 0;
+    const hist = (c.history || []).map((h) => `<div class="sgoal-desc">${h.ok ? '✅' : '⚠️'} ход ${h.turn}: ${h.text}</div>`).join('');
+    const taskHtml = task ? `<div class="sgoal-row">
+        <i>${task.icon}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${SF.council.taskText(task)}<span>${Math.min(prog, task.need)}/${task.need}</span></div>
+          <div class="sgoal-desc">Дедлайн: ход ${task.deadline} · осталось ${left} х.</div>
+          <div class="sgoal-bar"><b style="width:${Math.round(Math.min(1, prog / task.need) * 100)}%"></b></div>
+        </div>
+        <small class="sgoal-reward">+${C.rewardGems[0]}–${C.rewardGems[1]} 💎</small>
+      </div>
+      ${task.kind === 'deliver' ? `<button class="act ${prog >= task.need ? '' : 'off'}" id="councilDeliver">
+        <span class="act-i">📦</span><span class="act-n">Отправить поставку</span>
+        <span class="act-c">${task.need} ${task.icon}</span></button>` : ''}`
+      : `<p class="modal-sub">Совет пока не дал задания. Новые запросы приходят каждые ${C.taskEvery} ходов.</p>`;
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>🏛 ГАЛАКТИЧЕСКИЙ СОВЕТ</h3><button class="modal-x" id="councilClose">✕</button></div>
+      <p class="modal-sub">Совет даёт задания, платит кристаллами и следит за агрессией.
+        Провал задания — санкции: обмен дороже на ${Math.round((C.sanctionPrice - 1) * 100)}%.</p>
+      <div class="journal-sum">
+        <span>🏛 репутация: <b>${rep}</b> / 100</span>
+        <span>статус: <b>${SF.council.rankLabel(rep)}</b></span>
+        <span>✅ выполнено: <b>${c.done}</b></span>
+        <span>⚠️ провалено: <b>${c.failed}</b></span>
+        ${c.sanctions > 0 ? `<span style="color:#ff9a9a">⛔ санкции: <b>${c.sanctions}</b> х.</span>` : ''}
+      </div>
+      ${taskHtml}
+      ${hist ? `<div class="tp-sec">ЖУРНАЛ СОВЕТА</div>${hist}` : ''}
+    </div>`;
+    modal.classList.add('on');
+    $('councilClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+    const dl = $('councilDeliver');
+    if (dl) dl.onclick = () => {
+      const r = SF.council.deliver(state);
+      SF.ui.toast(r.message, r.ok ? 'ok' : 'warn');
+      if (r.ok) { SF.game.audio.upgrade(); SF.ui.syncMission(state); }
+      showCouncil(state);
+    };
+  }
+
   function syncMission(state) {
     if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
@@ -14471,6 +15014,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     $('hudMetal').textContent = Math.round(state.res.metal);
     $('hudBio').textContent = Math.round(state.res.bio);
     $('hudSci').textContent = Math.round(state.res.sci);
+    const cEl = $('hudCouncil');
+    if (cEl && SF.council && state.galaxy) {
+      const c = SF.council.ensure(state.galaxy);
+      cEl.textContent = String(c.rep);
+      const cb = $('hudCouncilBtn');
+      if (cb) {
+        cb.classList.toggle('warn', c.rep < SF.COUNCIL.hostileRep || c.sanctions > 0);
+        cb.title = 'Совет: ' + SF.council.rankLabel(c.rep) + ' · репутация ' + c.rep +
+          (c.sanctions > 0 ? ' · санкции ' + c.sanctions + ' х.' : '') +
+          (c.task ? ' · задание: ' + SF.council.taskText(c.task) : '');
+      }
+    }
     const wEl = $('hudWater');
     if (wEl) {
       const w = Math.round(state.water || 0);
@@ -14722,6 +15277,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       ${workHtml}
       ${rivalHtml}
       ${isColonyTile ? spaceportHtml(state) : ''}
+      ${isColonyTile ? armyHtml(state) : ''}
       <div class="tp-sec">ТЕРРАФОРМИРОВАНИЕ${inRange ? '' : ' · вне зоны'}</div>
       <div class="acts">${actionsHtml}</div>
       ${colonyHtml}
@@ -14949,6 +15505,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     bindPanelToggle(rp);
 
     $('tpClose').onclick = () => { hidePanels(); SF.render3d.setSelection(state, null); };
+    const raBtn = $('btnRetireAll');
+    if (raBtn) raBtn.onclick = () => {
+      if (raBtn.classList.contains('off')) { SF.ui.toast('Свободных бойцов нет', 'warn'); SF.game.audio.error(); return; }
+      const r = SF.game.retireAll();
+      if (!r) return;
+      SF.game.audio.pickup();
+      SF.ui.toast('💰 Армия свёрнута: ' + r.count + ' юнит(ов) · ' + SF.state.resText(r.gain), 'ok');
+      showTilePanel(state, tile);
+    };
     rp.querySelectorAll('[data-focus]').forEach((el) => {
       el.onclick = () => SF.game.setOutpostFocus(o, el.getAttribute('data-focus'));
     });
@@ -14958,6 +15523,32 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         SF.game.hireUnitAt(o, el.getAttribute('data-op-hire'));
       };
     });
+  }
+
+  /** Армия колонии: гарнизон, орбитальный ангар, массовая демобилизация. */
+  function armyHtml(state) {
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    const soldiers = (state.units || []).filter((u) => u.alive !== false
+      && (!u.owner || u.owner === 'player') && from.indexOf(u.type) >= 0);
+    const free = soldiers.filter((u) => !u.garrison);
+    const garr = soldiers.length - free.length;
+    const roster = (state.galaxy && state.galaxy.roster) || [];
+    const cap = (SF.ROSTER && SF.ROSTER.cap) || 4;
+    const refund = free.reduce((acc, u) => {
+      const v = SF.state.retireValue(state, u);
+      ['metal', 'bio', 'sci'].forEach((r) => { acc[r] += v[r] || 0; });
+      return acc;
+    }, { metal: 0, bio: 0, sci: 0 });
+    return `<div class="tp-sec">АРМИЯ КОЛОНИИ</div>
+      <div class="tp-work">🛡 Гарнизон: <b>${garr}</b> · 🚀 Ангар: <b>${roster.length}/${cap}</b>
+        ${roster.length ? '· ' + roster.map((r) => (SF.UNITS[r.type] || {}).icon || '?').join(' ') : ''}</div>
+      <div class="acts">
+        <button class="act ${free.length ? '' : 'off'}" id="btnRetireAll" title="Демобилизовать всех боевых, кроме гарнизона">
+          <span class="act-i">💰</span><span class="act-n">Свернуть армию</span>
+          <span class="act-c">${free.length ? free.length + ' шт · ' + SF.state.resText(refund) : 'нет свободных'}</span></button>
+      </div>
+      <div class="tp-hint">Гарнизон не тратит ходы и добавляет +${(SF.GARRISON && SF.GARRISON.def) || 6} к обороне колонии.
+        Ветеранов с космодрома можно поднять на орбиту и высадить на следующей планете.</div>`;
   }
 
   function showUnitPanel(state, unit) {
@@ -15046,6 +15637,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
 
     const others = SF.state.unitAbilities(state, unit);
+    const fromMil = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    if (fromMil.indexOf(unit.type) >= 0) others.push(SF.state.abilityInfo(state, unit, 'contract'));
     if (others.length) {
       body += `<div class="tp-sec">ДЕЙСТВИЯ</div>
         <div class="acts">${others.map((a) => `
@@ -15070,6 +15663,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       hpBlock = `<div class="tp-hpbar"><span>${unit.hp}/${unit.maxHp} ❤${unit.atk ? ' · ⚔' + unit.atk : ''}</span>
         <div class="op-bar"><i style="width:${pct}%"></i></div></div>`;
     }
+    const RANKS = SF.RANKS || [];
+    const rank = SF.state.rankOf ? SF.state.rankOf(unit) : RANKS[0];
+    if (rank && rank.xp > 0) {
+      const nextRank = RANKS.filter((r) => r.xp > rank.xp)[0];
+      const cur = unit.xp || 0;
+      const span = nextRank ? nextRank.xp - rank.xp : 1;
+      const done = nextRank ? Math.round(((cur - rank.xp) / span) * 100) : 100;
+      hpBlock += `<div class="tp-rank">🎖 <b>${rank.name}</b> ${rank.stars}
+        <small>${cur} опыта${nextRank ? ' · до «' + nextRank.name + '» ' + (nextRank.xp - cur) : ' · максимум'}</small>
+        <div class="op-bar"><i style="width:${done}%"></i></div></div>`;
+    }
+    if (unit.garrison) hpBlock += `<div class="tp-rank">🛡 <b>Гарнизон</b><small>оборона колонии +${(SF.GARRISON && SF.GARRISON.def) || 6}</small></div>`;
 
     body += `<div class="tp-hint">${U.desc || ''}</div>`;
 
@@ -15394,7 +15999,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.12';
+  const VERSION = '3.13';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -15592,6 +16197,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (eraBtn) eraBtn.onclick = () => { SF.game.audio.click(); showEra(SF.game.state); };
     const menuBtn = $('btnMenu');
     if (menuBtn) menuBtn.onclick = () => { SF.game.audio.click(); showMenu(SF.game.state); };
+    const councilBtn = $('hudCouncilBtn');
+    if (councilBtn) councilBtn.onclick = () => { SF.game.audio.click(); showCouncil(SF.game.state); };
     const goalsBtn = $('hudGoalsBtn');
     if (goalsBtn) goalsBtn.onclick = () => { SF.game.audio.click(); showGoals(SF.game.state); };
     const advChip = $('advisorChip');
@@ -15666,7 +16273,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals, showJournal,
+    showGoals, showJournal, showCouncil,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

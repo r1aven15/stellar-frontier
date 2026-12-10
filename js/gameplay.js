@@ -145,11 +145,14 @@
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
+    const landed = SF.state.deployRoster ? SF.state.deployRoster(st) : [];
     SF.render3d.syncUnits(st);
     SF.ui.showScreen('mission');
     SF.ui.hidePanels();
     SF.ui.syncMission(st);
-    SF.ui.toast('Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
+    SF.ui.toast(landed.length
+      ? '🚀 Орбитальный десант: ' + landed.length + ' ветеран(ов) на поверхности'
+      : 'Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
     if (SF.tutorial && SF.tutorial.maybeStart) SF.tutorial.maybeStart(st);
     SF.state.save(st);
   }
@@ -161,6 +164,7 @@
     game.selected = null;
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
+    const landed = SF.state.deployRoster ? SF.state.deployRoster(st) : [];
     SF.render3d.syncUnits(st);
     SF.ui.showScreen('mission');
     SF.ui.hidePanels();
@@ -340,7 +344,7 @@
     const st = game.state;
     if (!st || !st.units) return [];
     return st.units
-      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0)
+      .filter((u) => u.alive !== false && (!u.owner || u.owner === 'player') && u.moves > 0 && !u.garrison)
       .sort((a, b) => (a.id || 0) - (b.id || 0));
   }
 
@@ -574,6 +578,17 @@
       if (t) SF.render3d.refreshTile(st, t);
     }
     if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    if (key === 'contract') {
+      audio.pickup();
+      if (SF.juice) SF.juice.flash('#8fe8ff', 0.12);
+      game.unit = null;
+      SF.render3d.clearRange();
+      SF.ui.hidePanels();
+      SF.render3d.syncUnits(st);
+      SF.ui.syncMission(st);
+      SF.state.save(st);
+      return;
+    }
     if (key === 'retire') {
       audio.pickup();
       if (SF.juice) SF.juice.flash('#ffd479', 0.12);
@@ -588,6 +603,7 @@
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
+    if (key === 'garrison') { SF.ui.showUnitPanel(st, u); SF.state.save(st); return; }
     if (u.alive !== false && u.moves > 0) selectUnit(u);
     else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
     SF.state.save(st);
@@ -607,6 +623,46 @@
     SF.ui.syncMission(st);
     SF.ui.showUnitPanel(st, u);
     SF.state.save(st);
+  }
+
+  /** Поднять выбранного юнита на орбиту (нужен космодром). */
+  function toOrbit() {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.sendToOrbit(st, u);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.pickup();
+    SF.ui.toast(res.message, 'ok');
+    game.unit = null;
+    SF.render3d.clearRange();
+    SF.ui.hidePanels();
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+  }
+
+  /** Свернуть армию: демобилизовать всех боевых, кроме гарнизона. */
+  function retireAll() {
+    const st = game.state;
+    if (!st) return null;
+    const from = (SF.RETRAIN && SF.RETRAIN.from) || [];
+    const list = (st.units || []).filter((u) => u.alive !== false
+      && (!u.owner || u.owner === 'player') && from.indexOf(u.type) >= 0 && !u.garrison);
+    const gain = { metal: 0, bio: 0, sci: 0 };
+    list.forEach((u) => {
+      const v = SF.state.retireValue(st, u);
+      ['metal', 'bio', 'sci'].forEach((r) => { gain[r] += v[r] || 0; });
+      SF.state.retireUnit(st, u);
+    });
+    if (!list.length) return { count: 0, gain };
+    game.unit = null;
+    SF.render3d.clearRange();
+    SF.ui.hidePanels();
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.state.save(st);
+    return { count: list.length, gain };
   }
 
   function foundOutpost() {
@@ -842,7 +898,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, toOrbit, retireAll, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },

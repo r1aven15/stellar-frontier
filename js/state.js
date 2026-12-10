@@ -493,7 +493,8 @@
         relation: 40,
         hostile: false,
         pact: false,
-        defeated: false
+        defeated: false,
+        council: f.id === 'nova'   // «Нова» сидит в галактическом совете
       });
     }
 
@@ -942,7 +943,7 @@
 
     if (!t) off('нет гекса');
     // Демобилизация не требует хода: юнит всё равно уходит из партии.
-    if (unit.moves <= 0 && key !== 'retire') off('юнит уже действовал в этом ходу');
+    if (unit.moves <= 0 && key !== 'retire' && key !== 'garrison') off('юнит уже действовал в этом ходу');
     if (A.cost && !state.admin) {
       for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
     }
@@ -982,6 +983,23 @@
       out.gain = retireValue(state, unit);
       out.costText = '→ ' + resText(out.gain);
     }
+    if (key === 'garrison') {
+      if (unit.garrison) {
+        out.icon = '↩';
+        out.name = 'Снять с гарнизона';
+        out.hint = 'Вернуть юнит в строй';
+      } else if (!state.colony) {
+        off('нужна колония');
+      } else if (state.colony.col !== unit.col || state.colony.row !== unit.row) {
+        off('встать в гарнизон можно только в колонии');
+      }
+      out.costText = unit.garrison ? '' : '+' + ((SF.GARRISON && SF.GARRISON.def) || 6) + ' 🛡 оборона';
+    }
+    if (key === 'contract') {
+      const c = contractInfo(state, unit);
+      if (!c) off('нет дружественной фракции');
+      else out.costText = '→ ' + c.gems + ' 💎';
+    }
     return out;
   }
 
@@ -996,6 +1014,8 @@
     };
 
     if (key === 'retire') return retireUnit(state, unit);
+    if (key === 'garrison') return toggleGarrison(state, unit);
+    if (key === 'contract') return sellContract(state, unit);
 
     if (key === 'turret') {
       pay();
@@ -1133,14 +1153,19 @@
       u.hp = (u.hp || 10) - dmg;
       if (u.hp <= 0) {
         killUnit(state, u);
-        log(state, `💀 Рейдер уничтожен (${unit.type})`);
+        const tr = grantTrophy(state, 'unit');
+        const up = addXp(state, unit, 10);
+        log(state, `💀 Рейдер уничтожен (${unit.type}) · трофеи: ${resText(tr)}`);
+        if (up) state.lastRankUp = up.name;
       } else {
         log(state, `⚔️ Рейдер ранен: −${dmg} (осталось ${u.hp})`);
       }
     } else if (target.kind === 'colony') {
       f.colony.hp = Math.max(0, (f.colony.hp || 20) - dmg);
       if (f.colony.hp <= 0) {
-        log(state, `💥 Колония «${f.short}» уничтожена!`);
+        const tr = grantTrophy(state, 'colony');
+        addXp(state, unit, 25);
+        log(state, `💥 Колония «${f.short}» уничтожена! Трофеи: ${resText(tr)}`);
         f.colony = null;
       } else {
         log(state, `⚔️ Удар по колонии «${f.short}»: −${dmg} (осталось ${f.colony.hp})`);
@@ -1154,6 +1179,9 @@
         log(state, `⚔️ Удар по кораблю «${f.short}»: −${dmg} (осталось ${f.ship.hp})`);
       }
     }
+
+    // Совет следит за агрессией: удар по нейтралу или члену совета бьёт по репутации.
+    if (SF.council) SF.council.onAttack(state, f, (f.relation || 40) >= 35);
 
     // Ответная реакция: отношения падают, фракция может объявить вражду.
     f.relation = Math.max(0, (f.relation || 40) - 35);
@@ -1198,7 +1226,9 @@
     if (!T) return null;
     const rel = Math.min(100, Math.max(0, f.relation || 40));
     const bonus = 0.85 + rel / 200;
-    const gain = Math.max(1, Math.round(T.amount * T.rate * bonus));
+    // Санкции совета: обмен идёт по худшему курсу.
+    const tariff = SF.council && SF.council.priceMul ? SF.council.priceMul(state) : 1;
+    const gain = Math.max(1, Math.round(T.amount * T.rate * bonus / tariff));
     return {
       key, from: T.from, to: T.to, amount: T.amount, gain,
       can: !f.hostile && (state.res[T.from] || 0) >= T.amount && (T.to !== 'crystals' || !!state.galaxy)
@@ -1588,7 +1618,7 @@
     });
 
     // 1e. Юниты восстанавливают очки движения.
-    (state.units || []).forEach((u) => { u.moves = u.maxMoves; });
+    (state.units || []).forEach((u) => { u.moves = u.garrison ? 0 : u.maxMoves; });
 
     // 2. Пассивные эффекты технологий.
     if (hasTech(state, 'atmo')) state.planet.atmo = Math.min(4, +(state.planet.atmo + 0.08).toFixed(3));
@@ -1655,7 +1685,8 @@
       if (state.turn % Math.max(2, Math.round(CONFIG.DIPLOMACY.raidEvery / aggro)) !== 0) return;
       const fieldTurrets = (state.tiles || []).filter((t) => t.turret).length;
       const def = (state.colony ? state.colony.buildings.turret || 0 : 0) * 6
-        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0);
+        + fieldTurrets * 6 + (hasTech(state, 'turrets') ? 8 : 0)
+        + garrisonCount(state) * ((SF.GARRISON && SF.GARRISON.def) || 6);
       if (state.admin) return;
       const defTotal = def + (state.colony ? (state.colony.buildings.radar || 0) * 10 : 0);
       const dmg = Math.max(1, Math.round((CONFIG.DIPLOMACY.raidDamage - Math.floor(defTotal / 4)) * diffOf(state).raidMul));
@@ -1706,6 +1737,12 @@
       state.res.bio += 200;
       state.res.sci += 120;
       if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + 30;
+    }
+
+    // 4g. Галактический совет: дедлайны, задания, флот.
+    if (SF.council) {
+      const msgs = SF.council.onTurn(state) || [];
+      msgs.forEach((m) => log(state, m));
     }
 
     // 5. Случайное событие.
@@ -1830,6 +1867,119 @@
     } catch (e) { return null; }
   }
 
+  /* ================= ветераны, гарнизон, трофеи ================= */
+
+  /** Текущее звание юнита по опыту. */
+  function rankOf(unit) {
+    const R = SF.RANKS || [];
+    let r = R[0] || { xp: 0, name: '', stars: '', atk: 0, hp: 0 };
+    R.forEach((x) => { if ((unit.xp || 0) >= x.xp) r = x; });
+    return r;
+  }
+
+  /** Опыт за бой. При смене звания юнит получает прибавку к атаке и прочности. */
+  function addXp(state, unit, n) {
+    if (!unit || unit.alive === false || !n) return null;
+    const before = rankOf(unit);
+    unit.xp = (unit.xp || 0) + n;
+    const after = rankOf(unit);
+    if (after === before) return null;
+    unit.atk = (unit.atk || 0) + (after.atk - before.atk);
+    unit.maxHp = (unit.maxHp || 10) + (after.hp - before.hp);
+    unit.hp = unit.maxHp;
+    log(state, `🎖 ${(SF.UNITS[unit.type] || {}).name} — звание «${after.name}» (+${after.atk - before.atk} атаки, +${after.hp - before.hp} HP)`);
+    return after;
+  }
+
+  /** Трофеи с поверженной цели. */
+  function grantTrophy(state, kind) {
+    const g = (SF.TROPHY && SF.TROPHY[kind]) || {};
+    ['metal', 'bio', 'sci'].forEach((r) => { if (g[r]) state.res[r] = (state.res[r] || 0) + g[r]; });
+    return g;
+  }
+
+  function garrisonCount(state) {
+    return (state.units || []).filter((u) => u.alive !== false && u.garrison).length;
+  }
+
+  /** Поставить юнит в гарнизон колонии или снять его оттуда. */
+  function toggleGarrison(state, unit) {
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    if (unit.garrison) {
+      unit.garrison = false;
+      unit.moves = 0;
+      log(state, `↩ ${name} снят с гарнизона`);
+      return { ok: true, message: '↩ Гарнизон снят — юнит снова в строю' };
+    }
+    unit.garrison = true;
+    unit.moves = 0;
+    const def = (SF.GARRISON && SF.GARRISON.def) || 6;
+    log(state, `🛡 ${name} встал в гарнизон: +${def} к обороне колонии`);
+    return { ok: true, message: `🛡 Гарнизон: +${def} к обороне колонии` };
+  }
+
+  /** Кто купит юнита: невраждебная фракция с нормальными отношениями. */
+  function contractInfo(state, unit) {
+    const f = (state.factions || []).find((x) => !x.defeated && !x.hostile && (x.relation || 0) >= 30);
+    if (!f || !unit) return null;
+    const c = unitCost(state, unit.type);
+    const gems = Math.max(1, Math.floor(((c.metal || 0) + (c.bio || 0) + (c.sci || 0)) / 12));
+    return { faction: f, gems };
+  }
+
+  /** Продать юнит по контракту: кристаллы на корабль, отношения растут. */
+  function sellContract(state, unit) {
+    const info = contractInfo(state, unit);
+    if (!info) return { ok: false, message: 'Нет фракции, готовой купить юнита' };
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    if (state.galaxy) state.galaxy.crystals = (state.galaxy.crystals || 0) + info.gems;
+    info.faction.relation = Math.min(100, (info.faction.relation || 40) + 6);
+    killUnit(state, unit);
+    log(state, `🤝 ${name} продан «${info.faction.short}» за ${info.gems} 💎`);
+    return { ok: true, message: `🤝 +${info.gems} 💎`, gems: info.gems };
+  }
+
+  /* ================= орбитальный десант ================= */
+
+  /** Отправить юнит в орбитальный ангар: он полетит на следующую планету. */
+  function sendToOrbit(state, unit) {
+    const g = state.galaxy;
+    if (!g) return { ok: false, message: 'Орбита доступна только в миссии' };
+    if (!(state.colony && state.colony.buildings.spaceport)) {
+      return { ok: false, message: 'Нужен космодром в колонии' };
+    }
+    const cap = (SF.ROSTER && SF.ROSTER.cap) || 4;
+    g.roster = g.roster || [];
+    if (g.roster.length >= cap) return { ok: false, message: 'Ангар полон: ' + cap + ' мест' };
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    g.roster.push({ type: unit.type, xp: unit.xp || 0, hp: unit.maxHp || unit.hp || 10 });
+    killUnit(state, unit);
+    log(state, '🚀 ' + name + ' поднят на орбиту и ждёт перелёта');
+    return { ok: true, message: '🚀 ' + name + ' в ангаре (' + g.roster.length + '/' + cap + ')' };
+  }
+
+  /** Высадить орбитальный десант у корабля на новой планете. */
+  function deployRoster(state) {
+    const g = state.galaxy;
+    if (!g || !g.roster || !g.roster.length) return [];
+    const out = [];
+    g.roster.forEach((r) => {
+      const U = SF.UNITS[r.type];
+      if (!U) return;
+      const spot = freeSpawnTile(state, state.ship.col, state.ship.row)
+        || { col: state.ship.col, row: state.ship.row };
+      state.units.push({
+        id: state.nextUnitId++, type: r.type, owner: 'player',
+        col: spot.col, row: spot.row, moves: U.moves, maxMoves: U.moves, alive: true,
+        hp: U.hp || 10, maxHp: U.hp || 10, atk: U.atk || 0,
+        xp: r.xp || 0
+      });
+      out.push(r.type);
+    });
+    g.roster = [];
+    return out;
+  }
+
   /* ================= демобилизация и переподготовка ================= */
 
   function resText(r) {
@@ -1934,6 +2084,8 @@
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
     planetCleared, retireValue, retireUnit, retrainTargets, retrainUnit, resText,
+    rankOf, addXp, grantTrophy, garrisonCount, toggleGarrison, contractInfo, sellContract,
+    sendToOrbit, deployRoster,
     waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
