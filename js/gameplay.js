@@ -141,6 +141,7 @@
     game.state = st;
     game.selected = null;
     if (SF.goals) st.goals = SF.goals.init(st);
+    if (SF.campaign) SF.campaign.applyBonus(st, galaxy);
 
     SF.render3d.buildScene(st);
     SF.render3d.showMission(st);
@@ -169,6 +170,7 @@
 
   function backToGalaxy() {
     const cur = game.state;
+    if (cur && cur.screen === 'mission' && SF.campaign) SF.campaign.record(cur);
     const g = (cur && cur.galaxy) || SF.state.createGalaxy();
     if (!g.reserve) g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
     const next = { screen: 'galaxy', galaxy: g };
@@ -572,11 +574,38 @@
       if (t) SF.render3d.refreshTile(st, t);
     }
     if (key === 'turret' && SF.render3d.syncTurrets) SF.render3d.syncTurrets(st);
+    if (key === 'retire') {
+      audio.pickup();
+      if (SF.juice) SF.juice.flash('#ffd479', 0.12);
+      game.unit = null;
+      SF.render3d.clearRange();
+      SF.ui.hidePanels();
+      SF.render3d.syncUnits(st);
+      SF.ui.syncMission(st);
+      SF.state.save(st);
+      return;
+    }
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
     if (u.alive !== false && u.moves > 0) selectUnit(u);
     else { game.unit = null; SF.render3d.clearRange(); SF.ui.hidePanels(); }
+    SF.state.save(st);
+  }
+
+  /** Переобучить выбранного бойца в специалиста (рабочий, инженер, разведчик, медик). */
+  function retrain(type) {
+    const st = game.state;
+    const u = game.unit;
+    if (!st || !u) return;
+    const res = SF.state.retrainUnit(st, u, type);
+    if (!res.ok) { SF.ui.toast(res.message, 'warn'); audio.error(); return; }
+    audio.upgrade();
+    SF.ui.toast(res.message, 'ok');
+    SF.render3d.burstAt(u.col, u.row, 0xffd479, 22);
+    SF.render3d.syncUnits(st);
+    SF.ui.syncMission(st);
+    SF.ui.showUnitPanel(st, u);
     SF.state.save(st);
   }
 
@@ -813,7 +842,7 @@
   SF.game = {
     init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
-    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
+    selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
     startFlight, landFromFlight,
     get followAI() { return followAI; },

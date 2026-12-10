@@ -316,6 +316,43 @@
     $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
   }
 
+  function showJournal(galaxy) {
+    const modal = $('journalModal');
+    if (!modal || !SF.campaign) return;
+    const g = galaxy || (SF.game.state && SF.game.state.galaxy);
+    const j = SF.campaign.ensure(g);
+    const t = SF.campaign.totals(g);
+    const ids = Object.keys(j);
+    const rows = ids.length ? ids.map((id) => {
+      const e = j[id] || {};
+      const goals = e.goals || 0;
+      return `<div class="sgoal-row ${e.cleared ? 'done' : ''}">
+        <i>${e.cleared ? '🌟' : '🪐'}</i>
+        <div class="sgoal-body">
+          <div class="sgoal-name">${e.name || id}<span>${goals}/3 цели</span></div>
+          <div class="sgoal-desc">${e.cleared ? 'Соперники повержены' : 'Бои продолжаются'} · ходов: ${e.turns || 0} · демобилизовано: ${e.retired || 0}</div>
+          <div class="sgoal-bar"><b style="width:${Math.round(Math.min(1, goals / 3) * 100)}%"></b></div>
+        </div>
+        <small class="sgoal-reward">${e.cleared ? '✓' : '…'}</small>
+      </div>`;
+    }).join('') : '<p class="modal-sub">Журнал пуст: слетайте на планету и закройте хотя бы одну цель.</p>';
+    modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>📓 ЖУРНАЛ ЭКСПЕДИЦИИ</h3><button class="modal-x" id="journalClose">✕</button></div>
+      <p class="modal-sub">Каждая закрытая цель добавляет +${Math.round(SF.campaign.PER_GOAL * 100)}% к стартовым ресурсам
+        следующей миссии — максимум +${Math.round(SF.campaign.MAX_BONUS * 100)}%.</p>
+      <div class="journal-sum">
+        <span>🪐 планет: <b>${t.planets}</b></span>
+        <span>🎯 целей: <b>${t.goals}</b></span>
+        <span>🌟 зачищено: <b>${t.cleared}</b></span>
+        <span>💰 демобилизовано: <b>${t.retired}</b></span>
+        <span>📈 бонус: <b>+${Math.round((SF.campaign.bonus(g) - 1) * 100)}%</b></span>
+      </div>
+      ${rows}
+    </div>`;
+    modal.classList.add('on');
+    $('journalClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
+  }
+
   function syncMission(state) {
     if (SF.tutorial && SF.tutorial.isActive()) SF.tutorial.tick();
     const p = state.planet;
@@ -906,6 +943,16 @@
             <span class="act-c">${a.off ? (a.why || '') : (a.costText || '')}</span></button>`).join('')}</div>`;
     }
 
+    const RT = SF.state.retrainTargets ? SF.state.retrainTargets(state, unit) : [];
+    if (RT.length) {
+      body += `<div class="tp-sec">ПЕРЕПОДГОТОВКА</div>
+        <div class="acts">${RT.map((t) => `
+          <button class="act ${t.off ? 'off' : ''}" data-retrain="${t.type}" title="${t.off ? t.why : 'Стать: ' + t.name}">
+            <span class="act-i">${t.icon}</span><span class="act-n">${t.name}</span>
+            <span class="act-c">${t.off ? (t.why || '') : t.costText}</span></button>`).join('')}</div>
+        <div class="tp-hint">Боевой юнит после победы не пропадёт: переобучите его в специалиста за долю цены.</div>`;
+    }
+
     let hpBlock = '';
     if (unit.hp !== undefined && unit.maxHp) {
       const pct = Math.max(0, Math.min(100, Math.round((unit.hp / unit.maxHp) * 100)));
@@ -943,6 +990,13 @@
     });
     rp.querySelectorAll('[data-ability]').forEach((el) => {
       el.onclick = () => SF.game.useAbility(el.getAttribute('data-ability'));
+    });
+    rp.querySelectorAll('[data-retrain]').forEach((el) => {
+      el.onclick = () => {
+        if (el.classList.contains('off')) { SF.ui.toast(el.getAttribute('title') || 'Нельзя', 'warn'); SF.game.audio.error(); return; }
+        SF.game.audio.click();
+        SF.game.retrain(el.getAttribute('data-retrain'));
+      };
     });
     if ($('btnFound')) {
       $('btnFound').onclick = () => {
@@ -1229,7 +1283,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.11';
+  const VERSION = '3.12';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';
@@ -1436,6 +1490,8 @@
       SF.game.audio.click();
       SF.advisor.act(st, SF.advisor.next(st));
     };
+    const journalBtn = $('btnJournal');
+    if (journalBtn) journalBtn.onclick = () => { SF.game.audio.click(); showJournal(SF.game.state && SF.game.state.galaxy); };
     const promoBtn = $('btnPromo');
     if (promoBtn) promoBtn.onclick = () => { SF.game.audio.click(); showPromo(SF.game.state); };
 
@@ -1499,7 +1555,7 @@
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals,
+    showGoals, showJournal,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

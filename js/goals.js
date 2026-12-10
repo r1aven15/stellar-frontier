@@ -120,6 +120,7 @@
       if (SF.state && SF.state.log) SF.state.log(state, '🎯 Цель выполнена: ' + def.name + ' — ' + rewardText(r));
       done.push(def);
     });
+    if (SF.campaign) SF.campaign.record(state);
     if (done.length) {
       if (SF.ui && SF.ui.toast) {
         SF.ui.toast('🎯 Цель: ' + done.map((d) => d.name).join(', '), 'ok');

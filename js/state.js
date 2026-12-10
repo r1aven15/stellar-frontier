@@ -924,8 +924,10 @@
    */
   function unitAbilities(state, unit) {
     const acts = (SF.UNIT_ACTIONS && SF.UNIT_ACTIONS[unit.type]) || [];
-    return acts.filter((k) => k !== 'improve' && k !== 'attack')
+    const list = acts.filter((k) => k !== 'improve' && k !== 'attack')
       .map((k) => abilityInfo(state, unit, k));
+    list.push(abilityInfo(state, unit, 'retire'));
+    return list;
   }
 
   function abilityInfo(state, unit, key) {
@@ -939,7 +941,8 @@
     const off = (why) => { if (!out.off) { out.off = true; out.why = why; } };
 
     if (!t) off('нет гекса');
-    if (unit.moves <= 0) off('юнит уже действовал в этом ходу');
+    // Демобилизация не требует хода: юнит всё равно уходит из партии.
+    if (unit.moves <= 0 && key !== 'retire') off('юнит уже действовал в этом ходу');
     if (A.cost && !state.admin) {
       for (const r in A.cost) if ((state.res[r] || 0) < A.cost[r]) off('не хватает ресурсов');
     }
@@ -975,6 +978,10 @@
     if (key === 'fortify') {
       if ((unit.hp || 0) >= (unit.maxHp || 0) && unit.charged) off('юнит и так готов');
     }
+    if (key === 'retire') {
+      out.gain = retireValue(state, unit);
+      out.costText = '→ ' + resText(out.gain);
+    }
     return out;
   }
 
@@ -987,6 +994,8 @@
     const pay = () => {
       if (A.cost && !state.admin) for (const r in A.cost) state.res[r] = Math.max(0, (state.res[r] || 0) - A.cost[r]);
     };
+
+    if (key === 'retire') return retireUnit(state, unit);
 
     if (key === 'turret') {
       pay();
@@ -1821,6 +1830,100 @@
     } catch (e) { return null; }
   }
 
+  /* ================= демобилизация и переподготовка ================= */
+
+  function resText(r) {
+    const p = [];
+    if (r.metal) p.push(r.metal + ' ⛓');
+    if (r.bio) p.push(r.bio + ' 🌿');
+    if (r.sci) p.push(r.sci + ' 🔬');
+    if (r.crystals) p.push(r.crystals + ' 💎');
+    return p.join(' ');
+  }
+
+  /** Все соперники на планете повержены. */
+  function planetCleared(state) {
+    const fs = state.factions || [];
+    return !!(fs.length && fs.every((f) => f.defeated));
+  }
+
+  /** Возврат за демобилизацию: половина цены, урезанная по остатку HP. */
+  function retireValue(state, unit) {
+    const U = SF.UNITS[unit.type] || {};
+    const cost = unitCost(state, unit.type) || U.cost || {};
+    const maxHp = unit.maxHp || U.hp || 1;
+    const hp = Math.max(0, Math.min(1, (unit.hp || 0) / maxHp));
+    const k = 0.5 * Math.max(0.35, hp);
+    const out = {};
+    ['metal', 'bio', 'sci'].forEach((r) => {
+      const v = Math.floor((cost[r] || 0) * k);
+      if (v > 0) out[r] = v;
+    });
+    return out;
+  }
+
+  /** Распустить юнит: он уходит из партии, ресурсы возвращаются. */
+  function retireUnit(state, unit) {
+    if (!unit || unit.alive === false) return { ok: false, message: 'Юнита уже нет' };
+    const gain = retireValue(state, unit);
+    ['metal', 'bio', 'sci'].forEach((r) => { if (gain[r]) state.res[r] = (state.res[r] || 0) + gain[r]; });
+    const name = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    killUnit(state, unit);
+    log(state, '💰 ' + name + ' демобилизован: ' + resText(gain));
+    if (SF.campaign) SF.campaign.noteRetire(state);
+    return { ok: true, message: '💰 ' + name + ': ' + resText(gain), gain };
+  }
+
+  /** В кого можно переобучить: только из боевых и только открытых эпохой. */
+  function retrainTargets(state, unit) {
+    const R = SF.RETRAIN;
+    if (!R || !unit || R.from.indexOf(unit.type) < 0) return [];
+    return R.targets.map((type) => {
+      const T = SF.UNITS[type] || {};
+      const base = unitCost(state, type);
+      const cost = {};
+      ['metal', 'bio', 'sci'].forEach((r) => {
+        const v = Math.ceil((base[r] || 0) * R.fee);
+        if (v > 0) cost[r] = v;
+      });
+      const out = { type, name: T.name, icon: T.icon, cost, costText: resText(cost), off: false, why: '' };
+      const era = T.era || 0;
+      if (era > eraInfo(state).index) {
+        out.off = true;
+        out.why = 'эпоха «' + ((SF.ERAS[era] && SF.ERAS[era].name) || era) + '»';
+      } else if (!unitAvailable(state, type)) {
+        out.off = true;
+        out.why = 'недоступен';
+      } else if (!state.admin && !['metal', 'bio', 'sci'].every((r) => (state.res[r] || 0) >= (cost[r] || 0))) {
+        out.off = true;
+        out.why = 'не хватает ресурсов';
+      } else if (unit.moves <= 0) {
+        out.off = true;
+        out.why = 'юнит уже действовал';
+      }
+      return out;
+    });
+  }
+
+  /** Переобучить боевой юнит в специалиста: юнит остаётся на гексе. */
+  function retrainUnit(state, unit, type) {
+    const t = retrainTargets(state, unit).filter((x) => x.type === type)[0];
+    if (!t) return { ok: false, message: 'Этот юнит не переобучается' };
+    if (t.off) return { ok: false, message: t.why };
+    if (!state.admin) ['metal', 'bio', 'sci'].forEach((r) => { if (t.cost[r]) state.res[r] = Math.max(0, (state.res[r] || 0) - t.cost[r]); });
+    const T = SF.UNITS[type];
+    const from = (SF.UNITS[unit.type] || {}).name || 'Юнит';
+    unit.type = type;
+    unit.maxHp = T.hp || 10;
+    unit.hp = unit.maxHp;
+    unit.atk = T.atk || 0;
+    unit.moves = 0;
+    unit.charged = false;
+    if (T.vision) unit.vision = T.vision; else delete unit.vision;
+    log(state, '🔧 ' + from + ' переобучен в «' + T.name + '»');
+    return { ok: true, message: '🔧 ' + from + ' → ' + T.name };
+  }
+
   SF.state = {
     makeRng, idx, tileAt, createGalaxy, createMission,
     computeVisible, updateFog, isVisible,
@@ -1830,6 +1933,7 @@
     devScore, levelInfo, attackTargets, attack, checkFactionDefeat, diplomacy, relationLabel,
     buildImprovement, foundOutpost, killUnit,
     unitAbilities, abilityInfo, doAbility, mineYield, revealAround,
+    planetCleared, retireValue, retireUnit, retrainTargets, retrainUnit, resText,
     waterCap, waterTiles, waterNeed, setColonySpec,
     improveSpec, improveNext, upgradeImprovement,
     colonyRadius, nearestSettlement, buildableZone,
