@@ -2752,6 +2752,9 @@
   }
 
   /** Погода планеты: пыль, снег или споры — висит вокруг глобуса и дрейфует. */
+  /** Погода планеты: снег, пыль или споры. Всё движение — в вершинном
+   *  шейдере: процессор каждый кадр отдаёт только uTime, а не пересчитывает
+   *  300+ позиций, как было с PointsMaterial. */
   function buildWeather(state) {
     if (weather) {
       scene.remove(weather);
@@ -2761,16 +2764,17 @@
     }
     if (!state || !state.planet) return;
     const p = state.planet;
-    let color = 0xd9c79a;
-    let size = 0.055;
-    let count = 340;
-    if (p.temp < 250) { color = 0xe8f6ff; size = 0.05; count = 420; }
-    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; size = 0.045; count = 300; }
-    else if ((p.water || 0) > 12) { color = 0xcfe9ff; size = 0.04; count = 260; }
 
-    const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
+    let color = 0xd9c79a, count = 340, size = 0.06, drift = 0.05, spin = 0.012, opacity = 0.6;
+    if (p.temp < 250) { color = 0xe8f6ff; count = 460; size = 0.062; drift = 0.04; spin = 0.008; opacity = 0.72; }
+    else if ((p.rad || 0) > 35 || /токсич/i.test(p.tag || '')) { color = 0xb6ff7a; count = 300; size = 0.045; drift = 0.07; spin = 0.02; }
+    else if ((p.water || 0) > 12) { color = 0xcfe9ff; count = 260; size = 0.04; drift = 0.06; spin = 0.014; }
+
     const R = H.isGlobe() ? H.GLOBE.R : 6;
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count);
+    const phase = new Float32Array(count);
+    const scale = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const b = Math.acos(2 * Math.random() - 1);
@@ -2778,13 +2782,72 @@
       pos[i * 3] = Math.sin(b) * Math.cos(a) * r;
       pos[i * 3 + 1] = Math.cos(b) * r;
       pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+      seed[i] = Math.random();
+      phase[i] = Math.random() * Math.PI * 2;
+      scale[i] = 0.55 + Math.random() * 0.9;
     }
+
+    const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    weather = new THREE.Points(g, new THREE.PointsMaterial({
-      color, size, transparent: true, opacity: 0.55, depthWrite: false,
+    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    g.setAttribute('aScale', new THREE.BufferAttribute(scale, 1));
+    // Частицы ходят вокруг шара, поэтому обычный frustum culling их режет.
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R * 1.3);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSpin: { value: spin },
+        uDrift: { value: drift },
+        uSize: { value: size },
+        uScale: { value: root.innerHeight * 0.5 },
+        uColor: { value: new THREE.Color(color) },
+        uOpacity: { value: opacity }
+      },
+      vertexShader: [
+        'attribute float aSeed;',
+        'attribute float aPhase;',
+        'attribute float aScale;',
+        'uniform float uTime;',
+        'uniform float uSpin;',
+        'uniform float uDrift;',
+        'uniform float uSize;',
+        'uniform float uScale;',
+        'varying float vTwinkle;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  float ang = uTime * uSpin;',
+        '  float c = cos(ang);',
+        '  float s = sin(ang);',
+        '  p.xz = vec2(c * p.x - s * p.z, s * p.x + c * p.z);',
+        '  float w = uTime * (0.5 + aSeed * 0.9) + aPhase;',
+        '  p += normalize(p) * sin(w) * uDrift;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  gl_PointSize = uSize * aScale * (uScale / max(0.8, -mv.z));',
+        '  gl_Position = projectionMatrix * mv;',
+        '  vTwinkle = 0.55 + 0.45 * sin(w * 1.7 + aPhase);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor;',
+        'uniform float uOpacity;',
+        'varying float vTwinkle;',
+        'void main() {',
+        '  float r = length(gl_PointCoord - vec2(0.5));',
+        '  if (r > 0.5) discard;',
+        '  float a = smoothstep(0.5, 0.05, r) * uOpacity * vTwinkle;',
+        '  gl_FragColor = vec4(uColor * a, a);',
+        '}'
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
       blending: THREE.AdditiveBlending
-    }));
-    weather.userData.spin = 0.012 + Math.random() * 0.01;
+    });
+
+    weather = new THREE.Points(g, mat);
+    weather.userData.spin = spin;
+    weather.userData.gpu = true;
     scene.add(weather);
   }
 
@@ -2943,9 +3006,10 @@
     if (hoverRing && hoverRing.visible) {
       hoverRing.material.opacity = 0.24 + Math.sin(time * 6) * 0.08;
     }
-    if (weather) {
-      weather.rotation.y += dt * (weather.userData.spin || 0.012);
-      weather.rotation.x = Math.sin(time * 0.1) * 0.04;
+    if (weather && weather.material.uniforms) {
+      // Один юниформ на кадр вместо пересчёта сотен позиций на процессоре.
+      weather.material.uniforms.uTime.value = time;
+      weather.material.uniforms.uScale.value = root.innerHeight * 0.5;
     }
     if (highlight && highlight.visible) {
       const s = 1 + Math.sin(time * 4) * 0.04;
