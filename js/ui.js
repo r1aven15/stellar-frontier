@@ -154,6 +154,7 @@
             <span class="chip">🌡 ${p.temp}K</span>
             <span class="chip">⚖ ${p.grav}g</span>
             <span class="chip ${p.rad > 50 ? 'bad' : p.rad > 30 ? 'mid' : 'ok'}">☢ ${p.rad}</span>
+            <span class="chip" title="Секторов на поверхности">🜨 ${SF.hex && SF.hex.GLOBE ? SF.hex.GLOBE.N : 0}</span>
           </div>
           <div class="pc-desc">${p.desc}</div>
           <div class="pc-res">
@@ -1408,7 +1409,7 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.13';
+  const VERSION = '3.14';
   // Файл APK в репозитории живёт своей жизнью: ссылка должна вести на реально существующий файл,
   // а не на StellarFrontier-<VERSION>.apk, которого может ещё не быть.
   const APK_FILE = 'StellarFrontier-3.4.apk';

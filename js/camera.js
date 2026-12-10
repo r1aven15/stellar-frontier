@@ -14,8 +14,11 @@
 
   // В режиме глобуса pitch — это широта камеры (а не наклон взгляда):
   // камера всегда стоит на радиусе планеты, поэтому шар крутится вокруг центра.
-  const cur = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CONFIG.CAM_DIST };
-  const dst = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CONFIG.CAM_DIST };
+  // Стартовая дистанция пропорциональна радиусу планеты: большая карта —
+  // камера дальше, иначе шар занимает весь экран.
+  const CAM0 = CONFIG.CAM_DIST * Math.max(1, ((SF.hex && SF.hex.GLOBE) ? SF.hex.GLOBE.R : 5.76) / 5.76);
+  const cur = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CAM0 };
+  const dst = { yaw: Math.PI / 4, pitch: CONFIG.CAM_PITCH_START, dist: CAM0 };
   const LAT_MAX = 78 * Math.PI / 180;
   const spinVel = { yaw: 0, lat: 0 };
   let dragging = false;
@@ -170,6 +173,9 @@
   /** Короткая тряска камеры при попадании. */
   let shakeAmt = 0;
   function shake(v) { shakeAmt = Math.max(shakeAmt, v || 0.4); }
+
+  /** Дистанция «по умолчанию» для текущего радиуса планеты. */
+  function globeDist() { return CONFIG.CAM_DIST * Math.max(1, globeR() / 5.76); }
 
   function distRange() {
     if (viewMode !== 'globe') return [CONFIG.CAM_MIN_DIST, CONFIG.CAM_MAX_DIST];
@@ -389,6 +395,7 @@
   }
 
   SF.camera = {
+    globeDist,
     init, resize, update, rotate, zoomBy, focusOn, setBounds, onTapTile, shake,
     raycasterFrom, setView, setMode, projectToGlobe,
     get camera() { return camera; },

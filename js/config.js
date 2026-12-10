@@ -14,7 +14,7 @@
     HEX: 1.0,                 // радиус описанной окружности гекса
     UNIT_SCALE: 2.9,          // юниты крупнее, чтобы их не прятали постройки
     GLOBE: true,              // карта — полный глобус (геодезическая сетка)
-    GLOBE_SUB: 2,             // уровни сабдивизии: 2 → 162 тайла
+    GLOBE_SUB: 3,             // уровни сабдивизии: 3 → 642 тайла (2 → 162)
     HEX_GAP: 1.0,             // точная стыковка гексов без швов
 
     /* камера */
@@ -278,7 +278,9 @@
     {
       sky: { bg: 0x060a14, fog: 0x0a1626, dens: 0.010, sun: 0xfff2d8, sunI: 1.0,
              hemiSky: 0xa8c8ff, hemiGround: 0x241a33, hemiI: 0.5, rim: 0x4a78ff, rimI: 0.5,
-             glow: 0x7fd6ff, particle: 'dust', pColor: 0xcfeaff, pSize: 0.06, pSpeed: 0.3 },
+             glow: 0x7fd6ff, particle: 'dust', pColor: 0xcfeaff, pSize: 0.06, pSpeed: 0.3,
+             distant: { color: 0x4a86d8, emissive: 0x0b1c33, size: 15, moon: true, moonColor: 0xd8d2c0, moonSize: 4 } },
+      orbit: { moons: [{ size: 0.075, r: 4.6, speed: 1.0, color: 0xd8d2c0, tilt: 0.18 }], station: true, sunSize: 9, sunColor: 0xfff2d8 },
       id: 'kepler', name: 'Кеплер-442b', icon: '🌍', tag: 'Тёплый мир',
       atmo: 2, temp: 291, grav: 1.1, rad: 12, water: true, res: { bio: 6, metal: 4, rare: 2 },
       desc: 'Мягкий климат, есть вода. Идеальная цель для первой колонии.',
@@ -288,7 +290,9 @@
     {
       sky: { bg: 0x0a0806, fog: 0x1c1408, dens: 0.014, sun: 0xffd9a0, sunI: 1.05,
              hemiSky: 0xffc98a, hemiGround: 0x3a2a18, hemiI: 0.55, rim: 0xff9a4a, rimI: 0.35,
-             glow: 0xffc98a, particle: 'dust', pColor: 0xd9b884, pSize: 0.07, pSpeed: 0.55 },
+             glow: 0xffc98a, particle: 'dust', pColor: 0xd9b884, pSize: 0.07, pSpeed: 0.55,
+             distant: { color: 0xd8a05a, emissive: 0x2a1a08, size: 19, ring: true, ringColor: 0xe8c894, moon: false } },
+      orbit: { moons: [{ size: 0.085, r: 5.2, speed: 0.8, color: 0xc9b48f, tilt: 0.3 }, { size: 0.045, r: 3.4, speed: 1.6, color: 0x9a8b74, tilt: -0.5 }], debris: true, sunSize: 10, sunColor: 0xffd9a0 },
       id: 'gliese', name: 'Глизе-667C', icon: '🪐', tag: 'Сухой мир',
       atmo: 2, temp: 276, grav: 1.3, rad: 28, water: true, res: { bio: 4, metal: 6, rare: 3 },
       desc: 'Разрежённый воздух и пыльные бури. Металла много.',
@@ -298,7 +302,9 @@
     {
       sky: { bg: 0x0c0406, fog: 0x240a10, dens: 0.016, sun: 0xff8a6a, sunI: 1.1,
              hemiSky: 0xff7a5a, hemiGround: 0x2a0a12, hemiI: 0.45, rim: 0xff4a3d, rimI: 0.6,
-             glow: 0xff6a4a, particle: 'embers', pColor: 0xff8a4a, pSize: 0.05, pSpeed: 0.8 },
+             glow: 0xff6a4a, particle: 'embers', pColor: 0xff8a4a, pSize: 0.05, pSpeed: 0.8,
+             distant: { color: 0xc04a3a, emissive: 0x3a0e08, size: 24, moon: false, sunSize: 18 } },
+      orbit: { moons: [], debris: true, sunSize: 14, sunColor: 0xff8a6a },
       id: 'trappist', name: 'TRAPPIST-1e', icon: '🔴', tag: 'Красный карлик',
       atmo: 1, temp: 254, grav: 0.9, rad: 55, water: false, res: { bio: 2, metal: 7, rare: 5 },
       desc: 'Токсичная пустошь и радиация. Нужна полная очистка.',
@@ -308,7 +314,9 @@
     {
       sky: { bg: 0x02030a, fog: 0x05070f, dens: 0.008, sun: 0xdfe8ff, sunI: 1.25,
              hemiSky: 0x8899bb, hemiGround: 0x101018, hemiI: 0.35, rim: 0x3a4a7a, rimI: 0.3,
-             glow: 0x445a8a, particle: 'none', pColor: 0xffffff, pSize: 0.05, pSpeed: 0.2 },
+             glow: 0x445a8a, particle: 'none', pColor: 0xffffff, pSize: 0.05, pSpeed: 0.2,
+             distant: { color: 0x2a2a34, emissive: 0x0a0a10, size: 12, moon: true, moonColor: 0x8a8a96, moonSize: 3, sunSize: 14 } },
+      orbit: { moons: [{ size: 0.05, r: 3.8, speed: 1.2, color: 0x8a8a96, tilt: 0.1 }], debris: true, sunSize: 6, sunColor: 0xdfe8ff },
       id: 'proxima', name: 'Проксима-b', icon: '🌑', tag: 'Мёртвый мир',
       atmo: 0, temp: 232, grav: 1.2, rad: 82, water: false, res: { bio: 1, metal: 8, rare: 6 },
       desc: 'Нет атмосферы, жёсткая радиация. Испытание для командира.',
@@ -318,7 +326,9 @@
     {
       sky: { bg: 0x0a0603, fog: 0x2a1a08, dens: 0.019, sun: 0xffc46a, sunI: 1.15,
              hemiSky: 0xffc07a, hemiGround: 0x33220c, hemiI: 0.6, rim: 0xffa03a, rimI: 0.45,
-             glow: 0xffb44a, particle: 'dust', pColor: 0xffd08a, pSize: 0.065, pSpeed: 0.4 },
+             glow: 0xffb44a, particle: 'dust', pColor: 0xffd08a, pSize: 0.065, pSpeed: 0.4,
+             distant: { color: 0xe0b070, emissive: 0x33220c, size: 21, ring: true, ringColor: 0xf0d6a8, moon: true } },
+      orbit: { moons: [{ size: 0.08, r: 5.0, speed: 0.9, color: 0xe0cfa8, tilt: 0.25 }, { size: 0.05, r: 3.6, speed: 1.5, color: 0xb9a684, tilt: -0.35 }], station: true, sunSize: 11, sunColor: 0xffc46a },
       id: 'hd40307', name: 'HD-40307g', icon: '🌫️', tag: 'Плотная атмосфера',
       atmo: 4, temp: 308, grav: 1.6, rad: 30, water: true, res: { bio: 5, metal: 5, rare: 4 },
       desc: 'Плотный воздух и жара. Нужно охлаждение.',
@@ -328,7 +338,9 @@
     {
       sky: { bg: 0x040810, fog: 0x0a1a2a, dens: 0.013, sun: 0xd8ecff, sunI: 0.95,
              hemiSky: 0xcfe6ff, hemiGround: 0x1a2434, hemiI: 0.55, rim: 0x6aa8ff, rimI: 0.5,
-             glow: 0x9fd8ff, particle: 'snow', pColor: 0xffffff, pSize: 0.075, pSpeed: 0.35 },
+             glow: 0x9fd8ff, particle: 'snow', pColor: 0xffffff, pSize: 0.075, pSpeed: 0.35,
+             distant: { color: 0x9fd0f0, emissive: 0x102838, size: 17, ring: true, ringColor: 0xcfe8ff, moon: true, moonColor: 0xe8f4ff } },
+      orbit: { moons: [{ size: 0.07, r: 4.4, speed: 1.1, color: 0xe8f4ff, tilt: 0.22 }, { size: 0.05, r: 5.8, speed: 0.7, color: 0xbfd8ea, tilt: -0.4 }], sunSize: 8, sunColor: 0xd8ecff },
       id: 'wolf', name: 'Вольф-1061c', icon: '🧿', tag: 'Ледяной рубеж',
       atmo: 2, temp: 262, grav: 1.4, rad: 41, water: true, res: { bio: 3, metal: 6, rare: 5 },
       desc: 'Ледники и редкие элементы. Холодно, но жить можно.',

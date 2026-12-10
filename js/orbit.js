@@ -17,9 +17,15 @@
   let clouds = null;
   let atmo = null;
   let ring = null;
+  let ringOuter = null;
   let moon = null;
+  let moons = [];
   let stars = null;
   let sun = null;
+  let skyDome = null;
+  let debris = null;
+  let station = null;
+  let orbitDust = null;
 
   let raf = 0;
   let lastT = 0;
@@ -41,6 +47,24 @@
   /* ---------------- текстуры ---------------- */
 
   function hex(n) { return '#' + (n & 0xffffff).toString(16).padStart(6, '0'); }
+
+  /** Круглая мягкая точка: Points без текстуры рисует квадраты. */
+  let dotTex = null;
+  function softDot() {
+    if (dotTex) return dotTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.7, 'rgba(255,255,255,0.25)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 32, 32);
+    dotTex = new T.CanvasTexture(c);
+    return dotTex;
+  }
 
   function seededRnd(key) {
     let seed = 1;
@@ -295,8 +319,29 @@
       pos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
     }
     sg.setAttribute('position', new T.BufferAttribute(pos, 3));
-    stars = new T.Points(sg, new T.PointsMaterial({ color: 0xdfeaff, size: 0.32, sizeAttenuation: true, transparent: true, opacity: 0.9 }));
+    stars = new T.Points(sg, new T.PointsMaterial({
+      color: 0xdfeaff, size: 0.42, sizeAttenuation: true, map: softDot(),
+      transparent: true, opacity: 0.9, depthWrite: false, alphaTest: 0.02
+    }));
     scene.add(stars);
+    // ближняя пыль: даёт ощущение полёта вокруг планеты
+    const dg = new T.BufferGeometry();
+    const DN = 320;
+    const dpos = new Float32Array(DN * 3);
+    for (let i = 0; i < DN; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      const r = 7.5 + Math.random() * 6;   // держим пыль дальше камеры, иначе близкие точки — гигантские квадраты
+      dpos[i * 3] = Math.sin(b) * Math.cos(a) * r;
+      dpos[i * 3 + 1] = Math.cos(b) * r * 0.7;
+      dpos[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+    }
+    dg.setAttribute('position', new T.BufferAttribute(dpos, 3));
+    orbitDust = new T.Points(dg, new T.PointsMaterial({
+      color: 0xcfe4ff, size: 0.09, map: softDot(), transparent: true, opacity: 0.45,
+      depthWrite: false, alphaTest: 0.02
+    }));
+    scene.add(orbitDust);
 
     sun = new T.Sprite(new T.SpriteMaterial({
       map: glowTexture(), color: 0xfff0d0, transparent: true, blending: T.AdditiveBlending, depthWrite: false
@@ -304,6 +349,97 @@
     sun.scale.set(9, 9, 1);
     sun.position.set(22, 12, -26);
     scene.add(sun);
+  }
+
+  /** Небо, спутники, обломки и станция — своё для каждого типа планеты. */
+  function buildOrbitExtras(def) {
+    const sky = def.sky || {};
+    const orb = def.orbit || {};
+
+    // панорама с секторами (тот же генератор, что и на поверхности)
+    if (SF.render3d && SF.render3d.makeSky) {
+      const tex = SF.render3d.makeSky('orbit|' + def.id, sky, { w: 4096, dim: 0.4 });
+      tex.mapping = T.EquirectangularReflectionMapping;
+      skyDome = new T.Mesh(
+        new T.SphereGeometry(150, 48, 32),
+        new T.MeshBasicMaterial({ map: tex, side: T.BackSide, depthWrite: false, fog: false })
+      );
+      skyDome.rotation.y = seededRnd(def.id + '|sky')() * Math.PI * 2;
+      scene.add(skyDome);
+    }
+
+    // обломки: пылевое кольцо у мёртвых и выжженных миров
+    if (orb.debris) {
+      const rnd = seededRnd(def.id + '|deb');
+      const DN = 420;
+      const g = new T.BufferGeometry();
+      const pos = new Float32Array(DN * 3);
+      for (let i = 0; i < DN; i++) {
+        const a = rnd() * Math.PI * 2;
+        const r = 1.55 + rnd() * 0.55;
+        pos[i * 3] = Math.cos(a) * r;
+        pos[i * 3 + 1] = (rnd() - 0.5) * 0.12;
+        pos[i * 3 + 2] = Math.sin(a) * r;
+      }
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      debris = new T.Points(g, new T.PointsMaterial({
+        color: 0xc0b4a4, size: 0.05, map: softDot(), transparent: true, opacity: 0.85,
+        depthWrite: false, alphaTest: 0.02
+      }));
+      debris.rotation.x = 0.32;
+      debris.rotation.z = 0.14;
+      scene.add(debris);
+    }
+
+    // орбитальная станция: цилиндр, панели и маяк
+    if (orb.station) {
+      station = new T.Group();
+      const hull = new T.Mesh(
+        new T.CylinderGeometry(0.022, 0.022, 0.14, 10),
+        new T.MeshStandardMaterial({ color: 0xd9e3ee, roughness: 0.5, metalness: 0.6 })
+      );
+      hull.rotation.z = Math.PI / 2;
+      station.add(hull);
+      const panelMat = new T.MeshStandardMaterial({ color: 0x2a5aa8, roughness: 0.35, metalness: 0.5,
+        emissive: 0x0a1a3a, emissiveIntensity: 0.6 });
+      for (const sx of [-1, 1]) {
+        const p = new T.Mesh(new T.BoxGeometry(0.13, 0.006, 0.06), panelMat);
+        p.position.x = sx * 0.14;
+        station.add(p);
+      }
+      const beacon = new T.Sprite(new T.SpriteMaterial({
+        map: glowTexture(), color: 0xff6a5a, transparent: true,
+        blending: T.AdditiveBlending, depthWrite: false
+      }));
+      beacon.scale.set(0.12, 0.12, 1);
+      beacon.position.y = 0.05;
+      station.add(beacon);
+      station.userData.beacon = beacon;
+      scene.add(station);
+    }
+
+    // луны по конфигу: у каждого мира свой набор
+    moons = (orb.moons || []).map((m, i) => {
+      const mesh = new T.Mesh(
+        new T.SphereGeometry(m.size, 24, 16),
+        new T.MeshStandardMaterial({ color: m.color || 0xbfc4cc, roughness: 1, metalness: 0 })
+      );
+      const orbitGroup = new T.Group();
+      orbitGroup.rotation.x = m.tilt || 0;
+      orbitGroup.add(mesh);
+      scene.add(orbitGroup);
+      return { mesh, group: orbitGroup, r: m.r || 4.6, speed: m.speed || 1, phase: i * 2.1 };
+    });
+    moon = moons.length ? moons[0].mesh : null;
+
+    if (orbitDust) orbitDust.material.color.set(sky.pColor || 0xcfe4ff);
+
+    // солнце: размер и цвет из темы
+    if (sun) {
+      sun.material.color.set(orb.sunColor || sky.sun || 0xfff0d0);
+      const sz = orb.sunSize || 9;
+      sun.scale.set(sz, sz, 1);
+    }
   }
 
   function buildPlanet(def) {
@@ -354,26 +490,26 @@
     group.add(atmo);
 
     // Кольца — у части миров (газовые/ледяные).
-    const hasRing = def.id === 'gliese' || def.id === 'hd40307' || def.id === 'wolf';
+    const hasRing = !!(def.sky && def.sky.distant && def.sky.distant.ring);
     if (hasRing) {
+      const rc = (def.sky.distant.ringColor) || 0xc9d8ff;
       ring = new T.Mesh(
-        new T.RingGeometry(1.42, 2.15, 128, 1),
-        new T.MeshBasicMaterial({
-          color: 0xc9d8ff, transparent: true, opacity: 0.22,
-          side: T.DoubleSide, depthWrite: false
-        })
+        new T.RingGeometry(1.4, 1.95, 128, 1),
+        new T.MeshBasicMaterial({ color: rc, transparent: true, opacity: 0.18,
+          side: T.DoubleSide, depthWrite: false })
       );
       ring.rotation.x = Math.PI / 2.15;
       ring.rotation.z = 0.22;
       group.add(ring);
+      // второй, разреженный слой — кольцо выглядит объёмнее
+      ringOuter = new T.Mesh(
+        new T.RingGeometry(2.1, 2.42, 128, 1),
+        new T.MeshBasicMaterial({ color: rc, transparent: true, opacity: 0.1,
+          side: T.DoubleSide, depthWrite: false })
+      );
+      ringOuter.rotation.copy(ring.rotation);
+      group.add(ringOuter);
     }
-
-    // Луна: маленький серый шар на орбите.
-    moon = new T.Mesh(
-      new T.SphereGeometry(0.075, 24, 16),
-      new T.MeshStandardMaterial({ color: 0xbfc4cc, roughness: 1, metalness: 0 })
-    );
-    group.add(moon);
 
     group.rotation.y = view.spin;   // цикл обновит, но раскладке площадок нужна текущая ориентация
     group.rotation.z = view.tilt;
@@ -601,7 +737,7 @@
     if (!scene) return;
     for (let i = scene.children.length - 1; i >= 0; i--) {
       const o = scene.children[i];
-      if (o.isLight || o === stars || o === sun) continue;
+      if (o.isLight || o === stars || o === sun || o === orbitDust) continue;
       scene.remove(o);
       o.traverse((m) => {
         if (m.geometry) m.geometry.dispose();
@@ -613,7 +749,8 @@
         }
       });
     }
-    planet = clouds = atmo = ring = moon = null;
+    planet = clouds = atmo = ring = ringOuter = moon = null;
+    moons = []; skyDome = debris = station = null;   // пыль живёт всю сессию, её не трогаем
   }
 
   /* ---------------- экран ---------------- */
@@ -799,12 +936,26 @@
     }
     if (clouds) clouds.rotation.y += dt * 0.012;
     if (ring) ring.rotation.z += dt * 0.02;
-    if (moon) {
-      const a = now * 0.00016;
-      moon.position.set(Math.cos(a) * 4.6, Math.sin(a * 0.7) * 1.1, Math.sin(a) * 4.6);
-      moon.visible = moon.position.z < 2.2;   // не подлетаем к камере вплотную
+    if (ringOuter) ringOuter.rotation.z += dt * 0.014;
+    moons.forEach((m) => {
+      const a = now * 0.00016 * m.speed + m.phase;
+      m.mesh.position.set(Math.cos(a) * m.r, Math.sin(a * 0.6) * 0.55, Math.sin(a) * m.r);
+      m.mesh.visible = m.mesh.position.z < m.r * 0.45;   // не подлетаем к камере вплотную
+    });
+    if (debris) debris.rotation.y += dt * 0.05;
+    if (orbitDust) orbitDust.rotation.y -= dt * 0.012;
+    if (skyDome) skyDome.rotation.y += dt * 0.0035;
+    if (station) {
+      const a = now * 0.00009;
+      station.position.set(Math.cos(a) * 1.95, Math.sin(a * 0.8) * 0.42, Math.sin(a) * 1.95);
+      station.lookAt(0, 0, 0);
+      const beacon = station.userData.beacon;
+      if (beacon) beacon.material.opacity = 0.35 + Math.abs(Math.sin(now * 0.004)) * 0.65;
     }
-    if (stars) stars.rotation.y += dt * 0.004;
+    if (stars) {
+      stars.rotation.y += dt * 0.004;
+      stars.material.opacity = 0.82 + Math.sin(now * 0.0016) * 0.1;   // мерцание
+    }
 
     if (planet && planet.material && planet.material.userData.uSun) {
       planet.material.userData.uSun.value
@@ -881,6 +1032,7 @@
     view.auto = true;
     clearPlanet();
     buildPlanet(def);
+    buildOrbitExtras(def);
     paintCard(def);
     const fade = document.getElementById('orbFade');
     if (fade) fade.style.opacity = '0';
@@ -960,6 +1112,11 @@
       running, landing, raf, spin: view.spin, zoom: view.zoom, pending: !!pending,
       markers: markers.length, picked, pickedDir: pickedDir(), lastPick,
       traits: markers.map((m) => (m.ocean ? 'ocean' : m.trait)),
+      extras: {
+        sky: !!skyDome, debris: !!debris, station: !!station, dust: !!orbitDust,
+        moons: moons.length, rings: (ring ? 1 : 0) + (ringOuter ? 1 : 0),
+        sunColor: sun ? '#' + sun.material.color.getHexString() : null
+      },
       list: markers.map((m, i) => {
         const w = m.dir.clone();
         if (planet && planet.parent) w.applyQuaternion(planet.parent.quaternion);

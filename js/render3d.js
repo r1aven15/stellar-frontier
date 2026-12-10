@@ -37,6 +37,10 @@
   let galaxyGroup = null;
   let stars = null;
   let dust = null;
+  let dustFar = null;
+  let meteors = null;
+  let meteorTimer = 0;
+  let lastSky = null;   // сведения о последней построенной панораме (для тестов)
   let sunLight = null;
   let hemiLight = null;
   let rimLight = null;
@@ -199,17 +203,21 @@
     // разведанных гексов пропадает в темноте при вращении камеры.
     scene.add(new THREE.AmbientLight(0x44618f, 0.55));
     sunLight = new THREE.DirectionalLight(0xfff2d8, 1.0);
-    sunLight.position.set(16, 26, 12);
+    // Свет и тени масштабируются от радиуса планеты: карта может быть крупной.
+    const R0 = H.isGlobe() ? H.GLOBE.R : 6;
+    const k = R0 / 5.76;
+    sunLight.position.set(16 * k, 26 * k, 12 * k);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     const sc = sunLight.shadow.camera;
-    sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 90;
+    const sb = R0 * 1.15;
+    sc.left = -sb; sc.right = sb; sc.top = sb; sc.bottom = -sb; sc.near = 1; sc.far = R0 * 9;
     sunLight.shadow.bias = -0.0012;
     sunLight.shadow.normalBias = 0.02;
     scene.add(sunLight);
     rimLight = new THREE.DirectionalLight(0x4a78ff, 0.5);
-    rimLight.position.set(-14, 9, -16);
+    rimLight.position.set(-14 * k, 9 * k, -16 * k);
     scene.add(rimLight);
 
     propGroup = new THREE.Group();
@@ -228,6 +236,7 @@
     buildGalaxy();
     buildSkybox();
     buildDust();
+    buildMeteors();
     buildAtmosphere();
     buildAtmoHalo();
     buildNebula();
@@ -331,7 +340,8 @@
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     stars = new THREE.Points(g, new THREE.PointsMaterial({
       size: 1.6, vertexColors: true, transparent: true, opacity: 0.95,
-      sizeAttenuation: true, depthWrite: false
+      sizeAttenuation: true, depthWrite: false,
+      map: softDot(), alphaTest: 0.02
     }));
     scene.add(stars);
   }
@@ -391,64 +401,223 @@
     scene.add(atmoHalo);
   }
 
-  /** Панорама: процедурная туманность на большой сфере, своя для каждой планеты. */
-  function nebulaTexture(key, colA, colB, colC) {
-    const w = 1024, h = 512;
+  /* ---------- панорама: зоны неба с видимой границей ---------- */
+
+  /** Круглая мягкая точка: без текстуры Points рисует квадраты. */
+  let dotTex = null;
+  function softDot() {
+    if (dotTex) return dotTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.7, 'rgba(255,255,255,0.25)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 32, 32);
+    dotTex = new THREE.CanvasTexture(c);
+    return dotTex;
+  }
+
+  /** Детерминированный ГПСЧ от строки: у каждой планеты своё небо. */
+  function seeded(key) {
+    let seed = 1;
+    for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) >>> 0;
+    return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  }
+
+  /** 2–4 зоны неба: у каждой свой оттенок, плотность звёзд и туманность. */
+  function skyZones(theme, rnd) {
+    const src = [theme.glow, theme.sun, theme.fog, theme.bg];
+    const n = 6 + Math.floor(rnd() * 3);   // 6–8 секторов: граница всегда в кадре
+    const zones = [];
+    for (let i = 0; i < n; i++) {
+      const base = new THREE.Color(src[i % src.length]);
+      const hsl = {};
+      base.getHSL(hsl);
+      const hue = (hsl.h + (rnd() - 0.5) * 0.18 + 1) % 1;
+      const col = new THREE.Color().setHSL(hue, Math.min(1, 0.35 + rnd() * 0.5), 0.34 + rnd() * 0.26);
+      zones.push({
+        css: 'rgb(' + Math.round(col.r * 255) + ',' + Math.round(col.g * 255) + ',' + Math.round(col.b * 255) + ')',
+        rgb: hexRgb(col.getHex()),
+        stars: 160 + Math.floor(rnd() * 340),
+        blobs: 3 + Math.floor(rnd() * 4),
+        milky: rnd() < 0.45,
+        weight: 0.75 + rnd() * 0.5
+      });
+    }
+    const sum = zones.reduce((a, z) => a + z.weight, 0);
+    zones.forEach((z) => { z.w = z.weight / sum; });
+    return zones;
+  }
+
+  /**
+   * Панорама миссии: тёмный космос, зоны-сектора с разными оттенками,
+   * на стыках — светящаяся граница. При вращении карты видно, где кончается
+   * один фон и начинается другой.
+   */
+  function skyTexture(key, theme, opts) {
+    opts = opts || {};
+    const dim = opts.dim || 1;                       // орбита смотрит в упор: гасим облака
+    const w = opts.w || 2048, h = Math.round(w / 2);
+    const A = (v) => Math.min(1, v * dim).toFixed(2);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const g = c.getContext('2d');
-    // вертикальный градиент: у горизонта светлее, к зениту темнее
-    const grad = g.createLinearGradient(0, 0, 0, h);
-    const fog = 'rgba(' + hexRgb(colC) + ',';
-    grad.addColorStop(0, '#02030a');
-    grad.addColorStop(0.3, '#050914');
-    grad.addColorStop(0.44, fog + '0.34)');
-    grad.addColorStop(0.5, fog + '0.42)');
-    grad.addColorStop(0.58, fog + '0.3)');
-    grad.addColorStop(0.74, '#04060e');
-    grad.addColorStop(1, '#02030a');
-    g.fillStyle = grad;
+    const rnd = seeded(key);
+    const zones = skyZones(theme, rnd);
+
+    // базовый вертикальный градиент: к «горизонту» чуть светлее
+    const base = g.createLinearGradient(0, 0, 0, h);
+    base.addColorStop(0, '#010208');
+    base.addColorStop(0.3, '#02030a');
+    base.addColorStop(0.5, '#040610');
+    base.addColorStop(0.7, '#02030a');
+    base.addColorStop(1, '#010106');
+    g.fillStyle = base;
     g.fillRect(0, 0, w, h);
 
-    // детерминированный «рандом» от ключа планеты
-    let seed = 1;
-    for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) >>> 0;
-    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    // границы зон по долготе
+    let x = rnd() * w;
+    const seams = [];
+    zones.forEach((z) => {
+      z.x0 = x;
+      z.x1 = x + z.w * w;
+      seams.push(z.x1 % w);
+      x = z.x1;
+    });
 
-    const blob = (x, y, r, col, a) => {
-      const grd = g.createRadialGradient(x, y, 0, x, y, r);
-      grd.addColorStop(0, col.replace('ALPHA', a));
-      grd.addColorStop(0.55, col.replace('ALPHA', a * 0.35));
-      grd.addColorStop(1, col.replace('ALPHA', 0));
-      g.fillStyle = grd;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
+    const band = (z) => {
+      const bw = z.x1 - z.x0;
+      const grd = g.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, 'rgba(' + z.rgb + ',' + A(0.03) + ')');
+      grd.addColorStop(0.3, 'rgba(' + z.rgb + ',' + A(0.07) + ')');
+      grd.addColorStop(0.5, 'rgba(' + z.rgb + ',' + A(0.12) + ')');
+      grd.addColorStop(0.7, 'rgba(' + z.rgb + ',' + A(0.07) + ')');
+      grd.addColorStop(1, 'rgba(' + z.rgb + ',' + A(0.03) + ')');
+      // рисуем с запасом по обе стороны — так шов на стыке -w..0 и w..2w не рвётся
+      for (let k = -1; k <= 1; k++) {
+        g.fillStyle = grd;
+        g.fillRect(z.x0 + k * w, 0, bw, h);
+      }
     };
-    const cols = [colA, colB, colC];
-    for (let i = 0; i < 12; i++) {
-      const col = cols[i % 3];
-      blob(rnd() * w, 40 + rnd() * (h - 80), 130 + rnd() * 260, col, 0.22 + rnd() * 0.24);
-    }
-    // звёздная пыль
-    for (let i = 0; i < 110; i++) {
-      const a = 0.25 + rnd() * 0.6;
-      g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')';
-      const r = rnd() < 0.9 ? 1 : 1.8;
-      g.fillRect(rnd() * w, rnd() * h, r, r);
-    }
-    // полоса «млечного пути»
-    g.save();
-    g.translate(w * 0.5, h * 0.42);
-    g.rotate(-0.28);
-    const band = g.createLinearGradient(0, -90, 0, 90);
-    band.addColorStop(0, 'rgba(0,0,0,0)');
-    band.addColorStop(0.5, colA.replace('ALPHA', '0.22'));
-    band.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = band;
-    g.fillRect(-w, -90, w * 2, 180);
-    g.restore();
+    zones.forEach(band);
 
+    // туманности внутри своих зон (клип по полосе)
+    zones.forEach((z) => {
+      for (let k = -1; k <= 1; k++) {
+        g.save();
+        g.beginPath();
+        g.rect(z.x0 + k * w, 0, z.x1 - z.x0, h);
+        g.clip();
+        for (let i = 0; i < z.blobs; i++) {
+          const cx = z.x0 + k * w + rnd() * (z.x1 - z.x0);
+          const cy = 90 + rnd() * (h - 180);
+          const r = 90 + rnd() * 200;
+          const a = 0.3 + rnd() * 0.4;
+          const grd = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+          grd.addColorStop(0, 'rgba(' + z.rgb + ',' + A(a) + ')');
+          grd.addColorStop(0.45, 'rgba(' + z.rgb + ',' + A(a * 0.4) + ')');
+          grd.addColorStop(1, 'rgba(' + z.rgb + ',0)');
+          g.fillStyle = grd;
+          g.fillRect(cx - r, cy - r, r * 2, r * 2);
+          // тёмная прожилка поверх облака — объём и «волокнистость»
+          g.save();
+          g.globalCompositeOperation = 'destination-out';
+          for (let d = 0; d < 3; d++) {
+            const dx = cx + (rnd() - 0.5) * r, dy = cy + (rnd() - 0.5) * r * 0.5;
+            const dr = r * (0.18 + rnd() * 0.3);
+            const dg = g.createRadialGradient(dx, dy, 0, dx, dy, dr);
+            dg.addColorStop(0, 'rgba(0,0,0,' + A(0.2 + rnd() * 0.3) + ')');
+            dg.addColorStop(1, 'rgba(0,0,0,0)');
+            g.fillStyle = dg;
+            g.fillRect(dx - dr, dy - dr, dr * 2, dr * 2);
+          }
+          g.restore();
+        }
+        if (z.milky) {
+          g.save();
+          g.translate(z.x0 + k * w + (z.x1 - z.x0) / 2, h * 0.42);
+          g.rotate(-0.26);
+          const mb = g.createLinearGradient(0, -60, 0, 60);
+          mb.addColorStop(0, 'rgba(' + z.rgb + ',0)');
+          mb.addColorStop(0.5, 'rgba(' + z.rgb + ',' + A(0.11) + ')');
+          mb.addColorStop(1, 'rgba(' + z.rgb + ',0)');
+          g.fillStyle = mb;
+          g.fillRect(-(z.x1 - z.x0), -60, (z.x1 - z.x0) * 2, 120);
+          g.restore();
+        }
+        g.restore();
+      }
+    });
+
+    // звёзды: плотность своя у каждой зоны
+    zones.forEach((z) => {
+      for (let i = 0; i < z.stars; i++) {
+        const sx = z.x0 + rnd() * (z.x1 - z.x0);
+        const sy = rnd() * h;
+        const a = 0.3 + rnd() * 0.7;
+        const r = rnd() < 0.88 ? 0.8 : 1.7;
+        g.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')';
+        g.fillRect(sx % w, sy, r, r);
+        if (r > 1.5) {
+          // крестовина у ярких звёзд
+          g.fillStyle = 'rgba(255,255,255,' + (a * 0.35).toFixed(2) + ')';
+          g.fillRect((sx % w) - 3, sy + 0.5, 7, 0.8);
+          g.fillRect((sx % w) + 0.5, sy - 3, 0.8, 7);
+        }
+      }
+    });
+
+    // шов между зонами: тонкая яркая линия + широкое свечение
+    seams.forEach((sx, i) => {
+      const a = zones[i];
+      const b = zones[(i + 1) % zones.length];
+      const mix = 'rgba(' + a.rgb + ',';
+      const mixB = 'rgba(' + b.rgb + ',';
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      // мягкое свечение по обе стороны
+      const glow = g.createLinearGradient(sx - 70, 0, sx + 70, 0);
+      glow.addColorStop(0, mixB + '0)');
+      glow.addColorStop(0.4, mixB + A(0.16) + ')');
+      glow.addColorStop(0.5, mix + A(0.34) + ')');
+      glow.addColorStop(0.6, mix + A(0.16) + ')');
+      glow.addColorStop(1, mix + '0)');
+      g.fillStyle = glow;
+      g.fillRect(sx - 90 * (w / 2048), 0, 180 * (w / 2048), h);
+      // ядро шва
+      const core = g.createLinearGradient(sx - 4, 0, sx + 4, 0);
+      core.addColorStop(0, mix + '0)');
+      core.addColorStop(0.5, 'rgba(255,255,255,' + A(0.55) + ')');
+      core.addColorStop(1, mix + '0)');
+      g.fillStyle = core;
+      g.fillRect(sx - 4, 0, 8, h);
+      // маяки вдоль границы: читается как рубеж сектора
+      for (let by = 40 * (h / 1024); by < h; by += 74 * (h / 1024)) {
+        const r = 1.6 + (by % 3 === 0 ? 0.8 : 0);
+        const bg = g.createRadialGradient(sx, by, 0, sx, by, r * 4);
+        bg.addColorStop(0, 'rgba(255,255,255,' + A(0.85) + ')');
+        bg.addColorStop(0.4, mixB + A(0.3) + ')');
+        bg.addColorStop(1, mixB + '0)');
+        g.fillStyle = bg;
+        g.fillRect(sx - r * 4, by - r * 4, r * 8, r * 8);
+      }
+      g.restore();
+    });
+
+    lastSky = {
+      key,
+      zones: zones.length,
+      seams: seams.map((v) => +(v / w).toFixed(3)),
+      palette: zones.map((z) => z.rgb),
+      stars: zones.reduce((a, z) => a + z.stars, 0)
+    };
     const tex = new THREE.CanvasTexture(c);
     tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.anisotropy = 4;
     return tex;
   }
 
@@ -484,6 +653,10 @@
     particleSpeed = t.pSpeed || 0.3;
     particlesOn = particleKind !== 'none';
     if (dust) dust.visible = particlesOn && mode === 'mission';
+    if (dustFar) {
+      dustFar.visible = particlesOn && mode === 'mission';
+      dustFar.material.color.set(t.pColor);
+    }
 
     if (atmoHalo) {
       atmoHalo.material.color.set(t.glow);
@@ -492,21 +665,33 @@
     if (sunGlow) sunGlow.material.color.set(t.sun);
 
     // панорама пересобирается только при смене планеты
-    const key = t.bg + ':' + t.glow + ':' + t.sun;
+    const key = t.bg + ':' + t.glow + ':' + t.sun + ':' + t.fog;
     if (nebula && key !== nebulaKey) {
       nebulaKey = key;
       if (nebula.material.map) nebula.material.map.dispose();
-      nebula.material.map = nebulaTexture(key,
-        'rgba(' + hexRgb(t.glow) + ',ALPHA)',
-        'rgba(' + hexRgb(t.sun) + ',ALPHA)',
-        'rgba(' + hexRgb(t.fog) + ',ALPHA)');
+      nebula.material.map = skyTexture(key, t);
       nebula.material.needsUpdate = true;
     }
+    // дальний мир: у каждой планеты своя «соседка» на горизонте
+    const far = t.distant || {};
     if (skyPlanet) {
-      skyPlanet.material.color.set(t.glow);
-      skyPlanet.material.emissive.set(t.fog);
+      skyPlanet.visible = far.show !== false;
+      skyPlanet.material.color.set(far.color || t.glow);
+      skyPlanet.material.emissive.set(far.emissive || t.fog);
+      const s = far.size || 17;
+      skyPlanet.scale.setScalar(s / 17);
     }
-    if (skyMoon) skyMoon.material.color.set(t.sun);
+    if (skyRing) {
+      skyRing.visible = !!far.ring;
+      skyRing.material.color.set(far.ringColor || t.glow);
+      skyRing.material.opacity = far.ring ? 0.16 : 0;
+    }
+    if (skyMoon) {
+      skyMoon.visible = far.moon !== false;
+      skyMoon.material.color.set(far.moonColor || t.sun);
+      skyMoon.scale.setScalar((far.moonSize || 4) / 4);
+    }
+    if (sunGlow) sunGlow.scale.setScalar((far.sunSize || 26) / 26);
   }
 
   function hexRgb(hex) {
@@ -592,11 +777,63 @@
       }
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    // своя скорость у каждой частицы: облако не вращается монолитом
+    g.userData.speed = Array.from({ length: N }, () => 0.35 + Math.random() * 0.9);
+    g.userData.phase = Array.from({ length: N }, () => Math.random() * Math.PI * 2);
     dust = new THREE.Points(g, new THREE.PointsMaterial({
-      color: 0xbfe6ff, size: 0.06, transparent: true, opacity: 0.5, depthWrite: false
+      color: 0xbfe6ff, size: 0.085, map: softDot(), transparent: true, opacity: 0.62,
+      depthWrite: false, alphaTest: 0.02
     }));
     dust.visible = false;
     scene.add(dust);
+
+    // дальний слой: крупнее и медленнее — даёт параллакс
+    const N2 = 180;
+    const g2 = new THREE.BufferGeometry();
+    const pos2 = new Float32Array(N2 * 3);
+    for (let i = 0; i < N2; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      const r = R ? R * (1.6 + Math.random() * 0.9) : 24;
+      pos2[i * 3] = Math.sin(b) * Math.cos(a) * r;
+      pos2[i * 3 + 1] = Math.cos(b) * r;
+      pos2[i * 3 + 2] = Math.sin(b) * Math.sin(a) * r;
+    }
+    g2.setAttribute('position', new THREE.BufferAttribute(pos2, 3));
+    dustFar = new THREE.Points(g2, new THREE.PointsMaterial({
+      color: 0xcfe6ff, size: R ? 0.3 : 0.18, map: softDot(), transparent: true,
+      opacity: 0.4, depthWrite: false, alphaTest: 0.02
+    }));
+    dustFar.visible = false;
+    scene.add(dustFar);
+  }
+
+  /** Падающие звёзды: редкие яркие штрихи на фоне. */
+  function buildMeteors() {
+    const tex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 8;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 64, 0);
+      grd.addColorStop(0, 'rgba(255,255,255,0)');
+      grd.addColorStop(0.75, 'rgba(210,235,255,0.75)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 8);
+      return new THREE.CanvasTexture(c);
+    })();
+    meteors = [];
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: tex, color: 0xdcefff, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+      }));
+      sp.scale.set(14, 0.7, 1);
+      sp.visible = false;
+      sp.userData = { life: 0, ttl: 0, from: new THREE.Vector3(), dir: new THREE.Vector3() };
+      scene.add(sp);
+      meteors.push(sp);
+    }
   }
 
   /* ================= геометрия ландшафта ================= */
@@ -2695,12 +2932,13 @@
     colonyGroup.visible = true;
     if (turretGroup) turretGroup.visible = true;
     if (dust) dust.visible = particlesOn;
+    if (dustFar) dustFar.visible = particlesOn;
     if (atmoGlow) atmoGlow.visible = true;
     if (atmoHalo) atmoHalo.visible = true;
     if (SF.camera.setMode) SF.camera.setMode('globe');
     const p = tilePoint(state.ship.col, tileTopY(SF.state.tileAt(state, state.ship.col, state.ship.row)) || 0);
     SF.camera.focusOn(p.x, p.y, p.z, true);
-    SF.camera.setView(CONFIG.CAM_PITCH_START, CONFIG.CAM_DIST);
+    SF.camera.setView(CONFIG.CAM_PITCH_START, SF.camera.globeDist ? SF.camera.globeDist() : CONFIG.CAM_DIST);
   }
 
   /** IBL: карта окружения из градиента, чтобы металл и лёд перестали быть пластиком. */
@@ -2914,10 +3152,28 @@
     const state = SF.game && SF.game.state && SF.game.state.screen === 'mission' ? SF.game.state : null;
 
     if (stars) stars.rotation.y += dt * 0.006;
+    if (nebula && nebula.visible) nebula.rotation.y += dt * 0.004;   // зоны неба медленно уплывают
     if (galaxyGroup.visible) galaxyGroup.children.forEach((m) => { m.rotation.y += dt * m.userData.spin; });
 
     if (dust && dust.visible && H.isGlobe()) {
-      dust.rotation.y += dt * 0.045 * (particleSpeed || 1);
+      // Каждая частица дышит по-своему: медленный дрейф + покачивание по радиусу.
+      const pos = dust.geometry.attributes.position;
+      const speeds = dust.geometry.userData.speed || [];
+      const phases = dust.geometry.userData.phase || [];
+      const R = H.GLOBE.R;
+      for (let i = 0; i < pos.count; i++) {
+        const sp = (speeds[i] || 0.6) * (particleSpeed || 0.3) * dt;
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const ca = Math.cos(sp * 0.5), sa = Math.sin(sp * 0.5);
+        let nx = x * ca - z * sa;
+        let nz = x * sa + z * ca;
+        const len = Math.hypot(nx, y, nz) || 1;
+        const breath = 1 + Math.sin(time * 0.6 + (phases[i] || 0)) * 0.012;
+        const k = (len * breath) / len;
+        pos.setXYZ(i, nx * k, y * k, nz * k);
+      }
+      pos.needsUpdate = true;
+      if (dustFar) dustFar.rotation.y -= dt * 0.012 * (particleSpeed || 1);
     } else if (dust && dust.visible) {
       const pos = dust.geometry.attributes.position;
       const fall = particleKind === 'snow';
@@ -2934,6 +3190,35 @@
         }
       }
       pos.needsUpdate = true;
+    }
+
+    // Метеоры: редкие падающие звёзды в небе миссии
+    if (meteors && mode === 'mission') {
+      meteorTimer -= dt;
+      if (meteorTimer <= 0) {
+        meteorTimer = 6 + Math.random() * 10;
+        const m = meteors.find((x) => !x.visible);
+        if (m) {
+          const R = H.isGlobe() ? H.GLOBE.R : 10;
+          const a = Math.random() * Math.PI * 2;
+          const b = 0.35 + Math.random() * 0.9;
+          m.userData.from.set(Math.cos(a) * R * 4, b * R * 2.6, Math.sin(a) * R * 4);
+          m.userData.dir.set(-Math.cos(a + 0.7) * R * 1.4, -R * 1.1, -Math.sin(a + 0.7) * R * 1.4);
+          m.userData.ttl = 1.1 + Math.random() * 0.7;
+          m.userData.life = m.userData.ttl;
+          m.position.copy(m.userData.from);
+          m.material.rotation = Math.atan2(m.userData.dir.y, Math.hypot(m.userData.dir.x, m.userData.dir.z)) + Math.PI / 2;
+          m.visible = true;
+        }
+      }
+      meteors.forEach((m) => {
+        if (!m.visible) return;
+        m.userData.life -= dt;
+        if (m.userData.life <= 0) { m.visible = false; m.material.opacity = 0; return; }
+        const k = 1 - m.userData.life / m.userData.ttl;
+        m.position.copy(m.userData.from).addScaledVector(m.userData.dir, k);
+        m.material.opacity = Math.sin(Math.min(1, k) * Math.PI) * 0.9;
+      });
     }
 
     // Туман: плавное растворение (только когда на экране миссия)
@@ -3358,9 +3643,18 @@
     setSelection, setHover, tileToScreen, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
+    makeSky: (key, theme, opts) => skyTexture(key, theme, opts),   // панорама нужна и экрану орбиты
     get scene() { return scene; },
     get renderer() { return renderer; },
     get terrain() { return terrain; },
     get envDebug() { return { env: !!envMap, intensity: 0.3 }; },
+    get skyDebug() { return lastSky; },
+    get particleDebug() {
+      return {
+        dust: !!dust, far: !!dustFar, meteors: meteors ? meteors.length : 0,
+        kind: particleKind, on: particlesOn,
+        pos: dust ? [dust.geometry.attributes.position.getX(0), dust.geometry.attributes.position.getY(0)] : null
+      };
+    },
   };
 })(window);
