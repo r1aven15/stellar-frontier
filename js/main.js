@@ -30,6 +30,7 @@
   }
 
   function boot() {
+    if (SF.ui && SF.ui.loader) SF.ui.loader(true, 'Загрузка…', 20);
     if (!root.THREE) {
       fatal('Three.js не загрузился. Проверьте интернет — библиотека грузится с CDN.');
       return;
@@ -62,14 +63,19 @@
       });
       canvas.addEventListener('pointerleave', () => SF.render3d.setHover(null));
 
+      if (SF.ui && SF.ui.loader) SF.ui.loader(true, 'Сборка планеты…', 55);
       const saved = SF.state.load();
       SF.game.init(saved);
+
+      // Прогрев шейдеров под загрузчиком: первый кадр больше не «залипает».
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
 
       const f = document.getElementById('fatal');
       if (f) f.style.display = 'none';
 
       running = true;
       root.requestAnimationFrame((t) => { last = t; loop(t); });
+      if (SF.ui && SF.ui.loader) SF.ui.loader(false);
     } catch (e) {
       fatal(String(e && e.message ? e.message : e));
       throw e;

@@ -145,6 +145,12 @@
   const BELLS = [587.33, 659.25, 698.46, 783.99, 880.0, 1046.5];
   const PAD_LEN = 11.5;
 
+  // Адаптивные слои: настроение меняет яркость дрона и «ветра», без перезапуска.
+  let mood = 'calm';
+  let droneFilters = [];
+  let droneNoiseGain = null;
+  let duckTimer = 0;
+
   function startDrone() {
     if (drone) return;
     const t0 = ctx.currentTime;
@@ -164,6 +170,7 @@
       o.connect(lp).connect(g).connect(bus);
       o.start(t0);
       drone.push(o);
+      droneFilters.push(lp);
       // медленное «дыхание» фильтра
       const lfo = ctx.createOscillator();
       const lg = ctx.createGain();
@@ -198,6 +205,7 @@
     lfo2.frequency.value = 0.05;
     lg2.gain.value = 260;
     lfo2.connect(lg2).connect(bp.frequency);
+    droneNoiseGain = ng;
     noise.connect(bp).connect(ng).connect(bus);
     const ns = ctx.createGain();
     ns.gain.value = 0.3;
@@ -212,6 +220,27 @@
     drone.forEach((n) => { try { n.stop(); } catch (e) {} });
     drone = null;
     noise = null;
+    droneFilters = [];
+    droneNoiseGain = null;
+  }
+
+  /** Настроение сцены: calm — исследование, tense — тревога, combat — бой.
+   *  Плавно (1.2 с) меняет срез фильтра дрона и уровень «ветра»:
+   *  тот же материал звучит иначе, без щелчков и перезапуска трека. */
+  function setMood(next) {
+    if (!next || next === mood) return mood;
+    mood = next;
+    if (!ctx) return mood;
+    const now = ctx.currentTime;
+    const cut = mood === 'combat' ? 1100 : mood === 'tense' ? 560 : 260;
+    const wind = mood === 'combat' ? 0.3 : mood === 'tense' ? 0.21 : 0.16;
+    droneFilters.forEach((f) => {
+      try { f.frequency.setTargetAtTime(cut, now, 1.1); } catch (e) { f.frequency.value = cut; }
+    });
+    if (droneNoiseGain) {
+      try { droneNoiseGain.gain.setTargetAtTime(wind, now, 1.1); } catch (e) { droneNoiseGain.gain.value = wind; }
+    }
+    return mood;
   }
 
   function padChord(t0) {
@@ -542,7 +571,8 @@
   root.addEventListener('keydown', () => { resume(); }, { passive: true });
 
   SF.music = {
-    init, apply, resume, setTrack,
+    init, apply, resume, setTrack, setMood,
+    get mood() { return mood; },
     setCustomFile, clearCustom, customInfo: () => ({ name: customName }),
     get track() { return track; },
     get volume() { return vol; },

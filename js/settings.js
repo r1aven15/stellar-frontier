@@ -21,6 +21,8 @@
     tutorialDone: false,
     advisor: true,      // подсказка «что дальше» над кнопкой хода
     motion: 'full',     // full | reduced — меньше тряски, вспышек и вибро
+    bigUi: false,       // крупный интерфейс: важно на телефоне и для слабого зрения
+    contrastUi: false,  // высокий контраст текста и рамок
     settingsVersion: 2
   };
 
@@ -48,6 +50,11 @@
   }
 
   function apply() {
+    const body = document.body;
+    if (body) {
+      body.classList.toggle('big-ui', !!cur.bigUi);
+      body.classList.toggle('ui-contrast', !!cur.contrastUi);
+    }
     const R = SF.render3d;
     if (R) {
       if (R.setQuality) R.setQuality(cur.quality);
@@ -159,6 +166,12 @@
           <button class="menu-btn" id="setMotion"><i>${cur.motion === 'reduced' ? '🌿' : '✨'}</i>
             <b>${cur.motion === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены'}</b>
             <small>тряска камеры, вспышки, вибрация и всплывающие числа</small></button>
+          <button class="menu-btn" id="setBigUi"><i>🔠</i>
+            <b>${cur.bigUi ? 'Крупный интерфейс включён' : 'Крупный интерфейс'}</b>
+            <small>крупнее кнопки и текст — удобнее на телефоне</small></button>
+          <button class="menu-btn" id="setContrastUi"><i>◐</i>
+            <b>${cur.contrastUi ? 'Высокий контраст включён' : 'Высокий контраст'}</b>
+            <small>ярче текст и рамки панелей</small></button>
           <button class="menu-btn" id="setTutorial"><i>🎓</i><b>Пройти обучение</b>
             <small>восемь шагов на первой миссии</small></button>
         </div>
@@ -237,6 +250,18 @@
       set('motion', v);
       motBtn.querySelector('i').textContent = v === 'reduced' ? '🌿' : '✨';
       motBtn.querySelector('b').textContent = v === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const bigBtn = document.getElementById('setBigUi');
+    if (bigBtn) bigBtn.onclick = () => {
+      set('bigUi', !cur.bigUi);
+      bigBtn.querySelector('b').textContent = cur.bigUi ? 'Крупный интерфейс включён' : 'Крупный интерфейс';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const conBtn = document.getElementById('setContrastUi');
+    if (conBtn) conBtn.onclick = () => {
+      set('contrastUi', !cur.contrastUi);
+      conBtn.querySelector('b').textContent = cur.contrastUi ? 'Высокий контраст включён' : 'Высокий контраст';
       if (SF.game.audio) SF.game.audio.click();
     };
     const tutBtn = document.getElementById('setTutorial');

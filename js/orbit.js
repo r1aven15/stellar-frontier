@@ -292,7 +292,8 @@
     cam = new T.PerspectiveCamera(46, 1, 0.1, 200);
     cam.position.set(0, 0.4, view.zoom);
 
-    renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    // Рендерер переиспользуем: контекст один на всё время жизни страницы.
+    if (!renderer) renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(2, root.devicePixelRatio || 1));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -1091,6 +1092,25 @@
     if (SF.game.audio && SF.game.audio.launch) SF.game.audio.launch();
   }
 
+  /** Отдать GPU-память закрытой сцены: панорама 2048², текстуры планеты и
+   *  мип-цепи — это десятки мегабайт, которые нужны только на экране орбиты.
+   *  Контекст сохраняем (пересоздание на том же canvas дороже и капризнее),
+   *  а сцену собираем заново при следующем open(). */
+  function releaseGL() {
+    if (scene) {
+      scene.traverse((o) => {
+        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        mats.forEach((m) => { if (m && m.dispose) m.dispose(); });
+      });
+      scene = null;
+    }
+    cam = null;
+    planet = null; skyDome = null; debris = null; station = null; orbitDust = null;
+    moons = []; ring = null; ringOuter = null; sun = null;
+    markerGroup = null; markers = [];
+  }
+
   function close() {
     running = false;
     landing = 0;
@@ -1102,6 +1122,7 @@
     markerGroup = null;
     const fade = document.getElementById('orbFade');
     if (fade) fade.style.opacity = '0';
+    releaseGL();
   }
 
   function isOpen() { return running; }

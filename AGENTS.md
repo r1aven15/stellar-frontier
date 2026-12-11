@@ -81,6 +81,57 @@ cd /workspace/stellar && cp ../stellar2/{index.html,styles.css,game.html,*.apk} 
   && git add -A && git commit -m "..." && git push
 ```
 
+## Пакет 3.15 — производительность, доступность, контракты
+
+### Графика и производительность
+- **Статическая карта теней.** `sunLight.shadow.autoUpdate = false`; пересборка — только
+  через `shadowDirty()` (вызывается из `syncUnits/syncPlayerUnits/syncTurrets/syncImprovements/
+  syncOutposts/syncRewards/refreshAll`). Итог: 135 → 95 draw calls в устойчивом кадре.
+- **`followSun()` квантует направление по ~5°**: пока камера стоит, теневой проход не идёт.
+- **Прогрев шейдеров** `SF.render3d.prewarm()` возвращает число программ; вызывается из
+  `startMission`/`loadFromData` под оверлеем `#loader` (`.loader.on`).
+- **Качество** `setQuality('low'|'medium'|'high'|'auto')` → `applyQuality()`: DPR 1 / 1.35 / 2,
+  тень 1024/2048 или выключена, bloom только на `high`, FXAA на `medium`.
+  `adaptQuality()` поднимает уровень обратно, если кадры стабильно быстрые.
+- **AO запечено в вершинные цвета** (`writeTileColor`): подошва гекса и низ стенок темнее,
+  верхняя кромка подсвечена — без дополнительных проходов рендера.
+- **Ночные огни колонии** — в тике: `L.dome.material.emissiveIntensity` растёт на теневой
+  стороне (свет следует за камерой, поэтому города «просыпаются» при вращении глобуса).
+- **Атмосфера** — `ShaderMaterial` с fresnel; для совместимости у материала есть
+  псевдо-поля `color` и `opacity` (их читают тесты и старый код).
+- **Освобождение ресурсов** `releaseGL()` в `orbit.js`/`flight.js`: диспозим геометрии и
+  материалы сцены, **контекст не теряем** — `forceContextLoss()` ломает создание следующего
+  рендерера в headless Chromium (проверено).
+
+### Сохранения, доступность, контракты
+- **`js/state.js`**: `snapshot`, `saveSlot(n)`, `loadSlot(n)`, `slotInfo(n)`, `clearSlot(n)`,
+  `SLOTS = 3`. Автосейв (`SAVE_KEY`) слоты не трогает. `SF.game.loadFromData(data)` применяет
+  сейв без перезагрузки страницы (миссия или галактика).
+- **Модалка сохранений** `#saveModal` (`SF.ui.showSaves`): три слота, экспорт в JSON-файл,
+  импорт файла. Открывается из меню или клавишей `B`.
+- **Горячие клавиши** (`ui.js`): `Space/Enter` — ход, `Tab` — следующий юнит, `Esc` — закрыть
+  модалку/снять выделение, `M` меню, `H` помощь, `G` цели, `J` журнал, `K` совет, `B` сохранения,
+  `P` настройки. В полёте и на орбите буквы не перехватываются (там WASD/QE).
+- **Доступность**: у всех `.modal` есть `role="dialog" aria-modal="true" aria-label`;
+  `Tab` не выходит за пределы открытой модалки; `prefers-reduced-motion` глушит анимации;
+  настройки `bigUi` (крупный интерфейс, `zoom` на `#ui`) и `contrastUi` (высокий контраст);
+  `:focus-visible` и `env(safe-area-inset-*)`.
+- **`js/contracts.js`** — три контракта галактики, считаются по журналу (`pioneer`, `colonist`,
+  `master`): кристаллы + `galaxy.contractBonus` (до +15% стартовых ресурсов через
+  `campaign.bonus`). UI — блок «Контракты галактики» в окне целей.
+- **События миров** (`gameplay.js`): после 8-го хода с шансом 16% на освоенной планете
+  срабатывает одно из пяти событий (метеорит, биомасса, архив, источник, беспорядки).
+- **Музыка** `SF.music.setMood('calm'|'tense'|'combat')` плавно (1.2 с) меняет срез дрона и
+  уровень «ветра»; `gameplay.updateMood()` выбирает настроение по врагам у колонии.
+
+### Тесты
+```bash
+node audit/v315.cjs --url http://localhost:12000/index.html   # 22 проверки
+node audit/perf.cjs  --url http://localhost:12000/index.html   # бюджет, --update для базы
+python3 build_single.py --check                                # game.html свежий?
+```
+`audit/perf-budget.json` хранит базовые метрики; допуск +15%.
+
 ## Советник, цели и «сок» (3.10)
 
 - `js/advisor.js` — `SF.advisor.next(state)` возвращает одну подсказку `{icon, text, kind}`;
