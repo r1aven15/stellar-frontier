@@ -1428,6 +1428,13 @@
   const VERSION = '3.15';
   // Ссылка ведёт на APK, собранный из этой же версии (см. android/BUILD.md).
   const APK_FILE = 'StellarFrontier-3.14.apk';   // APK обновляется отдельной сборкой
+  // Ветка, в которой лежит файл, пока APK не влит в main: Pages отдаёт только main,
+  // поэтому при расхождении версий качаем напрямую из GitHub, а не ловим 404.
+  const APK_BRANCH = 'v314-big-planet';
+  const apkUrl = () => APK_FILE.indexOf(VERSION) === 0
+    ? 'https://r1aven15.github.io/stellar-frontier/' + APK_FILE
+    : 'https://github.com/r1aven15/stellar-frontier/raw/' + APK_BRANCH + '/' + APK_FILE;
+  const apkIsStale = () => APK_FILE.indexOf(VERSION) !== 0;
 
   /** Модалка сохранений: 3 ручных слота + экспорт/импорт файла. */
   function showSaves(state) {
@@ -1540,7 +1547,9 @@
           <button class="menu-btn" id="menuDiff"><i>🎚</i><b>Сложность</b><small>${d.icon} ${d.name}</small></button>
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
-          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
+          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>' +
+            (apkIsStale() ? 'Android, офлайн · сборка ' + APK_FILE.match(/[\d.]+(?=\.apk)/)[0] : 'Android, офлайн') +
+            '</small></button>'}
           <button class="menu-btn" id="menuSaves"><i>💾</i><b>Сохранения</b><small>3 слота, экспорт в файл</small></button>
           <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
@@ -1569,7 +1578,7 @@
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/' + APK_FILE, '_blank');
+      root.open(apkUrl(), '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');

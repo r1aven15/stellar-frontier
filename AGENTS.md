@@ -2,12 +2,19 @@
 
 - **Игра (живая):** https://r1aven15.github.io/stellar-frontier/ — GitHub Pages, ветка `main`, корень.
 - **Одиночный файл:** https://r1aven15.github.io/stellar-frontier/game.html (офлайн-запуск, 1.3 МБ).
-- **APK:** https://github.com/r1aven15/stellar-frontier/blob/main/StellarFrontier-3.14.apk — внутри
-  `assets/game.html` этой же версии. Подпись `STELLAR`, SHA-256 `3E:0E:40:48:…:BE:E6:46`:
+- **APK:** https://github.com/r1aven15/stellar-frontier/blob/v314-big-planet/StellarFrontier-3.14.apk
+  — внутри `assets/game.html` этой же версии. Подпись `STELLAR`, SHA-256 `3E:0E:40:48:…:BE:E6:46`:
   новый APK встаёт поверх старого, прогресс сохраняется. Ключ в репозиторий не кладём.
+  **Проверяйте, что файл реально есть в ветке, на которую ссылаетесь:** 3.14 лежит только в
+  `v314-big-planet`, в `main` его нет, поэтому `blob/main/StellarFrontier-3.14.apk` отдаёт 404,
+  а вместе с ним и кнопка «APK» в меню (`https://r1aven15.github.io/stellar-frontier/StellarFrontier-3.14.apk`)
+  до влития PR #10.
 - **Предпросмотр до merge:** `cd audit/site && python3 -m http.server 12000`, ссылка вида
   `https://work-1-<id>.prod-runtime.all-hands.dev/` (порт 12000). Публичный URL отдаёт файлы
   из рабочей папки, поэтому проверяйте версию через `curl .../js/ui.js | grep VERSION`.
+  **Сервер живёт только внутри сессии:** после перезапуска контейнера порт молчит и ссылка
+  отдаёт 502 — поднимайте заново (`setsid python3 -m http.server 12000 --bind 0.0.0.0`)
+  и проверяйте `curl -o /dev/null -w '%{http_code}' http://localhost:12000/index.html`.
 - Pages собирается только из `main`: пока PR не влит, живая ссылка показывает предыдущую версию.
   Поэтому в ответе всегда пишите обе — живую и предпросмотр — и явно указывайте версии.
 
