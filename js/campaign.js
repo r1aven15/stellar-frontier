@@ -34,6 +34,8 @@
     e.goals = Math.max(e.goals || 0, goals);
     e.cleared = !!(e.cleared || (SF.state.planetCleared && SF.state.planetCleared(state)));
     e.turns = Math.max(e.turns || 0, state.turn || 1);
+    // Контракты считаются по журналу: проверяем сразу после записи.
+    if (SF.contracts) SF.contracts.check(state.galaxy);
     return e;
   }
 
@@ -58,7 +60,8 @@
 
   /** Множитель стартовых ресурсов следующей миссии. */
   function bonus(galaxy) {
-    return 1 + Math.min(MAX_BONUS, PER_GOAL * totals(galaxy).goals);
+    const contract = SF.contracts ? SF.contracts.bonus(galaxy) : 0;
+    return 1 + Math.min(MAX_BONUS, PER_GOAL * totals(galaxy).goals) + contract;
   }
 
   function applyBonus(state, galaxy) {

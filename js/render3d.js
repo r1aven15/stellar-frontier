@@ -23,6 +23,7 @@
   let renderer = null;
   let composer = null;
   let bloomPass = null;
+  let fxaaPass = null;
 
   let terrain = null;
   let terrainGeo = null;
@@ -30,6 +31,7 @@
   let glowMesh = null;    // свечение токсичных гексов (лава, кислотные разломы)
   let cloudMesh = null;   // облачный слой планеты
   let waterGeo = null;
+  let aoHi = 1;           // максимальная высота рельефа: нормирует запечённое AO
   let propGroup = null;
   let unitGroup = null;
   let colonyGroup = null;
@@ -208,6 +210,10 @@
     const k = R0 / 5.76;
     sunLight.position.set(16 * k, 26 * k, 12 * k);
     sunLight.castShadow = true;
+    // Сцена статична: пересобираем теневую карту только когда реально меняется
+    // свет или геометрия (см. shadowDirty). Иначе каждый кадр — второй проход по 91k треугольников.
+    sunLight.shadow.autoUpdate = false;
+    sunLight.shadow.needsUpdate = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     const sc = sunLight.shadow.camera;
@@ -273,16 +279,64 @@
 
   /* ================= пост-обработка ================= */
 
+  /* FXAA: дешёвое сглаживание вместо MSAA, когда рендер идёт ниже нативного DPR.
+     Без него понижение разрешения превращает кромки гексов в «лесенку». */
+  const FXAAShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uRes: { value: new THREE.Vector2(1, 1) }
+    },
+    vertexShader: [
+      'varying vec2 vUv;',
+      'void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D tDiffuse;',
+      'uniform vec2 uRes;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  vec2 texel = 1.0 / uRes;',
+      '  vec3 nw = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * texel).rgb;',
+      '  vec3 ne = texture2D(tDiffuse, vUv + vec2( 1.0, -1.0) * texel).rgb;',
+      '  vec3 sw = texture2D(tDiffuse, vUv + vec2(-1.0,  1.0) * texel).rgb;',
+      '  vec3 se = texture2D(tDiffuse, vUv + vec2( 1.0,  1.0) * texel).rgb;',
+      '  vec3 m  = texture2D(tDiffuse, vUv).rgb;',
+      '  vec3 lw = vec3(0.299, 0.587, 0.114);',
+      '  float lnw = dot(nw, lw), lne = dot(ne, lw), lsw = dot(sw, lw), lse = dot(se, lw), lm = dot(m, lw);',
+      '  float lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));',
+      '  float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));',
+      '  vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));',
+      '  float reduce = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);',
+      '  float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);',
+      '  dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * texel;',
+      '  vec3 a = 0.5 * (texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb',
+      '                + texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb);',
+      '  vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, vUv - dir * 0.5).rgb',
+      '                           + texture2D(tDiffuse, vUv + dir * 0.5).rgb);',
+      '  float lb = dot(b, lw);',
+      '  gl_FragColor = vec4((lb < lmin || lb > lmax) ? a : b, 1.0);',
+      '}'
+    ].join('\n')
+  };
+
   function setupPostProcessing(cam) {
     if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass) return;
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, cam));
 
-    if (THREE.UnrealBloomPass) {
+    bloomPass = null;
+    fxaaPass = null;
+
+    if (quality === 2 && THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(root.innerWidth, root.innerHeight), 0.24, 0.5, 0.9
       );
       composer.addPass(bloomPass);
+    }
+    if (quality <= 1) {
+      fxaaPass = new THREE.ShaderPass(FXAAShader);
+      fxaaPass.uniforms.uRes.value.set(root.innerWidth, root.innerHeight);
+      composer.addPass(fxaaPass);
     }
 
     const VignetteShader = {
@@ -316,6 +370,7 @@
     const pass = new THREE.ShaderPass(VignetteShader);
     pass.renderToScreen = true;
     composer.addPass(pass);
+    composerLevel = quality;
   }
 
   /* ================= фон ================= */
@@ -378,11 +433,42 @@
   /** Атмосфера: тонкая светящаяся оболочка над шапкой планеты. */
   function buildAtmosphere() {
     const R = H.GLOBE.R;
-    const geo = new THREE.SphereGeometry(R * 1.02, 48, 32);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x59e0ff, transparent: true, opacity: 0.1, side: THREE.BackSide,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+    const geo = new THREE.SphereGeometry(R * 1.025, 64, 40);
+    // Fresnel: свечение живёт только у лимба, центр диска остаётся чистым.
+    // Плоский аддитивный шар давал ровную «молочную» пелену по всей планете.
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x59e0ff) },
+        uOpacity: { value: 0.13 },
+        uPower: { value: 3.4 }
+      },
+      vertexShader: [
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vN = normalize(mat3(modelMatrix) * normal);',
+        '  vV = normalize(cameraPosition - wp.xyz);',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor; uniform float uOpacity; uniform float uPower;',
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  float f = pow(1.0 - clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), uPower);',
+        '  gl_FragColor = vec4(uColor, f * uOpacity);',
+        '}'
+      ].join('\n'),
+      transparent: true, side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false
     });
+    // Совместимость: часть кода (и тесты) читает material.color / .opacity.
+    mat.color = mat.uniforms.uColor.value;
+    Object.defineProperty(mat, 'opacity', {
+      get() { return mat.uniforms.uOpacity.value; },
+      set(v) { mat.uniforms.uOpacity.value = v; }
+    });
+
     atmoGlow = new THREE.Mesh(geo, mat);
     atmoGlow.visible = false;
     scene.add(atmoGlow);
@@ -642,8 +728,8 @@
     }
     if (rimLight) { rimLight.color.set(t.rim); rimLight.intensity = t.rimI; }
     if (atmoGlow) {
-      atmoGlow.material.color.set(t.glow);
-      atmoGlow.material.opacity = t.particle === 'none' ? 0.05 : 0.13;
+      atmoGlow.material.uniforms.uColor.value.set(t.glow);
+      atmoGlow.material.uniforms.uOpacity.value = t.particle === 'none' ? 0.07 : 0.2;
     }
     if (dust) {
       dust.material.color.set(t.pColor);
@@ -980,6 +1066,9 @@
       }
     }
 
+    aoHi = 0.001;
+    for (let i = 0; i < N; i++) aoHi = Math.max(aoHi, tileTopY(state.tiles[i]));
+
     terrainGeo = new THREE.BufferGeometry();
     terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -1100,21 +1189,26 @@
     else if (t.type === 'vein') center.offsetHSL(0.02, 0.05, 0.06);
     else if (t.type === 'biome') center.offsetHSL(0.01, 0.04, 0.02);
 
-    const put = (vi, color) => {
+    // Запечённое AO: гребень гекса светлее, стенки темнее, подошва — в тени.
+    // Даёт объём без SSAO и без единого лишнего сэмпла в кадре.
+    const tileAo = 0.86 + 0.14 * Math.min(1, Math.max(0, tileTopY(t) / (aoHi || 1)));
+    const put = (vi, color, ao) => {
       tmp.copy(color).lerp(FOG_COLOR, fog);
-      colAttr.setXYZ(vi, tmp.r, tmp.g, tmp.b);
+      const k = ao * tileAo;
+      colAttr.setXYZ(vi, tmp.r * k, tmp.g * k, tmp.b * k);
     };
 
-    put(v, center);
+    put(v, center, 1);
     for (let k = 0; k < 6; k++) {
-      put(v + 1 + k, rim);
-      put(v + 7 + k, rim);
-      put(v + 13 + k, rim.clone().multiplyScalar(0.74));
+      put(v + 1 + k, rim, 0.95);   // кромка верхней грани
+      put(v + 7 + k, rim, 0.62);   // верх стенки
+      put(v + 13 + k, rim, 0.34);  // подошва, самая тёмная
     }
   }
 
   /** Обновить высоту тайла после терраформирования. */
   function refreshTile(state, tile) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const i = SF.state.idx(tile.col, tile.row);
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
@@ -1138,6 +1232,7 @@
 
   /** Полное обновление высот и цветов (после хода). */
   function refreshAll(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
     for (let i = 0; i < state.tiles.length; i++) {
@@ -1207,6 +1302,7 @@
     });
     waterGeo = new THREE.BufferGeometry();
     waterGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    waterGeo.userData.base = pos.slice();   // рябь считается от исходного радиуса
     waterGeo.setIndex(idxs);
     fixWinding(waterGeo);
     waterGeo.computeVertexNormals();
@@ -1787,6 +1883,7 @@
     const light = new THREE.PointLight(glowColor, 0.9, 3.2);
     light.position.y = 0.5;
     g.add(light);
+    g.userData.lights = { dome, beacon, light };
     return g;
   }
 
@@ -2422,6 +2519,7 @@
   let rewardHash = '';
 
   function syncRewards(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (!rewardGroup) return;
     const list = (state.tiles || []).filter((t) => t.reward && !t.reward.used);
     const hash = list.map((t) => t.col + ':' + t.row).join('|');
@@ -2466,6 +2564,7 @@
 
   /** Синхронизация позиций и видимости юнитов. */
   function syncUnits(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (playerShip) {
       const t = SF.state.tileAt(state, state.ship.col, state.ship.row);
       if (t) tweenToTile(playerShip, t, tileTopY(t), 0.5);
@@ -2519,6 +2618,7 @@
 
   /** Юниты игрока: рабочие и колонисты. */
   function syncPlayerUnits(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (unitGroup && scene && unitGroup.parent !== scene) scene.add(unitGroup);
     const alive = new Set();
     const order = (state.units || [])
@@ -2625,6 +2725,7 @@
   let turretHash = '';
 
   function syncTurrets(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (!turretGroup) return;
     const list = (state.tiles || []).filter((t) => t.turret);
     const hash = list.map((t) => t.col + ':' + t.row).join('|');
@@ -2783,6 +2884,7 @@
   }
 
   function syncImprovements(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const list = state.tiles.filter((t) => t.improve);
     const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':'
       + (t.improve.done ? 1 : 0) + ':' + (t.improve.lvl || 1) + ':' + (t.improve.upgrading ? 1 : 0)).join('|');
@@ -2827,6 +2929,7 @@
   let outpostHash = '';
 
   function syncOutposts(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const list = state.outposts || [];
     const hash = list.map((o) => o.col + ':' + o.row + ':' + o.pop).join('|');
     if (hash === outpostHash) return;
@@ -3253,10 +3356,22 @@
     }
 
     // Вода: дышит и переливается
-    if (waterMesh) {
+    if (waterMesh && waterGeo) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
       waterMesh.material.opacity = 0.72 + Math.sin(time * 0.8 + 1.1) * 0.04;
-      waterMesh.position.y = Math.sin(time * 0.9) * 0.012;
+      // Рябь: вершины дышат по радиусу. 8 раз в секунду — глаз не ловит шаг,
+      // а 4.5k вершин не грузятся в GPU каждый кадр.
+      const base = waterGeo.userData.base;
+      if (base && time - (waterGeo.userData.lastRipple || 0) > 0.12) {
+        waterGeo.userData.lastRipple = time;
+        const pos = waterGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const ph = base[i * 3] * 0.8 + base[i * 3 + 2] * 0.6;
+          const k = 1 + Math.sin(time * 1.7 + ph) * 0.006;
+          pos.setXYZ(i, base[i * 3] * k, base[i * 3 + 1] * k, base[i * 3 + 2] * k);
+        }
+        pos.needsUpdate = true;
+      }
     }
 
     // Лава и кислотные разломы: медленное дыхание
@@ -3411,6 +3526,22 @@
       }
     });
 
+    // Ночные огни: на теневой стороне планеты купола и маяки разгораются.
+    // Свет следует за камерой, поэтому при вращении глобуса видно, как
+    // города «просыпаются» на закате — без всякого цикла суток.
+    if (colonyGroup && sunLight && colonyGroup.children.length) {
+      _sunN.copy(sunLight.position).normalize();
+      colonyGroup.children.forEach((c) => {
+        const L = c.userData.lights;
+        if (!L) return;
+        const d = _cN.copy(c.position).normalize().dot(_sunN);
+        const night = Math.min(1, Math.max(0, 0.16 - d * 1.6));
+        L.dome.material.emissiveIntensity = 0.22 + night * 1.35;
+        if (L.beacon) L.beacon.material.opacity = 0.45 + night * 0.55;
+        if (L.light) L.light.intensity = 0.25 + night * 1.6;
+      });
+    }
+
     // Частицы
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -3443,6 +3574,15 @@
    *  и при фиксированном свете половина карты уезжала в ночь и становилась
    *  нечитаемой. Смещение 35° оставляет мягкий терминатор у края диска. */
   const _sunDir = new THREE.Vector3();
+  const _lastSunDir = new THREE.Vector3();
+  const _sunN = new THREE.Vector3();
+  const _cN = new THREE.Vector3();
+
+  /** Пометить теневую карту к пересборке: свет/геометрия изменились. */
+  function shadowDirty() {
+    if (sunLight && sunLight.shadow) sunLight.shadow.needsUpdate = true;
+  }
+
   function followSun() {
     if (!sunLight || !SF.camera || !SF.camera.camera) return;
     if (SF.camera.mode === 'space') return;
@@ -3450,23 +3590,31 @@
     if (_sunDir.lengthSq() < 1e-6) return;
     _sunDir.applyAxisAngle(UP, 0.92);
     _sunDir.y += 0.5;
-    sunLight.position.copy(_sunDir.normalize()).multiplyScalar(60);
+    _sunDir.normalize();
+    // Квантование по ~5°: пока камера стоит, теневой проход не выполняется вовсе.
+    if (_lastSunDir.lengthSq() > 0 && _sunDir.dot(_lastSunDir) > 0.996) return;
+    _lastSunDir.copy(_sunDir);
+    sunLight.position.copy(_sunDir).multiplyScalar(60);
+    shadowDirty();
   }
 
   /** Понижение качества, если на устройстве не тянет.
    *  Первые 10 секунд не трогаем: компиляция шейдеров и загрузка текстур дают
    *  ложные просадки, из-за которых картинка «моргала» и теряла цвет. */
   let badWindows = 0;
+  let goodWindows = 0;
   let warmup = 0;
+  let composerLevel = -1;
   /* ---------- качество графики (из настроек) ---------- */
 
   function applyQuality() {
     if (!renderer) return;
     const dpr = root.devicePixelRatio || 1;
-    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.5, dpr) : 1;
+    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.35, dpr) : Math.min(1, dpr);
     renderer.setPixelRatio(pr);
     renderer.setSize(root.innerWidth, root.innerHeight, false);
     if (composer) composer.setSize(root.innerWidth, root.innerHeight);
+    if (fxaaPass) fxaaPass.uniforms.uRes.value.set(root.innerWidth, root.innerHeight);
 
     const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
     if (cloudMesh) cloudMesh.visible = quality >= 1;
@@ -3481,11 +3629,15 @@
       }
     }
 
-    if (quality === 2) {
-      if (!composer && SF.camera.camera) setupPostProcessing(SF.camera.camera);
+    if (quality >= 1) {
+      if ((!composer || composerLevel !== quality) && SF.camera.camera) setupPostProcessing(SF.camera.camera);
     } else {
       composer = null;
+      bloomPass = null;
+      fxaaPass = null;
+      composerLevel = -1;
     }
+    shadowDirty();
 
     // смена режима теней требует пересборки материалов
     if (scene) {
@@ -3495,6 +3647,16 @@
         list.forEach((m) => { m.needsUpdate = true; });
       });
     }
+  }
+
+  /** Прогреть компиляцию шейдеров до первого кадра: иначе вход в миссию
+   *  упирается в линковку 27 программ и первые кадры «залипают».
+   *  @returns {number} сколько программ уже готово */
+  function prewarm() {
+    if (!renderer || !scene || !SF.camera || !SF.camera.camera) return 0;
+    try { renderer.compile(scene, SF.camera.camera); } catch (e) { /* компилятор ругнулся — не повод падать */ }
+    shadowDirty();
+    return renderer.info && renderer.info.programs ? renderer.info.programs.length : 0;
   }
 
   function setQuality(q) {
@@ -3536,24 +3698,22 @@
     frameCount = 0;
     fpsClock = 0;
     if (warmup < 10) return;
-    if (fps >= 32) { badWindows = 0; return; }
-    badWindows++;
-    if (badWindows < 2) return;
-    badWindows = 0;
-    if (quality > 0) {
+    if (fps < 32) { badWindows++; goodWindows = 0; }
+    else if (fps > 55) { goodWindows++; badWindows = 0; }
+    else { badWindows = 0; goodWindows = 0; return; }
+
+    if (badWindows >= 2 && quality > 0) {
+      badWindows = 0; goodWindows = 0;
       quality--;
-      if (quality === 1) {
-        composer = null;
-        renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 1.5));
-      }
-      if (quality === 0) {
-        const sun = scene.children.find((o) => o.isDirectionalLight && o.castShadow);
-        if (sun) {
-          sun.shadow.mapSize.width = 1024;
-          sun.shadow.mapSize.height = 1024;
-          if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-        }
-      }
+      applyQuality();
+      return;
+    }
+    // Железо справилось: 5 окон подряд ≥ 55 fps — возвращаем качество.
+    // Без этого один случайный провал навсегда оставлял игрока без bloom и с тенями 1024.
+    if (goodWindows >= 5 && quality < 2) {
+      goodWindows = 0;
+      quality++;
+      applyQuality();
     }
   }
 
@@ -3643,6 +3803,7 @@
     setSelection, setHover, tileToScreen, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
+    prewarm, shadowDirty,
     makeSky: (key, theme, opts) => skyTexture(key, theme, opts),   // панорама нужна и экрану орбиты
     get scene() { return scene; },
     get renderer() { return renderer; },

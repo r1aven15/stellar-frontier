@@ -32,5 +32,15 @@ VER = re.search(r"const VERSION = '([\d.]+)'", read('js/ui.js')).group(1)
 html = html.replace('<title>', '<meta name="game-version" content="' + VER + '">\n<title>')
 
 out = ROOT / 'game.html'
+
+# --check: убедиться, что game.html соответствует исходникам (для CI и релиза)
+if '--check' in sys.argv:
+    cur = out.read_text(encoding='utf-8') if out.exists() else ''
+    if cur != html:
+        print('game.html устарел: пересоберите python3 build_single.py')
+        sys.exit(1)
+    print('game.html актуален · game-version', VER)
+    sys.exit(0)
+
 out.write_text(html, encoding='utf-8')
 print('game.html:', round(out.stat().st_size / 1024), 'KB', '· game-version', VER)

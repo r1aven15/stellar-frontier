@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="game-version" content="3.14">
+<meta name="game-version" content="3.15">
 <title>Stellar Frontier: Exodus — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%2359e0ff%27/%3E%3C/svg%3E">
 <style>
@@ -1604,11 +1604,122 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   .advisor-chip { font-size: 11.5px; padding: 6px 12px; }
 }
 
+
+/* ============ Загрузчик (3.15) ============ */
+.loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #0b1526 0%, #04060d 70%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .28s ease;
+}
+.loader.on { opacity: 1; pointer-events: all; }
+.loader-box { width: min(340px, 78vw); text-align: center; }
+.loader-title {
+  font-size: 13px;
+  letter-spacing: .38em;
+  color: #7fd8ff;
+  margin-bottom: 14px;
+  text-shadow: 0 0 18px rgba(89, 224, 255, .45);
+}
+.loader-text { font-size: 13px; color: #a9bdd4; margin-bottom: 12px; min-height: 18px; }
+.loader-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(120, 170, 220, .16);
+  overflow: hidden;
+}
+.loader-bar i {
+  display: block;
+  height: 100%;
+  width: 8%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #2f7fd6, #7fe6ff);
+  box-shadow: 0 0 12px rgba(89, 224, 255, .6);
+  transition: width .25s ease;
+}
+
+/* ============ Сохранения (3.15) ============ */
+.save-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.save-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-radius: 10px;
+  background: rgba(24, 40, 64, .55);
+  border: 1px solid rgba(110, 160, 210, .18);
+}
+.save-meta { flex: 1; min-width: 0; }
+.save-meta b { display: block; font-size: 13px; color: #dceaf7; }
+.save-meta small { display: block; font-size: 11.5px; color: #8fa7bf; margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-btn {
+  padding: 8px 12px; min-height: 40px; border-radius: 8px; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; color: #cfe6f7;
+  background: rgba(48, 92, 140, .45);
+  border: 1px solid rgba(120, 180, 230, .3);
+}
+.save-btn:hover:not(:disabled) { background: rgba(64, 124, 186, .6); }
+.save-btn:disabled { opacity: .4; cursor: default; }
+.save-btn.wide { flex: 1; }
+.save-foot { display: flex; gap: 8px; }
+
+/* ============ Доступность (3.15) ============ */
+/* Крупный интерфейс: zoom понимают и Chrome, и Android WebView. */
+body.big-ui #ui { zoom: 1.12; }
+body.big-ui .modal-card { zoom: 1.1; }
+
+/* Высокий контраст: текст и рамки читаются на любом фоне. */
+body.ui-contrast {
+  --text: #ffffff;
+  --text-dim: #c3d4e8;
+  --stroke: rgba(140, 200, 255, 0.55);
+  --glass: rgba(8, 14, 26, 0.92);
+  --glass-2: rgba(12, 22, 40, 0.96);
+}
+body.ui-contrast .hud-bar,
+body.ui-contrast .panel,
+body.ui-contrast .modal-card { border-width: 2px; }
+
+/* Системная настройка «меньше движения» уважается всегда. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Видимый фокус для клавиатуры — иначе непонятно, где находишься. */
+button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Безопасные зоны для вырезов и скруглений экрана. */
+#ui {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 </style>
 </head>
 <body>
 <div id="app">
   <canvas id="scene"></canvas>
+
+  <!-- Загрузчик: пока идёт сборка сцены и компиляция шейдеров, экран не «залипает» -->
+  <div id="loader" class="loader" role="status" aria-live="polite">
+    <div class="loader-box">
+      <div class="loader-title">STELLAR FRONTIER</div>
+      <div class="loader-text" id="loaderText">Загрузка…</div>
+      <div class="loader-bar"><i id="loaderFill"></i></div>
+    </div>
+  </div>
 
   <div id="ui">
     <!-- ============ ЭКРАН 1: ГАЛАКТИКА ============ -->
@@ -1711,19 +1822,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     <section id="screen-result" class="screen"></section>
   </div>
 
-  <div id="techModal" class="modal"></div>
-  <div id="diploModal" class="modal"></div>
-  <div id="flightModal" class="modal"></div>
-  <div id="tradeModal" class="modal"></div>
-  <div id="rouletteModal" class="modal"></div>
-  <div id="promoModal" class="modal"></div>
-  <div id="menuModal" class="modal"></div>
-  <div id="settingsModal" class="modal"></div>
-  <div id="factionModal" class="modal"></div>
-  <div id="eraModal" class="modal"></div>
-  <div id="goalsModal" class="modal"></div>
-  <div id="journalModal" class="modal"></div>
-  <div id="councilModal" class="modal"></div>
+  <div id="techModal" class="modal" role="dialog" aria-modal="true" aria-label="Технологии"></div>
+  <div id="diploModal" class="modal" role="dialog" aria-modal="true" aria-label="Дипломатия"></div>
+  <div id="flightModal" class="modal" role="dialog" aria-modal="true" aria-label="Полёт"></div>
+  <div id="tradeModal" class="modal" role="dialog" aria-modal="true" aria-label="Торговля"></div>
+  <div id="rouletteModal" class="modal" role="dialog" aria-modal="true" aria-label="Награда"></div>
+  <div id="promoModal" class="modal" role="dialog" aria-modal="true" aria-label="Промокод"></div>
+  <div id="menuModal" class="modal" role="dialog" aria-modal="true" aria-label="Меню"></div>
+  <div id="saveModal" class="modal" role="dialog" aria-modal="true" aria-label="Сохранения"></div>
+  <div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-label="Настройки"></div>
+  <div id="factionModal" class="modal" role="dialog" aria-modal="true" aria-label="Выбор фракции"></div>
+  <div id="eraModal" class="modal" role="dialog" aria-modal="true" aria-label="Эпоха"></div>
+  <div id="goalsModal" class="modal" role="dialog" aria-modal="true" aria-label="Цели"></div>
+  <div id="journalModal" class="modal" role="dialog" aria-modal="true" aria-label="Журнал"></div>
+  <div id="councilModal" class="modal" role="dialog" aria-modal="true" aria-label="Совет"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -3978,6 +4090,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     e.goals = Math.max(e.goals || 0, goals);
     e.cleared = !!(e.cleared || (SF.state.planetCleared && SF.state.planetCleared(state)));
     e.turns = Math.max(e.turns || 0, state.turn || 1);
+    // Контракты считаются по журналу: проверяем сразу после записи.
+    if (SF.contracts) SF.contracts.check(state.galaxy);
     return e;
   }
 
@@ -4002,7 +4116,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Множитель стартовых ресурсов следующей миссии. */
   function bonus(galaxy) {
-    return 1 + Math.min(MAX_BONUS, PER_GOAL * totals(galaxy).goals);
+    const contract = SF.contracts ? SF.contracts.bonus(galaxy) : 0;
+    return 1 + Math.min(MAX_BONUS, PER_GOAL * totals(galaxy).goals) + contract;
   }
 
   function applyBonus(state, galaxy) {
@@ -4016,6 +4131,85 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   SF.campaign = { MAX_BONUS, PER_GOAL, ensure, entry, record, noteRetire, totals, bonus, applyBonus };
+})(window);
+
+</script>
+<script>
+/* ============================================================
+   Stellar Frontier: Exodus — контракты галактики
+   Долгие цели поверх отдельных партий: считаются по журналу экспедиции,
+   дают кристаллы и постоянную прибавку к стартовым ресурсам.
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  const SF = root.SF;
+
+  const DEFS = [
+    { id: 'pioneer', icon: '🚩', name: 'Первопроходец', need: 3, crystals: 3, bonus: 0.03,
+      desc: 'Закрыть хотя бы одну цель на 3 разных планетах' },
+    { id: 'colonist', icon: '🏗', name: 'Колонист', need: 6, crystals: 4, bonus: 0.05,
+      desc: 'Закрыть 6 целей суммарно по галактике' },
+    { id: 'master', icon: '🌟', name: 'Мастер экспансии', need: 2, crystals: 6, bonus: 0.07,
+      desc: 'Полностью зачистить 2 планеты' }
+  ];
+
+  function ensure(galaxy) {
+    if (!galaxy) return [];
+    if (!Array.isArray(galaxy.contracts)) galaxy.contracts = [];
+    DEFS.forEach((d) => {
+      if (!galaxy.contracts.some((c) => c.id === d.id)) galaxy.contracts.push({ id: d.id, done: false });
+    });
+    return galaxy.contracts;
+  }
+
+  /** Текущий прогресс контракта — всё считается по журналу, без счётчиков. */
+  function value(galaxy, id) {
+    const j = (galaxy && galaxy.journal) || {};
+    const ids = Object.keys(j);
+    if (id === 'pioneer') return ids.filter((k) => (j[k].goals || 0) > 0).length;
+    if (id === 'colonist') return ids.reduce((s, k) => s + (j[k].goals || 0), 0);
+    if (id === 'master') return ids.filter((k) => j[k].cleared).length;
+    return 0;
+  }
+
+  function list(galaxy) {
+    ensure(galaxy);
+    return DEFS.map((d) => {
+      const rec = galaxy.contracts.find((x) => x.id === d.id) || {};
+      const have = Math.min(d.need, value(galaxy, d.id));
+      return Object.assign({}, d, {
+        have, pct: have / d.need, done: !!rec.done, doneAt: rec.doneAt || 0
+      });
+    });
+  }
+
+  /** Проверить и выдать награды. @returns {Array} закрытые в этот раз контракты */
+  function check(galaxy) {
+    if (!galaxy) return [];
+    ensure(galaxy);
+    const won = [];
+    list(galaxy).forEach((c) => {
+      if (c.done || c.have < c.need) return;
+      const rec = galaxy.contracts.find((x) => x.id === c.id);
+      rec.done = true;
+      rec.doneAt = Date.now();
+      galaxy.crystals = (galaxy.crystals || 0) + c.crystals;
+      galaxy.contractBonus = Math.min(0.2, (galaxy.contractBonus || 0) + c.bonus);
+      won.push(c);
+    });
+    if (won.length && SF.ui && SF.ui.toast) {
+      won.forEach((c) => SF.ui.toast(c.icon + ' Контракт выполнен: ' + c.name + ' · +' + c.crystals + ' 💎', 'ok'));
+    }
+    return won;
+  }
+
+  /** Постоянная прибавка к стартовым ресурсам от закрытых контрактов. */
+  function bonus(galaxy) {
+    return (galaxy && galaxy.contractBonus) || 0;
+  }
+
+  SF.contracts = { DEFS, ensure, list, check, bonus, value };
 })(window);
 
 </script>
@@ -6589,15 +6783,30 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ================= сохранение ================= */
 
+  const SLOTS = 3;
+
+  function slotKey(n) { return CONFIG.SAVE_KEY + '_slot' + n; }
+
+  /** Снимок текущего прогресса в формате сейва. */
+  function snapshot(state) {
+    return {
+      v: 3,
+      galaxy: state.galaxy,
+      mission: state.screen === 'mission' ? state : (state.pendingMission || null),
+      screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
+    };
+  }
+
+  /** Проверка формата: сейв другой раскладки (плоская карта ↔ глобус) несовместим. */
+  function valid(data) {
+    if (!data || data.v !== 3) return false;
+    if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return false;
+    return true;
+  }
+
   function save(state) {
     try {
-      const data = {
-        v: 3,
-        galaxy: state.galaxy,
-        mission: state.screen === 'mission' ? state : (state.pendingMission || null),
-        screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
-      };
-      root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(data));
+      root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(snapshot(state)));
     } catch (e) { /* приватный режим */ }
   }
 
@@ -6606,11 +6815,47 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       const raw = root.localStorage.getItem(CONFIG.SAVE_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw);
-      // Сейв другой раскладки (плоская карта ↔ глобус) несовместим — начинаем заново.
-      if (!data || data.v !== 3) return null;
-      if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return null;
-      return data;
+      return valid(data) ? data : null;
     } catch (e) { return null; }
+  }
+
+  /** Ручной слот 1..3: не перетирается автосейвом. */
+  function saveSlot(n, state) {
+    try {
+      const data = snapshot(state);
+      data.savedAt = Date.now();
+      root.localStorage.setItem(slotKey(n), JSON.stringify(data));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function loadSlot(n) {
+    try {
+      const raw = root.localStorage.getItem(slotKey(n));
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return valid(data) ? data : null;
+    } catch (e) { return null; }
+  }
+
+  /** Краткая сводка слота для списка в меню. */
+  function slotInfo(n) {
+    const data = loadSlot(n);
+    if (!data) return { n, empty: true };
+    const g = data.galaxy || {};
+    const m = data.mission || {};
+    const planet = (m.planet && m.planet.name) || (m.planetId ? m.planetId : 'галактика');
+    const f = (SF.PLAYER_FACTIONS || []).find((x) => x.id === g.faction);
+    return {
+      n, empty: false, planet,
+      turn: m.turn || 0,
+      faction: f ? f.name : (g.faction || '—'),
+      savedAt: data.savedAt || 0
+    };
+  }
+
+  function clearSlot(n) {
+    try { root.localStorage.removeItem(slotKey(n)); } catch (e) { /* ignore */ }
   }
 
   /* ================= ветераны, гарнизон, трофеи ================= */
@@ -6840,7 +7085,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
     eraInfo, factionDef, factionMods, diffOf, ecoMul, unitCost, unitAvailable,
     spawnAnomalies, rewardTiles, roulettePick, applyRoulette, spawnFreeUnit, applyPromo,
-    save, load
+    save, load, snapshot, saveSlot, loadSlot, slotInfo, clearSlot, SLOTS
   };
 })(window);
 
@@ -7281,6 +7526,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let renderer = null;
   let composer = null;
   let bloomPass = null;
+  let fxaaPass = null;
 
   let terrain = null;
   let terrainGeo = null;
@@ -7288,6 +7534,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let glowMesh = null;    // свечение токсичных гексов (лава, кислотные разломы)
   let cloudMesh = null;   // облачный слой планеты
   let waterGeo = null;
+  let aoHi = 1;           // максимальная высота рельефа: нормирует запечённое AO
   let propGroup = null;
   let unitGroup = null;
   let colonyGroup = null;
@@ -7466,6 +7713,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const k = R0 / 5.76;
     sunLight.position.set(16 * k, 26 * k, 12 * k);
     sunLight.castShadow = true;
+    // Сцена статична: пересобираем теневую карту только когда реально меняется
+    // свет или геометрия (см. shadowDirty). Иначе каждый кадр — второй проход по 91k треугольников.
+    sunLight.shadow.autoUpdate = false;
+    sunLight.shadow.needsUpdate = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     const sc = sunLight.shadow.camera;
@@ -7531,16 +7782,64 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ================= пост-обработка ================= */
 
+  /* FXAA: дешёвое сглаживание вместо MSAA, когда рендер идёт ниже нативного DPR.
+     Без него понижение разрешения превращает кромки гексов в «лесенку». */
+  const FXAAShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uRes: { value: new THREE.Vector2(1, 1) }
+    },
+    vertexShader: [
+      'varying vec2 vUv;',
+      'void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D tDiffuse;',
+      'uniform vec2 uRes;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  vec2 texel = 1.0 / uRes;',
+      '  vec3 nw = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * texel).rgb;',
+      '  vec3 ne = texture2D(tDiffuse, vUv + vec2( 1.0, -1.0) * texel).rgb;',
+      '  vec3 sw = texture2D(tDiffuse, vUv + vec2(-1.0,  1.0) * texel).rgb;',
+      '  vec3 se = texture2D(tDiffuse, vUv + vec2( 1.0,  1.0) * texel).rgb;',
+      '  vec3 m  = texture2D(tDiffuse, vUv).rgb;',
+      '  vec3 lw = vec3(0.299, 0.587, 0.114);',
+      '  float lnw = dot(nw, lw), lne = dot(ne, lw), lsw = dot(sw, lw), lse = dot(se, lw), lm = dot(m, lw);',
+      '  float lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));',
+      '  float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));',
+      '  vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));',
+      '  float reduce = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);',
+      '  float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);',
+      '  dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * texel;',
+      '  vec3 a = 0.5 * (texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb',
+      '                + texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb);',
+      '  vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, vUv - dir * 0.5).rgb',
+      '                           + texture2D(tDiffuse, vUv + dir * 0.5).rgb);',
+      '  float lb = dot(b, lw);',
+      '  gl_FragColor = vec4((lb < lmin || lb > lmax) ? a : b, 1.0);',
+      '}'
+    ].join('\n')
+  };
+
   function setupPostProcessing(cam) {
     if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass) return;
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, cam));
 
-    if (THREE.UnrealBloomPass) {
+    bloomPass = null;
+    fxaaPass = null;
+
+    if (quality === 2 && THREE.UnrealBloomPass) {
       bloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(root.innerWidth, root.innerHeight), 0.24, 0.5, 0.9
       );
       composer.addPass(bloomPass);
+    }
+    if (quality <= 1) {
+      fxaaPass = new THREE.ShaderPass(FXAAShader);
+      fxaaPass.uniforms.uRes.value.set(root.innerWidth, root.innerHeight);
+      composer.addPass(fxaaPass);
     }
 
     const VignetteShader = {
@@ -7574,6 +7873,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const pass = new THREE.ShaderPass(VignetteShader);
     pass.renderToScreen = true;
     composer.addPass(pass);
+    composerLevel = quality;
   }
 
   /* ================= фон ================= */
@@ -7636,11 +7936,42 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /** Атмосфера: тонкая светящаяся оболочка над шапкой планеты. */
   function buildAtmosphere() {
     const R = H.GLOBE.R;
-    const geo = new THREE.SphereGeometry(R * 1.02, 48, 32);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x59e0ff, transparent: true, opacity: 0.1, side: THREE.BackSide,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+    const geo = new THREE.SphereGeometry(R * 1.025, 64, 40);
+    // Fresnel: свечение живёт только у лимба, центр диска остаётся чистым.
+    // Плоский аддитивный шар давал ровную «молочную» пелену по всей планете.
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x59e0ff) },
+        uOpacity: { value: 0.13 },
+        uPower: { value: 3.4 }
+      },
+      vertexShader: [
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vN = normalize(mat3(modelMatrix) * normal);',
+        '  vV = normalize(cameraPosition - wp.xyz);',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor; uniform float uOpacity; uniform float uPower;',
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  float f = pow(1.0 - clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), uPower);',
+        '  gl_FragColor = vec4(uColor, f * uOpacity);',
+        '}'
+      ].join('\n'),
+      transparent: true, side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false
     });
+    // Совместимость: часть кода (и тесты) читает material.color / .opacity.
+    mat.color = mat.uniforms.uColor.value;
+    Object.defineProperty(mat, 'opacity', {
+      get() { return mat.uniforms.uOpacity.value; },
+      set(v) { mat.uniforms.uOpacity.value = v; }
+    });
+
     atmoGlow = new THREE.Mesh(geo, mat);
     atmoGlow.visible = false;
     scene.add(atmoGlow);
@@ -7900,8 +8231,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
     if (rimLight) { rimLight.color.set(t.rim); rimLight.intensity = t.rimI; }
     if (atmoGlow) {
-      atmoGlow.material.color.set(t.glow);
-      atmoGlow.material.opacity = t.particle === 'none' ? 0.05 : 0.13;
+      atmoGlow.material.uniforms.uColor.value.set(t.glow);
+      atmoGlow.material.uniforms.uOpacity.value = t.particle === 'none' ? 0.07 : 0.2;
     }
     if (dust) {
       dust.material.color.set(t.pColor);
@@ -8238,6 +8569,9 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
     }
 
+    aoHi = 0.001;
+    for (let i = 0; i < N; i++) aoHi = Math.max(aoHi, tileTopY(state.tiles[i]));
+
     terrainGeo = new THREE.BufferGeometry();
     terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -8358,21 +8692,26 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     else if (t.type === 'vein') center.offsetHSL(0.02, 0.05, 0.06);
     else if (t.type === 'biome') center.offsetHSL(0.01, 0.04, 0.02);
 
-    const put = (vi, color) => {
+    // Запечённое AO: гребень гекса светлее, стенки темнее, подошва — в тени.
+    // Даёт объём без SSAO и без единого лишнего сэмпла в кадре.
+    const tileAo = 0.86 + 0.14 * Math.min(1, Math.max(0, tileTopY(t) / (aoHi || 1)));
+    const put = (vi, color, ao) => {
       tmp.copy(color).lerp(FOG_COLOR, fog);
-      colAttr.setXYZ(vi, tmp.r, tmp.g, tmp.b);
+      const k = ao * tileAo;
+      colAttr.setXYZ(vi, tmp.r * k, tmp.g * k, tmp.b * k);
     };
 
-    put(v, center);
+    put(v, center, 1);
     for (let k = 0; k < 6; k++) {
-      put(v + 1 + k, rim);
-      put(v + 7 + k, rim);
-      put(v + 13 + k, rim.clone().multiplyScalar(0.74));
+      put(v + 1 + k, rim, 0.95);   // кромка верхней грани
+      put(v + 7 + k, rim, 0.62);   // верх стенки
+      put(v + 13 + k, rim, 0.34);  // подошва, самая тёмная
     }
   }
 
   /** Обновить высоту тайла после терраформирования. */
   function refreshTile(state, tile) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const i = SF.state.idx(tile.col, tile.row);
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
@@ -8396,6 +8735,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Полное обновление высот и цветов (после хода). */
   function refreshAll(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const corners = H.corners(CONFIG.HEX * CONFIG.HEX_GAP);
     const pos = terrainGeo.attributes.position;
     for (let i = 0; i < state.tiles.length; i++) {
@@ -8465,6 +8805,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     });
     waterGeo = new THREE.BufferGeometry();
     waterGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    waterGeo.userData.base = pos.slice();   // рябь считается от исходного радиуса
     waterGeo.setIndex(idxs);
     fixWinding(waterGeo);
     waterGeo.computeVertexNormals();
@@ -9045,6 +9386,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const light = new THREE.PointLight(glowColor, 0.9, 3.2);
     light.position.y = 0.5;
     g.add(light);
+    g.userData.lights = { dome, beacon, light };
     return g;
   }
 
@@ -9680,6 +10022,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let rewardHash = '';
 
   function syncRewards(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (!rewardGroup) return;
     const list = (state.tiles || []).filter((t) => t.reward && !t.reward.used);
     const hash = list.map((t) => t.col + ':' + t.row).join('|');
@@ -9724,6 +10067,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Синхронизация позиций и видимости юнитов. */
   function syncUnits(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (playerShip) {
       const t = SF.state.tileAt(state, state.ship.col, state.ship.row);
       if (t) tweenToTile(playerShip, t, tileTopY(t), 0.5);
@@ -9777,6 +10121,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /** Юниты игрока: рабочие и колонисты. */
   function syncPlayerUnits(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (unitGroup && scene && unitGroup.parent !== scene) scene.add(unitGroup);
     const alive = new Set();
     const order = (state.units || [])
@@ -9883,6 +10228,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let turretHash = '';
 
   function syncTurrets(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     if (!turretGroup) return;
     const list = (state.tiles || []).filter((t) => t.turret);
     const hash = list.map((t) => t.col + ':' + t.row).join('|');
@@ -10041,6 +10387,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function syncImprovements(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const list = state.tiles.filter((t) => t.improve);
     const hash = list.map((t) => t.col + ':' + t.row + ':' + t.improve.key + ':'
       + (t.improve.done ? 1 : 0) + ':' + (t.improve.lvl || 1) + ':' + (t.improve.upgrading ? 1 : 0)).join('|');
@@ -10085,6 +10432,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   let outpostHash = '';
 
   function syncOutposts(state) {
+    shadowDirty();   // геометрия меняется — тень пересобираем один раз
     const list = state.outposts || [];
     const hash = list.map((o) => o.col + ':' + o.row + ':' + o.pop).join('|');
     if (hash === outpostHash) return;
@@ -10511,10 +10859,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     }
 
     // Вода: дышит и переливается
-    if (waterMesh) {
+    if (waterMesh && waterGeo) {
       waterMesh.material.emissiveIntensity = 0.42 + Math.sin(time * 1.3) * 0.16;
       waterMesh.material.opacity = 0.72 + Math.sin(time * 0.8 + 1.1) * 0.04;
-      waterMesh.position.y = Math.sin(time * 0.9) * 0.012;
+      // Рябь: вершины дышат по радиусу. 8 раз в секунду — глаз не ловит шаг,
+      // а 4.5k вершин не грузятся в GPU каждый кадр.
+      const base = waterGeo.userData.base;
+      if (base && time - (waterGeo.userData.lastRipple || 0) > 0.12) {
+        waterGeo.userData.lastRipple = time;
+        const pos = waterGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const ph = base[i * 3] * 0.8 + base[i * 3 + 2] * 0.6;
+          const k = 1 + Math.sin(time * 1.7 + ph) * 0.006;
+          pos.setXYZ(i, base[i * 3] * k, base[i * 3 + 1] * k, base[i * 3 + 2] * k);
+        }
+        pos.needsUpdate = true;
+      }
     }
 
     // Лава и кислотные разломы: медленное дыхание
@@ -10669,6 +11029,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
     });
 
+    // Ночные огни: на теневой стороне планеты купола и маяки разгораются.
+    // Свет следует за камерой, поэтому при вращении глобуса видно, как
+    // города «просыпаются» на закате — без всякого цикла суток.
+    if (colonyGroup && sunLight && colonyGroup.children.length) {
+      _sunN.copy(sunLight.position).normalize();
+      colonyGroup.children.forEach((c) => {
+        const L = c.userData.lights;
+        if (!L) return;
+        const d = _cN.copy(c.position).normalize().dot(_sunN);
+        const night = Math.min(1, Math.max(0, 0.16 - d * 1.6));
+        L.dome.material.emissiveIntensity = 0.22 + night * 1.35;
+        if (L.beacon) L.beacon.material.opacity = 0.45 + night * 0.55;
+        if (L.light) L.light.intensity = 0.25 + night * 1.6;
+      });
+    }
+
     // Частицы
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -10701,6 +11077,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
    *  и при фиксированном свете половина карты уезжала в ночь и становилась
    *  нечитаемой. Смещение 35° оставляет мягкий терминатор у края диска. */
   const _sunDir = new THREE.Vector3();
+  const _lastSunDir = new THREE.Vector3();
+  const _sunN = new THREE.Vector3();
+  const _cN = new THREE.Vector3();
+
+  /** Пометить теневую карту к пересборке: свет/геометрия изменились. */
+  function shadowDirty() {
+    if (sunLight && sunLight.shadow) sunLight.shadow.needsUpdate = true;
+  }
+
   function followSun() {
     if (!sunLight || !SF.camera || !SF.camera.camera) return;
     if (SF.camera.mode === 'space') return;
@@ -10708,23 +11093,31 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (_sunDir.lengthSq() < 1e-6) return;
     _sunDir.applyAxisAngle(UP, 0.92);
     _sunDir.y += 0.5;
-    sunLight.position.copy(_sunDir.normalize()).multiplyScalar(60);
+    _sunDir.normalize();
+    // Квантование по ~5°: пока камера стоит, теневой проход не выполняется вовсе.
+    if (_lastSunDir.lengthSq() > 0 && _sunDir.dot(_lastSunDir) > 0.996) return;
+    _lastSunDir.copy(_sunDir);
+    sunLight.position.copy(_sunDir).multiplyScalar(60);
+    shadowDirty();
   }
 
   /** Понижение качества, если на устройстве не тянет.
    *  Первые 10 секунд не трогаем: компиляция шейдеров и загрузка текстур дают
    *  ложные просадки, из-за которых картинка «моргала» и теряла цвет. */
   let badWindows = 0;
+  let goodWindows = 0;
   let warmup = 0;
+  let composerLevel = -1;
   /* ---------- качество графики (из настроек) ---------- */
 
   function applyQuality() {
     if (!renderer) return;
     const dpr = root.devicePixelRatio || 1;
-    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.5, dpr) : 1;
+    const pr = quality === 2 ? Math.min(2, dpr) : quality === 1 ? Math.min(1.35, dpr) : Math.min(1, dpr);
     renderer.setPixelRatio(pr);
     renderer.setSize(root.innerWidth, root.innerHeight, false);
     if (composer) composer.setSize(root.innerWidth, root.innerHeight);
+    if (fxaaPass) fxaaPass.uniforms.uRes.value.set(root.innerWidth, root.innerHeight);
 
     const sun = scene && scene.children.find((o) => o.isDirectionalLight && o.castShadow !== undefined && o.shadow);
     if (cloudMesh) cloudMesh.visible = quality >= 1;
@@ -10739,11 +11132,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       }
     }
 
-    if (quality === 2) {
-      if (!composer && SF.camera.camera) setupPostProcessing(SF.camera.camera);
+    if (quality >= 1) {
+      if ((!composer || composerLevel !== quality) && SF.camera.camera) setupPostProcessing(SF.camera.camera);
     } else {
       composer = null;
+      bloomPass = null;
+      fxaaPass = null;
+      composerLevel = -1;
     }
+    shadowDirty();
 
     // смена режима теней требует пересборки материалов
     if (scene) {
@@ -10753,6 +11150,16 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         list.forEach((m) => { m.needsUpdate = true; });
       });
     }
+  }
+
+  /** Прогреть компиляцию шейдеров до первого кадра: иначе вход в миссию
+   *  упирается в линковку 27 программ и первые кадры «залипают».
+   *  @returns {number} сколько программ уже готово */
+  function prewarm() {
+    if (!renderer || !scene || !SF.camera || !SF.camera.camera) return 0;
+    try { renderer.compile(scene, SF.camera.camera); } catch (e) { /* компилятор ругнулся — не повод падать */ }
+    shadowDirty();
+    return renderer.info && renderer.info.programs ? renderer.info.programs.length : 0;
   }
 
   function setQuality(q) {
@@ -10794,24 +11201,22 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     frameCount = 0;
     fpsClock = 0;
     if (warmup < 10) return;
-    if (fps >= 32) { badWindows = 0; return; }
-    badWindows++;
-    if (badWindows < 2) return;
-    badWindows = 0;
-    if (quality > 0) {
+    if (fps < 32) { badWindows++; goodWindows = 0; }
+    else if (fps > 55) { goodWindows++; badWindows = 0; }
+    else { badWindows = 0; goodWindows = 0; return; }
+
+    if (badWindows >= 2 && quality > 0) {
+      badWindows = 0; goodWindows = 0;
       quality--;
-      if (quality === 1) {
-        composer = null;
-        renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 1.5));
-      }
-      if (quality === 0) {
-        const sun = scene.children.find((o) => o.isDirectionalLight && o.castShadow);
-        if (sun) {
-          sun.shadow.mapSize.width = 1024;
-          sun.shadow.mapSize.height = 1024;
-          if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-        }
-      }
+      applyQuality();
+      return;
+    }
+    // Железо справилось: 5 окон подряд ≥ 55 fps — возвращаем качество.
+    // Без этого один случайный провал навсегда оставлял игрока без bloom и с тенями 1024.
+    if (goodWindows >= 5 && quality < 2) {
+      goodWindows = 0;
+      quality++;
+      applyQuality();
     }
   }
 
@@ -10901,6 +11306,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     setSelection, setHover, tileToScreen, clearRange, setMoveRange, setAttackTargets, burstAt, pickTile,
     showGalaxy, showMission,
     setQuality, setBrightness, setContrast, focusTile, applyPlanetTheme,
+    prewarm, shadowDirty,
     makeSky: (key, theme, opts) => skyTexture(key, theme, opts),   // панорама нужна и экрану орбиты
     get scene() { return scene; },
     get renderer() { return renderer; },
@@ -11687,7 +12093,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     cam = new T.PerspectiveCamera(46, 1, 0.1, 200);
     cam.position.set(0, 0.4, view.zoom);
 
-    renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    // Рендерер переиспользуем: контекст один на всё время жизни страницы.
+    if (!renderer) renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(2, root.devicePixelRatio || 1));
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -12486,6 +12893,25 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     if (SF.game.audio && SF.game.audio.launch) SF.game.audio.launch();
   }
 
+  /** Отдать GPU-память закрытой сцены: панорама 2048², текстуры планеты и
+   *  мип-цепи — это десятки мегабайт, которые нужны только на экране орбиты.
+   *  Контекст сохраняем (пересоздание на том же canvas дороже и капризнее),
+   *  а сцену собираем заново при следующем open(). */
+  function releaseGL() {
+    if (scene) {
+      scene.traverse((o) => {
+        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        mats.forEach((m) => { if (m && m.dispose) m.dispose(); });
+      });
+      scene = null;
+    }
+    cam = null;
+    planet = null; skyDome = null; debris = null; station = null; orbitDust = null;
+    moons = []; ring = null; ringOuter = null; sun = null;
+    markerGroup = null; markers = [];
+  }
+
   function close() {
     running = false;
     landing = 0;
@@ -12497,6 +12923,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     markerGroup = null;
     const fade = document.getElementById('orbFade');
     if (fade) fade.style.opacity = '0';
+    releaseGL();
   }
 
   function isOpen() { return running; }
@@ -12829,10 +13256,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
     scene.add(makeParticles());
 
-    renderer = new T.WebGLRenderer({
-      canvas, alpha: false, powerPreference: 'high-performance',
-      antialias: (root.devicePixelRatio || 1) < 2
-    });
+    if (!renderer) {
+      renderer = new T.WebGLRenderer({
+        canvas, alpha: false, powerPreference: 'high-performance',
+        antialias: (root.devicePixelRatio || 1) < 2
+      });
+    }
     renderer.setClearColor(0x05080f, 1);
   }
 
@@ -12922,6 +13351,20 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     showBrief();
   }
 
+  /** Освободить ресурсы закрытой сцены полёта (геометрии, материалы, текстуры
+   *  планеты). Рендерер и его контекст переиспользуются при следующем вылете. */
+  function releaseGL() {
+    if (scene) {
+      scene.traverse((o) => {
+        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        mats.forEach((m) => { if (m && m.dispose) m.dispose(); });
+      });
+      scene = null;
+    }
+    cam = null; shipGroup = null; stars = null; planet = null;
+  }
+
   function close() {
     running = false;
     root.cancelAnimationFrame(raf);
@@ -12929,6 +13372,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     unbindInput();
     hideOverlay();
     clearObjects();
+    releaseGL();
   }
 
   function isOpen() { return running; }
@@ -13713,6 +14157,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   const BELLS = [587.33, 659.25, 698.46, 783.99, 880.0, 1046.5];
   const PAD_LEN = 11.5;
 
+  // Адаптивные слои: настроение меняет яркость дрона и «ветра», без перезапуска.
+  let mood = 'calm';
+  let droneFilters = [];
+  let droneNoiseGain = null;
+  let duckTimer = 0;
+
   function startDrone() {
     if (drone) return;
     const t0 = ctx.currentTime;
@@ -13732,6 +14182,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       o.connect(lp).connect(g).connect(bus);
       o.start(t0);
       drone.push(o);
+      droneFilters.push(lp);
       // медленное «дыхание» фильтра
       const lfo = ctx.createOscillator();
       const lg = ctx.createGain();
@@ -13766,6 +14217,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     lfo2.frequency.value = 0.05;
     lg2.gain.value = 260;
     lfo2.connect(lg2).connect(bp.frequency);
+    droneNoiseGain = ng;
     noise.connect(bp).connect(ng).connect(bus);
     const ns = ctx.createGain();
     ns.gain.value = 0.3;
@@ -13780,6 +14232,27 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     drone.forEach((n) => { try { n.stop(); } catch (e) {} });
     drone = null;
     noise = null;
+    droneFilters = [];
+    droneNoiseGain = null;
+  }
+
+  /** Настроение сцены: calm — исследование, tense — тревога, combat — бой.
+   *  Плавно (1.2 с) меняет срез фильтра дрона и уровень «ветра»:
+   *  тот же материал звучит иначе, без щелчков и перезапуска трека. */
+  function setMood(next) {
+    if (!next || next === mood) return mood;
+    mood = next;
+    if (!ctx) return mood;
+    const now = ctx.currentTime;
+    const cut = mood === 'combat' ? 1100 : mood === 'tense' ? 560 : 260;
+    const wind = mood === 'combat' ? 0.3 : mood === 'tense' ? 0.21 : 0.16;
+    droneFilters.forEach((f) => {
+      try { f.frequency.setTargetAtTime(cut, now, 1.1); } catch (e) { f.frequency.value = cut; }
+    });
+    if (droneNoiseGain) {
+      try { droneNoiseGain.gain.setTargetAtTime(wind, now, 1.1); } catch (e) { droneNoiseGain.gain.value = wind; }
+    }
+    return mood;
   }
 
   function padChord(t0) {
@@ -14110,7 +14583,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   root.addEventListener('keydown', () => { resume(); }, { passive: true });
 
   SF.music = {
-    init, apply, resume, setTrack,
+    init, apply, resume, setTrack, setMood,
+    get mood() { return mood; },
     setCustomFile, clearCustom, customInfo: () => ({ name: customName }),
     get track() { return track; },
     get volume() { return vol; },
@@ -14259,6 +14733,49 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted, track: SF.music ? SF.music.track : 'ambient' }; }
   };
 
+  /* ---------- события на освоенных мирах ---------- */
+
+  const WORLD_EVENTS = [
+    { id: 'meteor', icon: '☄️', text: 'Метеоритный дождь: +45 металла',
+      apply(st) { st.res.metal += 45; } },
+    { id: 'bloom', icon: '🌿', text: 'Вспышка биомассы: +40 биомассы',
+      apply(st) { st.res.bio += 40; } },
+    { id: 'archive', icon: '📜', text: 'Архив предтеч: +35 науки',
+      apply(st) { st.res.sci += 35; } },
+    { id: 'spring', icon: '💧', text: 'Открыт подземный источник: +4 воды',
+      apply(st) { st.water = (st.water || 0) + 4; } },
+    { id: 'revolt', icon: '🔥', text: 'Беспорядки в колонии: −30 металла, −2 воды',
+      apply(st) { st.res.metal = Math.max(0, st.res.metal - 30); st.water = Math.max(0, (st.water || 0) - 2); } }
+  ];
+
+  /** Раз в несколько ходов на освоенной планете что-то происходит.
+   *  Дешёвый способ напомнить, что мир живой, без новой системы. */
+  function maybeWorldEvent(st) {
+    if (!st || st.screen !== 'mission' || !st.colony) return null;
+    if ((st.turn || 1) < 8) return null;                 // первые ходы спокойные
+    if (Math.random() > 0.16) return null;
+    const ev = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
+    ev.apply(st);
+    SF.state.log(st, ev.icon + ' ' + ev.text);
+    SF.ui.toast(ev.icon + ' ' + ev.text, ev.id === 'revolt' ? 'warn' : 'ok');
+    if (SF.ui.syncMission) SF.ui.syncMission(st);
+    return ev;
+  }
+
+  /** Настроение музыки по обстановке: бой у колонии — ярче и злее. */
+  function updateMood(st) {
+    if (!SF.music || !SF.music.setMood) return;
+    if (!st || st.screen !== 'mission') { SF.music.setMood('calm'); return; }
+    const col = st.colony;
+    let near = 0, any = 0;
+    (st.units || []).forEach((u) => {
+      if (u.alive === false || u.owner === 'player') return;
+      any++;
+      if (col && SF.hex.distance({ col: u.col, row: u.row }, col) <= 4) near++;
+    });
+    SF.music.setMood(near > 0 ? 'combat' : (any > 0 ? 'tense' : 'calm'));
+  }
+
   /* ================= запуск ================= */
 
   function init(saved) {
@@ -14301,6 +14818,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       ? '🚀 Орбитальный десант: ' + landed.length + ' ветеран(ов) на поверхности'
       : 'Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
     if (SF.tutorial && SF.tutorial.maybeStart) SF.tutorial.maybeStart(st);
+    updateMood(st);
     SF.state.save(st);
   }
 
@@ -14579,6 +15097,30 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   /** Высадка после перелёта: груз идёт в стартовые ресурсы. */
+  /** Применить сейв (слот или импортированный файл) без перезагрузки страницы. */
+  function loadFromData(data) {
+    if (!data) return false;
+    if (data.mission) {
+      const st = data.mission;
+      st.galaxy = data.galaxy;
+      game.state = st;
+      game.selected = null;
+      if (SF.goals && !st.goals) st.goals = SF.goals.init(st);
+      SF.render3d.buildScene(st);
+      SF.render3d.showMission(st);
+      SF.render3d.syncUnits(st);
+      SF.ui.showScreen('mission');
+      SF.ui.hidePanels();
+      SF.ui.syncMission(st);
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
+      SF.state.save(st);
+      SF.ui.toast('💾 Сейв загружен: ' + ((st.planet && st.planet.name) || 'планета'), 'ok');
+      return true;
+    }
+    init(data);
+    return true;
+  }
+
   function landFromFlight(planetId, cargo, opts) {
     const g = (game.state && game.state.galaxy) || SF.state.createGalaxy();
     if (!g.ship) g.ship = { engine: 0, magnet: 0, cargo: 0, shield: 0 };
@@ -14591,9 +15133,15 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     };
     g.crystals = (g.crystals || 0) + (cargo.crystals || 0);
     g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
-    game.state = { screen: 'galaxy', galaxy: g };
-    startMission(planetId, reserve, opts);
-    SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
+    const run = () => {
+      game.state = { screen: 'galaxy', galaxy: g };
+      startMission(planetId, reserve, opts);
+      // Шейдеры компилируем сразу: иначе первый кадр новой планеты замирает на 0.3–0.6 с.
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
+      SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
+    };
+    if (SF.ui && SF.ui.busy) SF.ui.busy('Высадка на планету…', run);
+    else run();
   }
 
   /** Вернуться к игре после «все соперники повержены». */
@@ -14916,10 +15464,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     const res = SF.state.endTurn(st);
     if (SF.juice) SF.juice.income(st, before);
     if (SF.goals) SF.goals.check(st);
+    maybeWorldEvent(st);
     SF.render3d.refreshAll(st);
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
+    updateMood(st);
     if (game.selected) SF.render3d.setSelection(st, game.selected);
 
     if (res) { finishMission(); return; }
@@ -15043,7 +15593,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   /* ================= экспорт ================= */
 
   SF.game = {
-    init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
+    init, loadFromData, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
     selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, toOrbit, retireAll, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
@@ -15382,11 +15932,27 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         <small class="sgoal-reward">${g.done ? '✓' : SF.goals.rewardText(p.reward)}</small>
       </div>`;
     }).join('');
+    let contractsHtml = '';
+    const gal = state && state.galaxy;
+    if (SF.contracts && gal) {
+      const cl = SF.contracts.list(gal);
+      contractsHtml = '<div class="set-label" style="margin-top:14px">Контракты галактики</div>' +
+        cl.map((c) => `<div class="sgoal-row ${c.done ? 'done' : ''}">
+          <i>${c.icon}</i>
+          <div class="sgoal-body">
+            <div class="sgoal-name">${c.name}<span>${c.have}/${c.need}</span></div>
+            <div class="sgoal-desc">${c.desc}</div>
+            <div class="sgoal-bar"><b style="width:${Math.round(c.pct * 100)}%"></b></div>
+          </div>
+          <small class="sgoal-reward">${c.done ? '✓' : '💎' + c.crystals + ' · +' + Math.round(c.bonus * 100) + '%'}</small>
+        </div>`).join('');
+    }
     modal.innerHTML = `<div class="modal-card">
       <div class="modal-head"><h3>🎯 ЦЕЛИ ПАРТИИ</h3><button class="modal-x" id="goalsClose">✕</button></div>
       <p class="modal-sub">Три задачи на эту планету. Награда выдаётся один раз — за остальное
         отвечает свободная игра.</p>
-      ${rows}
+      <div id="goalList">${rows}</div>
+      ${contractsHtml}
     </div>`;
     modal.classList.add('on');
     $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
@@ -16470,9 +17036,111 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.14';
+  const VERSION = '3.15';
   // Ссылка ведёт на APK, собранный из этой же версии (см. android/BUILD.md).
-  const APK_FILE = 'StellarFrontier-3.14.apk';
+  const APK_FILE = 'StellarFrontier-3.14.apk';   // APK обновляется отдельной сборкой
+  // Ветка, в которой лежит файл, пока APK не влит в main: Pages отдаёт только main,
+  // поэтому при расхождении версий качаем напрямую из GitHub, а не ловим 404.
+  const APK_BRANCH = 'v314-big-planet';
+  const apkUrl = () => APK_FILE.indexOf(VERSION) === 0
+    ? 'https://r1aven15.github.io/stellar-frontier/' + APK_FILE
+    : 'https://github.com/r1aven15/stellar-frontier/raw/' + APK_BRANCH + '/' + APK_FILE;
+  const apkIsStale = () => APK_FILE.indexOf(VERSION) !== 0;
+
+  /** Модалка сохранений: 3 ручных слота + экспорт/импорт файла. */
+  function showSaves(state) {
+    const modal = $('saveModal');
+    if (!modal || !SF.state) return;
+    const total = SF.state.SLOTS || 3;
+
+    const rowsHtml = () => {
+      const rows = [];
+      for (let n = 1; n <= total; n++) {
+        const info = SF.state.slotInfo(n);
+        const meta = info.empty ? 'пусто' : info.planet + ' · ход ' + info.turn + ' · ' + info.faction;
+        const when = info.savedAt
+          ? new Date(info.savedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : '';
+        rows.push(
+          '<div class="save-row">' +
+            '<div class="save-meta"><b>Слот ' + n + '</b><small>' + meta + (when ? ' · ' + when : '') + '</small></div>' +
+            '<button class="save-btn" data-save="' + n + '" aria-label="Сохранить в слот ' + n + '">Сохранить</button>' +
+            '<button class="save-btn" data-load="' + n + '"' + (info.empty ? ' disabled' : '') +
+              ' aria-label="Загрузить слот ' + n + '">Загрузить</button>' +
+          '</div>'
+        );
+      }
+      return rows.join('');
+    };
+
+    modal.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-label="Сохранения">' +
+        '<div class="modal-head"><h3>💾 СОХРАНЕНИЯ</h3><button class="tp-x" id="savClose" aria-label="Закрыть">✕</button></div>' +
+        '<div class="save-list">' + rowsHtml() + '</div>' +
+        '<div class="save-foot">' +
+          '<button class="save-btn wide" id="savExport">⬇ Экспорт в файл</button>' +
+          '<button class="save-btn wide" id="savImport">⬆ Импорт из файла</button>' +
+          '<input type="file" id="savFile" accept=".json,application/json" hidden>' +
+        '</div>' +
+        '<div class="modal-foot">Автосейв идёт отдельно и не перетирает слоты. Файл сейва переносит прогресс между сайтом и APK.</div>' +
+      '</div>';
+    modal.classList.add('on');
+
+    const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+    $('savClose').onclick = close;
+
+    modal.querySelectorAll('[data-save]').forEach((b) => {
+      b.onclick = () => {
+        const n = +b.getAttribute('data-save');
+        if (SF.state.saveSlot(n, state)) toast('💾 Сохранено в слот ' + n, 'ok');
+        else toast('Не удалось сохранить: хранилище занято', 'warn');
+        const list = modal.querySelector('.save-list');
+        if (list) list.innerHTML = rowsHtml();
+        modal.querySelectorAll('[data-load]').forEach((x) => { if (x.getAttribute('data-load') === String(n)) x.disabled = false; });
+        modal.querySelectorAll('[data-save]').forEach((x) => { x.onclick = b.onclick; });
+      };
+    });
+
+    modal.querySelectorAll('[data-load]').forEach((b) => {
+      b.onclick = () => {
+        const n = +b.getAttribute('data-load');
+        const data = SF.state.loadSlot(n);
+        if (!data) { toast('Слот пуст', 'warn'); return; }
+        close();
+        if (SF.game.loadFromData) SF.game.loadFromData(data);
+      };
+    });
+
+    $('savExport').onclick = () => {
+      try {
+        const data = SF.state.snapshot(state);
+        const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'stellar-frontier-save-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+        toast('⬇ Файл сейва сохранён', 'ok');
+      } catch (e) { toast('Не удалось выгрузить сейв', 'warn'); }
+    };
+
+    $('savImport').onclick = () => { const f = $('savFile'); if (f) f.click(); };
+    $('savFile').onchange = (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result));
+          if (!data || data.v !== 3) { toast('Это не файл сейва Stellar Frontier', 'warn'); return; }
+          close();
+          if (SF.game.loadFromData) SF.game.loadFromData(data);
+        } catch (e) { toast('Файл повреждён', 'warn'); }
+      };
+      reader.readAsText(file);
+    };
+  }
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -16490,7 +17158,10 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <button class="menu-btn" id="menuDiff"><i>🎚</i><b>Сложность</b><small>${d.icon} ${d.name}</small></button>
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
-          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
+          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>' +
+            (apkIsStale() ? 'Android, офлайн · сборка ' + APK_FILE.match(/[\d.]+(?=\.apk)/)[0] : 'Android, офлайн') +
+            '</small></button>'}
+          <button class="menu-btn" id="menuSaves"><i>💾</i><b>Сохранения</b><small>3 слота, экспорт в файл</small></button>
           <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
           <button class="menu-btn" id="menuTutorial"><i>🎓</i><b>Обучение</b><small>${SF.tutorial && SF.tutorial.isDone() ? 'пройдено · пройти заново' : 'не пройдено'}</small></button>
@@ -16512,11 +17183,13 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (SF.tutorial) SF.tutorial.restart();
       if (SF.ui && SF.ui.toast) SF.ui.toast('Обучение: семь шагов от высадки до колонии', 'ok');
     };
+    const menuSaves = $('menuSaves');
+    if (menuSaves) menuSaves.onclick = () => { close(); showSaves(state); };
     const menuSet = $('menuSettings');
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/' + APK_FILE, '_blank');
+      root.open(apkUrl(), '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -16709,6 +17382,31 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       if (SF.game.state && SF.game.state.screen === 'mission') syncMission(SF.game.state);
     });
 
+    /* Видимая модалка: для Esc и ловушки фокуса нужна верхняя. */
+    function topModal() {
+      const list = document.querySelectorAll('.modal.on');
+      return list.length ? list[list.length - 1] : null;
+    }
+
+    function closeModal(m) {
+      const x = m.querySelector('.tp-x');
+      if (x) { x.click(); return; }
+      m.classList.remove('on');
+      m.innerHTML = '';
+    }
+
+    /** Tab не должен уводить фокус из модалки — иначе клавиатура «теряется». */
+    function trapFocus(e, m) {
+      const items = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => !el.disabled && el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!m.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    }
+
     root.addEventListener('keydown', (e) => {
       // кодек перехватывает Esc и не даёт пробелу закончить ход
       if (SF.codex && SF.codex.isOpen()) {
@@ -16728,6 +17426,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           SF.game.nextReadyUnit();
         }
       }
+      const modal = topModal();
+      if (modal) {
+        if (e.key === 'Escape') { e.preventDefault(); closeModal(modal); return; }
+        if (e.key === 'Tab') { trapFocus(e, modal); return; }
+        return;   // остальные горячие клавиши под модалкой не работают
+      }
       if (e.key === 'Escape') {
         closeTech();
         if (SF.game && SF.game.state && SF.game.state.screen === 'mission' && SF.game.unit) {
@@ -16735,15 +17439,76 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
         } else {
           hidePanels();
         }
+        return;
       }
+
+      // Пока открыт полёт или орбита, буквы принадлежат им (WASD, Q/E).
+      if ((SF.flight && SF.flight.isOpen && SF.flight.isOpen())
+        || (SF.orbit && SF.orbit.isOpen && SF.orbit.isOpen())) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const st = SF.game && SF.game.state;
+      if (!st) return;
+      const k = e.key.toLowerCase();
+      if (k === 'm') { e.preventDefault(); showMenu(st); }
+      else if (k === 'h') { e.preventDefault(); showHelp(); }
+      else if (k === 'g') { e.preventDefault(); showGoals(st); }
+      else if (k === 'j') { e.preventDefault(); showJournal(st); }
+      else if (k === 'k') { e.preventDefault(); showCouncil(st); }
+      else if (k === 'b') { e.preventDefault(); showSaves(st); }
+      else if (k === 'p') { e.preventDefault(); if (SF.settings) SF.settings.open(); }
     });
   }
 
+  /* ---------- загрузчик ---------- */
+
+  let loaderEl = null;
+  let busyDepth = 0;
+
+  /** Показать/спрятать экран загрузки. pct — 0..100 (необязательно). */
+  function loader(on, text, pct) {
+    if (!loaderEl) loaderEl = $('loader');
+    if (!loaderEl) return;
+    const fill = $('loaderFill');
+    const label = $('loaderText');
+    if (text && label) label.textContent = text;
+    if (pct !== undefined && fill) fill.style.width = Math.max(4, Math.min(100, pct)) + '%';
+    loaderEl.classList.toggle('on', !!on);
+  }
+
+  /** Выполнить тяжёлую синхронную работу под загрузчиком.
+   *  Два кадра ожидания нужны, чтобы браузер успел нарисовать оверлей:
+   *  иначе «Загрузка…» появится уже после того, как всё закончилось. */
+  function busy(text, fn) {
+    busyDepth++;
+    loader(true, text || 'Загрузка…', 30);
+    let done = false;
+    const finish = (result) => {
+      if (done) return result;
+      done = true;
+      busyDepth = Math.max(0, busyDepth - 1);
+      if (!busyDepth) loader(false);
+      return result;
+    };
+    root.requestAnimationFrame(() => root.requestAnimationFrame(() => {
+      try {
+        const r = fn();
+        finish(r);
+      } catch (e) {
+        finish();
+        throw e;
+      }
+    }));
+  }
+
   SF.ui = {
+    loader, busy,
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals, showJournal, showCouncil,
+    showGoals, showJournal, showCouncil, showSaves,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,
@@ -17204,6 +17969,8 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
     tutorialDone: false,
     advisor: true,      // подсказка «что дальше» над кнопкой хода
     motion: 'full',     // full | reduced — меньше тряски, вспышек и вибро
+    bigUi: false,       // крупный интерфейс: важно на телефоне и для слабого зрения
+    contrastUi: false,  // высокий контраст текста и рамок
     settingsVersion: 2
   };
 
@@ -17231,6 +17998,11 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function apply() {
+    const body = document.body;
+    if (body) {
+      body.classList.toggle('big-ui', !!cur.bigUi);
+      body.classList.toggle('ui-contrast', !!cur.contrastUi);
+    }
     const R = SF.render3d;
     if (R) {
       if (R.setQuality) R.setQuality(cur.quality);
@@ -17342,6 +18114,12 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
           <button class="menu-btn" id="setMotion"><i>${cur.motion === 'reduced' ? '🌿' : '✨'}</i>
             <b>${cur.motion === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены'}</b>
             <small>тряска камеры, вспышки, вибрация и всплывающие числа</small></button>
+          <button class="menu-btn" id="setBigUi"><i>🔠</i>
+            <b>${cur.bigUi ? 'Крупный интерфейс включён' : 'Крупный интерфейс'}</b>
+            <small>крупнее кнопки и текст — удобнее на телефоне</small></button>
+          <button class="menu-btn" id="setContrastUi"><i>◐</i>
+            <b>${cur.contrastUi ? 'Высокий контраст включён' : 'Высокий контраст'}</b>
+            <small>ярче текст и рамки панелей</small></button>
           <button class="menu-btn" id="setTutorial"><i>🎓</i><b>Пройти обучение</b>
             <small>восемь шагов на первой миссии</small></button>
         </div>
@@ -17420,6 +18198,18 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       set('motion', v);
       motBtn.querySelector('i').textContent = v === 'reduced' ? '🌿' : '✨';
       motBtn.querySelector('b').textContent = v === 'reduced' ? 'Меньше эффектов' : 'Эффекты включены';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const bigBtn = document.getElementById('setBigUi');
+    if (bigBtn) bigBtn.onclick = () => {
+      set('bigUi', !cur.bigUi);
+      bigBtn.querySelector('b').textContent = cur.bigUi ? 'Крупный интерфейс включён' : 'Крупный интерфейс';
+      if (SF.game.audio) SF.game.audio.click();
+    };
+    const conBtn = document.getElementById('setContrastUi');
+    if (conBtn) conBtn.onclick = () => {
+      set('contrastUi', !cur.contrastUi);
+      conBtn.querySelector('b').textContent = cur.contrastUi ? 'Высокий контраст включён' : 'Высокий контраст';
       if (SF.game.audio) SF.game.audio.click();
     };
     const tutBtn = document.getElementById('setTutorial');
@@ -17527,6 +18317,7 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
   }
 
   function boot() {
+    if (SF.ui && SF.ui.loader) SF.ui.loader(true, 'Загрузка…', 20);
     if (!root.THREE) {
       fatal('Three.js не загрузился. Проверьте интернет — библиотека грузится с CDN.');
       return;
@@ -17559,14 +18350,19 @@ html, body { overscroll-behavior: none; touch-action: manipulation; }
       });
       canvas.addEventListener('pointerleave', () => SF.render3d.setHover(null));
 
+      if (SF.ui && SF.ui.loader) SF.ui.loader(true, 'Сборка планеты…', 55);
       const saved = SF.state.load();
       SF.game.init(saved);
+
+      // Прогрев шейдеров под загрузчиком: первый кадр больше не «залипает».
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
 
       const f = document.getElementById('fatal');
       if (f) f.style.display = 'none';
 
       running = true;
       root.requestAnimationFrame((t) => { last = t; loop(t); });
+      if (SF.ui && SF.ui.loader) SF.ui.loader(false);
     } catch (e) {
       fatal(String(e && e.message ? e.message : e));
       throw e;

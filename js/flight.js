@@ -297,10 +297,12 @@
 
     scene.add(makeParticles());
 
-    renderer = new T.WebGLRenderer({
-      canvas, alpha: false, powerPreference: 'high-performance',
-      antialias: (root.devicePixelRatio || 1) < 2
-    });
+    if (!renderer) {
+      renderer = new T.WebGLRenderer({
+        canvas, alpha: false, powerPreference: 'high-performance',
+        antialias: (root.devicePixelRatio || 1) < 2
+      });
+    }
     renderer.setClearColor(0x05080f, 1);
   }
 
@@ -390,6 +392,20 @@
     showBrief();
   }
 
+  /** Освободить ресурсы закрытой сцены полёта (геометрии, материалы, текстуры
+   *  планеты). Рендерер и его контекст переиспользуются при следующем вылете. */
+  function releaseGL() {
+    if (scene) {
+      scene.traverse((o) => {
+        if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        mats.forEach((m) => { if (m && m.dispose) m.dispose(); });
+      });
+      scene = null;
+    }
+    cam = null; shipGroup = null; stars = null; planet = null;
+  }
+
   function close() {
     running = false;
     root.cancelAnimationFrame(raf);
@@ -397,6 +413,7 @@
     unbindInput();
     hideOverlay();
     clearObjects();
+    releaseGL();
   }
 
   function isOpen() { return running; }

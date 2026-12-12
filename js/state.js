@@ -1843,15 +1843,30 @@
 
   /* ================= сохранение ================= */
 
+  const SLOTS = 3;
+
+  function slotKey(n) { return CONFIG.SAVE_KEY + '_slot' + n; }
+
+  /** Снимок текущего прогресса в формате сейва. */
+  function snapshot(state) {
+    return {
+      v: 3,
+      galaxy: state.galaxy,
+      mission: state.screen === 'mission' ? state : (state.pendingMission || null),
+      screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
+    };
+  }
+
+  /** Проверка формата: сейв другой раскладки (плоская карта ↔ глобус) несовместим. */
+  function valid(data) {
+    if (!data || data.v !== 3) return false;
+    if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return false;
+    return true;
+  }
+
   function save(state) {
     try {
-      const data = {
-        v: 3,
-        galaxy: state.galaxy,
-        mission: state.screen === 'mission' ? state : (state.pendingMission || null),
-        screen: (state.screen === 'mission') ? 'mission' : 'galaxy'
-      };
-      root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(data));
+      root.localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(snapshot(state)));
     } catch (e) { /* приватный режим */ }
   }
 
@@ -1860,11 +1875,47 @@
       const raw = root.localStorage.getItem(CONFIG.SAVE_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw);
-      // Сейв другой раскладки (плоская карта ↔ глобус) несовместим — начинаем заново.
-      if (!data || data.v !== 3) return null;
-      if (data.mission && Array.isArray(data.mission.tiles) && data.mission.tiles.length !== CONFIG.COLS) return null;
-      return data;
+      return valid(data) ? data : null;
     } catch (e) { return null; }
+  }
+
+  /** Ручной слот 1..3: не перетирается автосейвом. */
+  function saveSlot(n, state) {
+    try {
+      const data = snapshot(state);
+      data.savedAt = Date.now();
+      root.localStorage.setItem(slotKey(n), JSON.stringify(data));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function loadSlot(n) {
+    try {
+      const raw = root.localStorage.getItem(slotKey(n));
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return valid(data) ? data : null;
+    } catch (e) { return null; }
+  }
+
+  /** Краткая сводка слота для списка в меню. */
+  function slotInfo(n) {
+    const data = loadSlot(n);
+    if (!data) return { n, empty: true };
+    const g = data.galaxy || {};
+    const m = data.mission || {};
+    const planet = (m.planet && m.planet.name) || (m.planetId ? m.planetId : 'галактика');
+    const f = (SF.PLAYER_FACTIONS || []).find((x) => x.id === g.faction);
+    return {
+      n, empty: false, planet,
+      turn: m.turn || 0,
+      faction: f ? f.name : (g.faction || '—'),
+      savedAt: data.savedAt || 0
+    };
+  }
+
+  function clearSlot(n) {
+    try { root.localStorage.removeItem(slotKey(n)); } catch (e) { /* ignore */ }
   }
 
   /* ================= ветераны, гарнизон, трофеи ================= */
@@ -2094,6 +2145,6 @@
     outpostAt, outpostInfo, setOutpostFocus, outpostFood, OUTPOST_FOCUS, tradeInfo,
     eraInfo, factionDef, factionMods, diffOf, ecoMul, unitCost, unitAvailable,
     spawnAnomalies, rewardTiles, roulettePick, applyRoulette, spawnFreeUnit, applyPromo,
-    save, load
+    save, load, snapshot, saveSlot, loadSlot, slotInfo, clearSlot, SLOTS
   };
 })(window);

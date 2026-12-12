@@ -11,6 +11,15 @@
 <div id="app">
   <canvas id="scene"></canvas>
 
+  <!-- Загрузчик: пока идёт сборка сцены и компиляция шейдеров, экран не «залипает» -->
+  <div id="loader" class="loader" role="status" aria-live="polite">
+    <div class="loader-box">
+      <div class="loader-title">STELLAR FRONTIER</div>
+      <div class="loader-text" id="loaderText">Загрузка…</div>
+      <div class="loader-bar"><i id="loaderFill"></i></div>
+    </div>
+  </div>
+
   <div id="ui">
     <!-- ============ ЭКРАН 1: ГАЛАКТИКА ============ -->
     <section id="screen-galaxy" class="screen active">
@@ -112,19 +121,20 @@
     <section id="screen-result" class="screen"></section>
   </div>
 
-  <div id="techModal" class="modal"></div>
-  <div id="diploModal" class="modal"></div>
-  <div id="flightModal" class="modal"></div>
-  <div id="tradeModal" class="modal"></div>
-  <div id="rouletteModal" class="modal"></div>
-  <div id="promoModal" class="modal"></div>
-  <div id="menuModal" class="modal"></div>
-  <div id="settingsModal" class="modal"></div>
-  <div id="factionModal" class="modal"></div>
-  <div id="eraModal" class="modal"></div>
-  <div id="goalsModal" class="modal"></div>
-  <div id="journalModal" class="modal"></div>
-  <div id="councilModal" class="modal"></div>
+  <div id="techModal" class="modal" role="dialog" aria-modal="true" aria-label="Технологии"></div>
+  <div id="diploModal" class="modal" role="dialog" aria-modal="true" aria-label="Дипломатия"></div>
+  <div id="flightModal" class="modal" role="dialog" aria-modal="true" aria-label="Полёт"></div>
+  <div id="tradeModal" class="modal" role="dialog" aria-modal="true" aria-label="Торговля"></div>
+  <div id="rouletteModal" class="modal" role="dialog" aria-modal="true" aria-label="Награда"></div>
+  <div id="promoModal" class="modal" role="dialog" aria-modal="true" aria-label="Промокод"></div>
+  <div id="menuModal" class="modal" role="dialog" aria-modal="true" aria-label="Меню"></div>
+  <div id="saveModal" class="modal" role="dialog" aria-modal="true" aria-label="Сохранения"></div>
+  <div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-label="Настройки"></div>
+  <div id="factionModal" class="modal" role="dialog" aria-modal="true" aria-label="Выбор фракции"></div>
+  <div id="eraModal" class="modal" role="dialog" aria-modal="true" aria-label="Эпоха"></div>
+  <div id="goalsModal" class="modal" role="dialog" aria-modal="true" aria-label="Цели"></div>
+  <div id="journalModal" class="modal" role="dialog" aria-modal="true" aria-label="Журнал"></div>
+  <div id="councilModal" class="modal" role="dialog" aria-modal="true" aria-label="Совет"></div>
   <div id="toasts"></div>
   <div id="fatal" class="fatal">Загрузка…</div>
 </div>
@@ -144,6 +154,7 @@
 <script src="js/advisor.js"></script>
 <script src="js/goals.js"></script>
   <script src="js/campaign.js"></script>
+<script src="js/contracts.js"></script>
   <script src="js/council.js"></script>
 <script src="js/tutorial.js"></script>
 <script src="js/hex.js"></script>

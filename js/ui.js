@@ -321,11 +321,27 @@
         <small class="sgoal-reward">${g.done ? '✓' : SF.goals.rewardText(p.reward)}</small>
       </div>`;
     }).join('');
+    let contractsHtml = '';
+    const gal = state && state.galaxy;
+    if (SF.contracts && gal) {
+      const cl = SF.contracts.list(gal);
+      contractsHtml = '<div class="set-label" style="margin-top:14px">Контракты галактики</div>' +
+        cl.map((c) => `<div class="sgoal-row ${c.done ? 'done' : ''}">
+          <i>${c.icon}</i>
+          <div class="sgoal-body">
+            <div class="sgoal-name">${c.name}<span>${c.have}/${c.need}</span></div>
+            <div class="sgoal-desc">${c.desc}</div>
+            <div class="sgoal-bar"><b style="width:${Math.round(c.pct * 100)}%"></b></div>
+          </div>
+          <small class="sgoal-reward">${c.done ? '✓' : '💎' + c.crystals + ' · +' + Math.round(c.bonus * 100) + '%'}</small>
+        </div>`).join('');
+    }
     modal.innerHTML = `<div class="modal-card">
       <div class="modal-head"><h3>🎯 ЦЕЛИ ПАРТИИ</h3><button class="modal-x" id="goalsClose">✕</button></div>
       <p class="modal-sub">Три задачи на эту планету. Награда выдаётся один раз — за остальное
         отвечает свободная игра.</p>
-      ${rows}
+      <div id="goalList">${rows}</div>
+      ${contractsHtml}
     </div>`;
     modal.classList.add('on');
     $('goalsClose').onclick = () => { modal.classList.remove('on'); if (SF.game.audio) SF.game.audio.click(); };
@@ -1409,9 +1425,111 @@
 
   /* ---------- меню ---------- */
 
-  const VERSION = '3.14';
+  const VERSION = '3.15';
   // Ссылка ведёт на APK, собранный из этой же версии (см. android/BUILD.md).
-  const APK_FILE = 'StellarFrontier-3.14.apk';
+  const APK_FILE = 'StellarFrontier-3.14.apk';   // APK обновляется отдельной сборкой
+  // Ветка, в которой лежит файл, пока APK не влит в main: Pages отдаёт только main,
+  // поэтому при расхождении версий качаем напрямую из GitHub, а не ловим 404.
+  const APK_BRANCH = 'v314-big-planet';
+  const apkUrl = () => APK_FILE.indexOf(VERSION) === 0
+    ? 'https://r1aven15.github.io/stellar-frontier/' + APK_FILE
+    : 'https://github.com/r1aven15/stellar-frontier/raw/' + APK_BRANCH + '/' + APK_FILE;
+  const apkIsStale = () => APK_FILE.indexOf(VERSION) !== 0;
+
+  /** Модалка сохранений: 3 ручных слота + экспорт/импорт файла. */
+  function showSaves(state) {
+    const modal = $('saveModal');
+    if (!modal || !SF.state) return;
+    const total = SF.state.SLOTS || 3;
+
+    const rowsHtml = () => {
+      const rows = [];
+      for (let n = 1; n <= total; n++) {
+        const info = SF.state.slotInfo(n);
+        const meta = info.empty ? 'пусто' : info.planet + ' · ход ' + info.turn + ' · ' + info.faction;
+        const when = info.savedAt
+          ? new Date(info.savedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : '';
+        rows.push(
+          '<div class="save-row">' +
+            '<div class="save-meta"><b>Слот ' + n + '</b><small>' + meta + (when ? ' · ' + when : '') + '</small></div>' +
+            '<button class="save-btn" data-save="' + n + '" aria-label="Сохранить в слот ' + n + '">Сохранить</button>' +
+            '<button class="save-btn" data-load="' + n + '"' + (info.empty ? ' disabled' : '') +
+              ' aria-label="Загрузить слот ' + n + '">Загрузить</button>' +
+          '</div>'
+        );
+      }
+      return rows.join('');
+    };
+
+    modal.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-label="Сохранения">' +
+        '<div class="modal-head"><h3>💾 СОХРАНЕНИЯ</h3><button class="tp-x" id="savClose" aria-label="Закрыть">✕</button></div>' +
+        '<div class="save-list">' + rowsHtml() + '</div>' +
+        '<div class="save-foot">' +
+          '<button class="save-btn wide" id="savExport">⬇ Экспорт в файл</button>' +
+          '<button class="save-btn wide" id="savImport">⬆ Импорт из файла</button>' +
+          '<input type="file" id="savFile" accept=".json,application/json" hidden>' +
+        '</div>' +
+        '<div class="modal-foot">Автосейв идёт отдельно и не перетирает слоты. Файл сейва переносит прогресс между сайтом и APK.</div>' +
+      '</div>';
+    modal.classList.add('on');
+
+    const close = () => { modal.classList.remove('on'); modal.innerHTML = ''; };
+    $('savClose').onclick = close;
+
+    modal.querySelectorAll('[data-save]').forEach((b) => {
+      b.onclick = () => {
+        const n = +b.getAttribute('data-save');
+        if (SF.state.saveSlot(n, state)) toast('💾 Сохранено в слот ' + n, 'ok');
+        else toast('Не удалось сохранить: хранилище занято', 'warn');
+        const list = modal.querySelector('.save-list');
+        if (list) list.innerHTML = rowsHtml();
+        modal.querySelectorAll('[data-load]').forEach((x) => { if (x.getAttribute('data-load') === String(n)) x.disabled = false; });
+        modal.querySelectorAll('[data-save]').forEach((x) => { x.onclick = b.onclick; });
+      };
+    });
+
+    modal.querySelectorAll('[data-load]').forEach((b) => {
+      b.onclick = () => {
+        const n = +b.getAttribute('data-load');
+        const data = SF.state.loadSlot(n);
+        if (!data) { toast('Слот пуст', 'warn'); return; }
+        close();
+        if (SF.game.loadFromData) SF.game.loadFromData(data);
+      };
+    });
+
+    $('savExport').onclick = () => {
+      try {
+        const data = SF.state.snapshot(state);
+        const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'stellar-frontier-save-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+        toast('⬇ Файл сейва сохранён', 'ok');
+      } catch (e) { toast('Не удалось выгрузить сейв', 'warn'); }
+    };
+
+    $('savImport').onclick = () => { const f = $('savFile'); if (f) f.click(); };
+    $('savFile').onchange = (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result));
+          if (!data || data.v !== 3) { toast('Это не файл сейва Stellar Frontier', 'warn'); return; }
+          close();
+          if (SF.game.loadFromData) SF.game.loadFromData(data);
+        } catch (e) { toast('Файл повреждён', 'warn'); }
+      };
+      reader.readAsText(file);
+    };
+  }
 
   function showMenu(state) {
     const modal = $('menuModal');
@@ -1429,7 +1547,10 @@
           <button class="menu-btn" id="menuDiff"><i>🎚</i><b>Сложность</b><small>${d.icon} ${d.name}</small></button>
           <button class="menu-btn" id="menuPromo"><i>🎁</i><b>Промокод</b><small>${(g.promos || []).length} активировано</small></button>
           <button class="menu-btn" id="menuUpdate"><i>🔄</i><b>Обновить игру</b><small>${inApp ? 'проверить новую версию' : 'перезагрузить страницу'}</small></button>
-          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>Android, офлайн</small></button>'}
+          ${inApp ? '' : '<button class="menu-btn" id="menuApk"><i>📱</i><b>Скачать APK</b><small>' +
+            (apkIsStale() ? 'Android, офлайн · сборка ' + APK_FILE.match(/[\d.]+(?=\.apk)/)[0] : 'Android, офлайн') +
+            '</small></button>'}
+          <button class="menu-btn" id="menuSaves"><i>💾</i><b>Сохранения</b><small>3 слота, экспорт в файл</small></button>
           <button class="menu-btn" id="menuSettings"><i>🎛</i><b>Настройки</b><small>графика, яркость, звук</small></button>
           <button class="menu-btn" id="menuHelp"><i>❓</i><b>Как играть</b><small>краткая памятка</small></button>
           <button class="menu-btn" id="menuTutorial"><i>🎓</i><b>Обучение</b><small>${SF.tutorial && SF.tutorial.isDone() ? 'пройдено · пройти заново' : 'не пройдено'}</small></button>
@@ -1451,11 +1572,13 @@
       if (SF.tutorial) SF.tutorial.restart();
       if (SF.ui && SF.ui.toast) SF.ui.toast('Обучение: семь шагов от высадки до колонии', 'ok');
     };
+    const menuSaves = $('menuSaves');
+    if (menuSaves) menuSaves.onclick = () => { close(); showSaves(state); };
     const menuSet = $('menuSettings');
     if (menuSet) menuSet.onclick = () => { close(); if (SF.settings) SF.settings.open(); };
     const apkBtn = $('menuApk');
     if (apkBtn) apkBtn.onclick = () => {
-      root.open('https://r1aven15.github.io/stellar-frontier/' + APK_FILE, '_blank');
+      root.open(apkUrl(), '_blank');
     };
     $('menuUpdate').onclick = () => {
       const msg = $('menuUpdateMsg');
@@ -1648,6 +1771,31 @@
       if (SF.game.state && SF.game.state.screen === 'mission') syncMission(SF.game.state);
     });
 
+    /* Видимая модалка: для Esc и ловушки фокуса нужна верхняя. */
+    function topModal() {
+      const list = document.querySelectorAll('.modal.on');
+      return list.length ? list[list.length - 1] : null;
+    }
+
+    function closeModal(m) {
+      const x = m.querySelector('.tp-x');
+      if (x) { x.click(); return; }
+      m.classList.remove('on');
+      m.innerHTML = '';
+    }
+
+    /** Tab не должен уводить фокус из модалки — иначе клавиатура «теряется». */
+    function trapFocus(e, m) {
+      const items = [...m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => !el.disabled && el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!m.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    }
+
     root.addEventListener('keydown', (e) => {
       // кодек перехватывает Esc и не даёт пробелу закончить ход
       if (SF.codex && SF.codex.isOpen()) {
@@ -1667,6 +1815,12 @@
           SF.game.nextReadyUnit();
         }
       }
+      const modal = topModal();
+      if (modal) {
+        if (e.key === 'Escape') { e.preventDefault(); closeModal(modal); return; }
+        if (e.key === 'Tab') { trapFocus(e, modal); return; }
+        return;   // остальные горячие клавиши под модалкой не работают
+      }
       if (e.key === 'Escape') {
         closeTech();
         if (SF.game && SF.game.state && SF.game.state.screen === 'mission' && SF.game.unit) {
@@ -1674,15 +1828,76 @@
         } else {
           hidePanels();
         }
+        return;
       }
+
+      // Пока открыт полёт или орбита, буквы принадлежат им (WASD, Q/E).
+      if ((SF.flight && SF.flight.isOpen && SF.flight.isOpen())
+        || (SF.orbit && SF.orbit.isOpen && SF.orbit.isOpen())) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const st = SF.game && SF.game.state;
+      if (!st) return;
+      const k = e.key.toLowerCase();
+      if (k === 'm') { e.preventDefault(); showMenu(st); }
+      else if (k === 'h') { e.preventDefault(); showHelp(); }
+      else if (k === 'g') { e.preventDefault(); showGoals(st); }
+      else if (k === 'j') { e.preventDefault(); showJournal(st); }
+      else if (k === 'k') { e.preventDefault(); showCouncil(st); }
+      else if (k === 'b') { e.preventDefault(); showSaves(st); }
+      else if (k === 'p') { e.preventDefault(); if (SF.settings) SF.settings.open(); }
     });
   }
 
+  /* ---------- загрузчик ---------- */
+
+  let loaderEl = null;
+  let busyDepth = 0;
+
+  /** Показать/спрятать экран загрузки. pct — 0..100 (необязательно). */
+  function loader(on, text, pct) {
+    if (!loaderEl) loaderEl = $('loader');
+    if (!loaderEl) return;
+    const fill = $('loaderFill');
+    const label = $('loaderText');
+    if (text && label) label.textContent = text;
+    if (pct !== undefined && fill) fill.style.width = Math.max(4, Math.min(100, pct)) + '%';
+    loaderEl.classList.toggle('on', !!on);
+  }
+
+  /** Выполнить тяжёлую синхронную работу под загрузчиком.
+   *  Два кадра ожидания нужны, чтобы браузер успел нарисовать оверлей:
+   *  иначе «Загрузка…» появится уже после того, как всё закончилось. */
+  function busy(text, fn) {
+    busyDepth++;
+    loader(true, text || 'Загрузка…', 30);
+    let done = false;
+    const finish = (result) => {
+      if (done) return result;
+      done = true;
+      busyDepth = Math.max(0, busyDepth - 1);
+      if (!busyDepth) loader(false);
+      return result;
+    };
+    root.requestAnimationFrame(() => root.requestAnimationFrame(() => {
+      try {
+        const r = fn();
+        finish(r);
+      } catch (e) {
+        finish();
+        throw e;
+      }
+    }));
+  }
+
   SF.ui = {
+    loader, busy,
     showOutpostPanel,
     init, showScreen, renderGalaxy, syncMission, renderLog,
     showTilePanel, showShipPanel, showUnitPanel, hidePanels, showResult: renderResult, surveyHtml, showTrade,
-    showGoals, showJournal, showCouncil,
+    showGoals, showJournal, showCouncil, showSaves,
     showDiplomacy, closeDiplomacy, hideResult, showScreen, showFlight, closeFlight, spaceportHtml,
     renderResult, toast, bar, costText, openTech, closeTech,
     setTurnBusy, setAIBanner,

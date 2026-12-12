@@ -112,6 +112,49 @@
     get settings() { return { sfx: sfx.vol, music: musicVol, muted: sfx.muted, track: SF.music ? SF.music.track : 'ambient' }; }
   };
 
+  /* ---------- события на освоенных мирах ---------- */
+
+  const WORLD_EVENTS = [
+    { id: 'meteor', icon: '☄️', text: 'Метеоритный дождь: +45 металла',
+      apply(st) { st.res.metal += 45; } },
+    { id: 'bloom', icon: '🌿', text: 'Вспышка биомассы: +40 биомассы',
+      apply(st) { st.res.bio += 40; } },
+    { id: 'archive', icon: '📜', text: 'Архив предтеч: +35 науки',
+      apply(st) { st.res.sci += 35; } },
+    { id: 'spring', icon: '💧', text: 'Открыт подземный источник: +4 воды',
+      apply(st) { st.water = (st.water || 0) + 4; } },
+    { id: 'revolt', icon: '🔥', text: 'Беспорядки в колонии: −30 металла, −2 воды',
+      apply(st) { st.res.metal = Math.max(0, st.res.metal - 30); st.water = Math.max(0, (st.water || 0) - 2); } }
+  ];
+
+  /** Раз в несколько ходов на освоенной планете что-то происходит.
+   *  Дешёвый способ напомнить, что мир живой, без новой системы. */
+  function maybeWorldEvent(st) {
+    if (!st || st.screen !== 'mission' || !st.colony) return null;
+    if ((st.turn || 1) < 8) return null;                 // первые ходы спокойные
+    if (Math.random() > 0.16) return null;
+    const ev = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
+    ev.apply(st);
+    SF.state.log(st, ev.icon + ' ' + ev.text);
+    SF.ui.toast(ev.icon + ' ' + ev.text, ev.id === 'revolt' ? 'warn' : 'ok');
+    if (SF.ui.syncMission) SF.ui.syncMission(st);
+    return ev;
+  }
+
+  /** Настроение музыки по обстановке: бой у колонии — ярче и злее. */
+  function updateMood(st) {
+    if (!SF.music || !SF.music.setMood) return;
+    if (!st || st.screen !== 'mission') { SF.music.setMood('calm'); return; }
+    const col = st.colony;
+    let near = 0, any = 0;
+    (st.units || []).forEach((u) => {
+      if (u.alive === false || u.owner === 'player') return;
+      any++;
+      if (col && SF.hex.distance({ col: u.col, row: u.row }, col) <= 4) near++;
+    });
+    SF.music.setMood(near > 0 ? 'combat' : (any > 0 ? 'tense' : 'calm'));
+  }
+
   /* ================= запуск ================= */
 
   function init(saved) {
@@ -154,6 +197,7 @@
       ? '🚀 Орбитальный десант: ' + landed.length + ' ветеран(ов) на поверхности'
       : 'Клик по гексу — выбрать. Клик по соседнему — перелёт.', 'ok');
     if (SF.tutorial && SF.tutorial.maybeStart) SF.tutorial.maybeStart(st);
+    updateMood(st);
     SF.state.save(st);
   }
 
@@ -432,6 +476,30 @@
   }
 
   /** Высадка после перелёта: груз идёт в стартовые ресурсы. */
+  /** Применить сейв (слот или импортированный файл) без перезагрузки страницы. */
+  function loadFromData(data) {
+    if (!data) return false;
+    if (data.mission) {
+      const st = data.mission;
+      st.galaxy = data.galaxy;
+      game.state = st;
+      game.selected = null;
+      if (SF.goals && !st.goals) st.goals = SF.goals.init(st);
+      SF.render3d.buildScene(st);
+      SF.render3d.showMission(st);
+      SF.render3d.syncUnits(st);
+      SF.ui.showScreen('mission');
+      SF.ui.hidePanels();
+      SF.ui.syncMission(st);
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
+      SF.state.save(st);
+      SF.ui.toast('💾 Сейв загружен: ' + ((st.planet && st.planet.name) || 'планета'), 'ok');
+      return true;
+    }
+    init(data);
+    return true;
+  }
+
   function landFromFlight(planetId, cargo, opts) {
     const g = (game.state && game.state.galaxy) || SF.state.createGalaxy();
     if (!g.ship) g.ship = { engine: 0, magnet: 0, cargo: 0, shield: 0 };
@@ -444,9 +512,15 @@
     };
     g.crystals = (g.crystals || 0) + (cargo.crystals || 0);
     g.reserve = { metal: 0, bio: 0, sci: 0, techs: [] };
-    game.state = { screen: 'galaxy', galaxy: g };
-    startMission(planetId, reserve, opts);
-    SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
+    const run = () => {
+      game.state = { screen: 'galaxy', galaxy: g };
+      startMission(planetId, reserve, opts);
+      // Шейдеры компилируем сразу: иначе первый кадр новой планеты замирает на 0.3–0.6 с.
+      if (SF.render3d.prewarm) SF.render3d.prewarm();
+      SF.ui.toast('🛬 Высадка: +⛓' + cargo.metal + ' +🌿' + cargo.bio + ' +🔬' + cargo.sci, 'ok');
+    };
+    if (SF.ui && SF.ui.busy) SF.ui.busy('Высадка на планету…', run);
+    else run();
   }
 
   /** Вернуться к игре после «все соперники повержены». */
@@ -769,10 +843,12 @@
     const res = SF.state.endTurn(st);
     if (SF.juice) SF.juice.income(st, before);
     if (SF.goals) SF.goals.check(st);
+    maybeWorldEvent(st);
     SF.render3d.refreshAll(st);
     SF.fog.update(st);
     SF.render3d.syncUnits(st);
     SF.ui.syncMission(st);
+    updateMood(st);
     if (game.selected) SF.render3d.setSelection(st, game.selected);
 
     if (res) { finishMission(); return; }
@@ -896,7 +972,7 @@
   /* ================= экспорт ================= */
 
   SF.game = {
-    init, startMission, continueMission, backToGalaxy, finishMission, restartMission,
+    init, loadFromData, startMission, continueMission, backToGalaxy, finishMission, restartMission,
     clickTile, doAction, buildColony, buildBuilding, researchTech, endTurn,
     selectUnit, clearSelection, nextReadyUnit, readyUnits, hireUnit, hireUnitAt, setOutpostFocus, buildImprove, upgradeImprove, foundOutpost, useAbility, retrain, toOrbit, retireAll, setFollowAI, doAttack, diplomacy, continueEndless, launchTo, chooseSpec,
     checkAnomaly, applyPromo, chooseFaction, chooseDifficulty,
